@@ -616,7 +616,7 @@ defineExpose({ openFor, prepare, loadPreview })
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
       <PrksInlineMessage v-for="reason in preview.blocked" :key="reason" tone="error" data-prks-role="work-merge-blocked">
-        {{ t('workMerge.blocked') }}
+        {{ reason === 'TOO_MANY_FILES' ? t('workMerge.tooManyFiles') : t('workMerge.blocked') }}
       </PrksInlineMessage>
       <fieldset
         v-for="decision in decisionList()"

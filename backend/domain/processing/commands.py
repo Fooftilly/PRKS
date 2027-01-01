@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional, TypeVar, cast
@@ -179,12 +180,19 @@ def _partial(ctx: RequestContext, upload_id: str) -> str:
     return hashlib.sha256(named.encode("utf-8")).hexdigest()
 
 
+def _generation(value: str) -> str:
+    if not re.fullmatch("[0-9a-f]{32}", value):
+        raise ValueError("A generation has 32 hexadecimal digits.")
+    return value
+
+
 @dataclass(frozen=True)
 class Received:
     """``busy``: another request adds a part now, or makes the item of the complete file."""
 
     received: int
     busy: bool
+    generation: str
     crc32: Optional[int] = None
 
 
@@ -203,14 +211,18 @@ def received(db: Database, ctx: RequestContext, storage: PartialWrites, upload_i
     partial = _partial(ctx, upload_id)
     may_upload(db, ctx)
     if check:
-        size, crc32 = storage.partial_sum(partial)
-        return Received(size, storage.partial_busy(partial), crc32)
-    return Received(storage.partial_size(partial), storage.partial_busy(partial))
+        size, generation, crc32 = storage.partial_sum(partial)
+        return Received(size, storage.partial_busy(partial), generation, crc32)
+    size, generation = storage.partial_state(partial)
+    return Received(size, storage.partial_busy(partial), generation)
 
 
 def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, offset: int, size: int,
-             length: int, media_format: Optional[str], read: Callable[[], bytes]) -> Received:
+             length: int, media_format: Optional[str], generation: str, takes: str, read: Callable[[], bytes]) -> Received:
     """Add the ``length`` bytes that ``read`` gives after the first ``offset`` of a file of ``size`` bytes.
+
+    Another file can have the same upload id. So these first bytes must be of ``generation``, which the client
+    chose for its file, or of ``takes``, whose checksum it has compared.
 
     Everything that can refuse the file is asked before a byte is read: its
     size, and with the first part the room for all of it.
@@ -219,35 +231,36 @@ def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_i
     uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)), media_format)
     if not 0 < length <= uploads.PART_BYTES or offset < 0 or offset + length > size:
         raise ValueError("The part is not inside the file.")
+    generation, takes = _generation(generation), takes and _generation(takes)
     _fenced(db, ctx)
     uploads.room_for(storage, size - offset)
-    if offset and storage.partial_size(partial) != offset:
-        raise PartialGone("it holds another number of bytes")
+    if offset and storage.partial_state(partial) not in ((offset, generation), (offset, takes)):
+        raise PartialGone("it holds other bytes")
     data = read()
     if len(data) != length:
         raise uploads.UploadRefused(uploads.INCOMPLETE)
     if not offset:
         uploads.check_kind(media_format, data)
-    return Received(storage.append_partial(partial, offset, data), False)
+    return Received(storage.append_partial(partial, offset, data, generation, takes), False, generation)
 
 
-def finish_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, upload_key: str,
+def finish_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, generation: str, upload_key: str,
                  filename: str, size: int, folder_id: str, media_format: Optional[str], cache_dir: str,
                  work_id: str = "") -> Uploaded:
     """The complete upload into the queue, as :func:`upload` puts a body there."""
     partial, upload_key = _partial(ctx, upload_id), uploads.check_upload_key(upload_key)
-    filename = uploads.display_filename(filename)
+    generation, filename = _generation(generation), uploads.display_filename(filename)
     uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)), media_format)
     return _keep(db, ctx, cast(StorageBackend, storage),
-                 lambda: uploads.store_parts(storage, partial, filename, size, media_format),
+                 lambda: uploads.store_parts(storage, partial, generation, filename, size, media_format),
                  upload_key=upload_key, filename=filename, item_id=generate("PI"), folder_id=folder_id,
                  media_format=media_format, cache_dir=cache_dir, work_id=work_id)
 
 
-def drop_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str) -> None:
-    partial = _partial(ctx, upload_id)
+def drop_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, generation: str) -> None:
+    partial, generation = _partial(ctx, upload_id), _generation(generation)
     _fenced(db, ctx)
-    storage.drop_partial(partial)
+    storage.drop_partial(partial, generation)
 
 
 # -- edit and delete ----------------------------------------------------------------
