@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import { readPages, type AnsweredPage, type MapPlace, type PicturePage, type PicturesFrom, type PlaceLink } from '../../api/pictures'
+import { readPages, type AnsweredPage, type PicturePage, type PictureRegion, type PicturesFrom, type PlaceElsewhere, type PlaceLink } from '../../api/pictures'
 
 export interface WorkPictures {
   readonly pages: PicturePage[]
@@ -12,6 +12,8 @@ export interface WorkPictures {
 
 /** One list for each file, so that two panes with the same file show the same pages. */
 const open = new Map<string, PicturePage[]>()
+/** The time of the newest list of pages that each file has shown. A page can keep an older time, that of its regions. */
+const shownAt = new Map<string, number>()
 
 const newest = (pages: readonly AnsweredPage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
 
@@ -21,7 +23,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
   if (!held) {
     held = reactive([])
     open.set(workId, held)
-  } else if (newest(pages) < newest(held)) {
+  } else if (newest(pages) < shownAt.get(workId)!) {
     // Its regions can still be newer: the later answer said nothing about them.
     const late = new Map(pages.map((page) => [page.asset_id, page]))
     held.forEach((page, at) => {
@@ -30,6 +32,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
     })
     return held
   }
+  shownAt.set(workId, newest(pages))
   const shown = new Map(held.map((page) => [page.asset_id, page]))
   let complete = true
   const list = pages.map((page): PicturePage => {
@@ -61,11 +64,15 @@ export function refreshOpenLinks(): void {
 /** A deleted record takes the links to it from the places of the maps that are open, and a deleted map its own places. */
 export function forgetLinked(kind: PlaceLink['kind'], id: string): void {
   const own = (link: PlaceLink) => link.kind === kind && link.id === id
-  const there = (place: MapPlace) => kind === 'work' && place.work_id === id
+  const there = (place: PlaceElsewhere) => kind === 'work' && place.work_id === id
+  const without = (region: PictureRegion): PictureRegion => {
+    const same = region.same.filter((place) => !there(place))
+    return { ...region, links: region.links.filter((link) => !own(link)), same, same_total: region.same_total - region.same.length + same.length }
+  }
   for (const held of open.values()) {
     held.forEach((page, at) => {
       if (!page.regions.some(({ links, same }) => links.some(own) || same.some(there))) return
-      held[at] = { ...page, regions: page.regions.map((region) => ({ ...region, links: region.links.filter((link) => !own(link)), same: region.same.filter((place) => !there(place)) })) }
+      held[at] = { ...page, regions: page.regions.map(without) }
     })
   }
 }

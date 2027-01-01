@@ -630,7 +630,7 @@ _MERGE_MESSAGES = {
     "MERGE_SAME_WORK": "A Work cannot be merged into itself.",
     "ENTITY_NOT_FOUND": "No Work with that id in this Library.",
     "WORK_MERGED": "That Work was merged into another one.",
-    "MERGE_BLOCKED": "These Works cannot be merged yet: a person is credited differently on each.",
+    "MERGE_BLOCKED": "These Works cannot be merged as they are. The preview says why.",
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",

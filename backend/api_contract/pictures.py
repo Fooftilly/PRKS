@@ -42,17 +42,20 @@ class PlaceLink(BaseModel):
     title: str
 
 
-class MapPlace(BaseModel):
+class PlaceElsewhere(BaseModel):
     """A place, and the map that it is on."""
 
     model_config = ConfigDict(extra="forbid")
 
     region_id: str
     name: str
-    comment: str
     work_id: str
     title: str = Field(description="The title of the map.")
     page: int = Field(description="The page of the map that has the place, from 1.")
+
+
+class MapPlace(PlaceElsewhere):
+    comment: str
 
 
 class MapPlaces(BaseModel):
@@ -84,7 +87,8 @@ class PictureRegion(BaseModel):
     comment: str
     revision: int
     links: list[PlaceLink] = Field(description="The records that the place leads to.")
-    same: list[MapPlace] = Field(description="The same place on other maps. All of them have the same links.")
+    same: list[PlaceElsewhere] = Field(description="The first of the same place on other maps. All of them have the same links.")
+    same_total: int = Field(description="How many there are. `listMapPlaces` has the rest.")
 
 
 class _Page(BaseModel):
@@ -167,8 +171,8 @@ class RegionConflict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     error: str
-    code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS", "TOO_MANY_LINKS"]
-    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.")
+    code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS", "TOO_MANY_LINKS", "TOO_MUCH_REGION_TEXT"]
+    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Only for `REGION_CHANGED`.")
 
 
 class TranscriptionDraft(BaseModel):
@@ -193,7 +197,8 @@ class PageTranscription(BaseModel):
 class PageTranscriptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    transcriptions: list[PageTranscription] = Field(description="In the order of the pages. A page without a text has none.")
+    transcriptions: list[PageTranscription] = Field(description=(
+        "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one."))
 
 
 class TranscriptionConflict(BaseModel):

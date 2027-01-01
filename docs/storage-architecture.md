@@ -1197,10 +1197,12 @@ Files for Processing is a managed upload queue, specified in `docs/postgresql-ar
   `put_new` into a fresh `asset-objects` key, durable before the item is
   created. Nothing is linearized at upload.
 - A large file comes in parts, which `append_partial` keeps in one
-  `.prks-write-part-*.tmp` file; `put_partial` turns the complete one into a
-  key. A request that works on it holds a file lock, so the durable parts stay
-  usable when the process is killed. The sweep of write temporaries removes one
-  that nobody continues.
+  `.prks-write-part-<id>-data.tmp` file; `-state.tmp` beside it holds how many
+  bytes are durable and the generation that they belong to. `put_partial` turns
+  the complete one into a key. It stays when that fails for want of room, so
+  the finish can be sent again. A request that works on it holds a file lock,
+  so the durable parts stay usable when the process is killed. The sweep of
+  write temporaries removes one that nobody continues.
 - A `processing_items` row references the key. The object lifecycle counts
   that reference exactly like an Asset locator: adoption, cleanup, the
   orphan sweep, Library isolation and the backup inventory.

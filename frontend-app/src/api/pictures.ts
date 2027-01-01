@@ -11,6 +11,7 @@ export type PictureRegion = components['schemas']['PictureRegion']
 export type RegionDraft = components['schemas']['RegionDraft']
 export type PlaceLink = components['schemas']['PlaceLink']
 export type MapPlaces = components['schemas']['MapPlaces']
+export type PlaceElsewhere = components['schemas']['PlaceElsewhere']
 export type MapPlace = components['schemas']['MapPlace']
 export type PicturesFrom = components['schemas']['PicturesFrom']
 export type LibraryHit = components['schemas']['IiifHit']
@@ -140,8 +141,8 @@ export async function readMapPlaces(): Promise<MapPlace[]> {
     if (!places.length || offset >= total) return [...all.values()]
   }
 }
-/** At most `limit` places that lead to a record, behind the first `offset`, and how many there are. */
-export async function readPlacesOf({ kind, id }: PlaceTarget, limit: number, offset: number, signal?: AbortSignal): Promise<MapPlaces> {
+/** At most `limit` places that lead to a record, or that are the same as the `place` of a region, behind the first `offset`, and how many there are. */
+export async function readPlacesOf({ kind, id }: { readonly kind: PlaceTarget['kind'] | 'place'; readonly id: string }, limit: number, offset: number, signal?: AbortSignal): Promise<MapPlaces> {
   return await prksApiRequest('/api/map-places', { query: { kind, id, limit: String(limit), offset: String(offset) }, signal }) as MapPlaces
 }
 
@@ -150,8 +151,11 @@ export function saveTranscription(assetId: string, text: string, revision: numbe
   return change(`${asset(assetId)}/transcription`, { method: 'PUT', body: JSON.stringify({ text, revision }) })
 }
 
-export async function readTranscriptions(workId: string, signal: AbortSignal): Promise<PageTranscription[]> {
-  return (await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/transcriptions`, { signal }) as { transcriptions: PageTranscription[] }).transcriptions
+export const TRANSCRIPTIONS_AT_ONCE = 100
+
+/** In the order of `pages`. An answer can end early: the pages after its last one are then asked for again. */
+export async function readTranscriptions(workId: string, pages: readonly string[], signal: AbortSignal): Promise<PageTranscription[]> {
+  return (await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/transcriptions`, { signal, query: { pages: pages.join() } }) as { transcriptions: PageTranscription[] }).transcriptions
 }
 
 export async function readPages(workId: string): Promise<PicturePage[]> {
