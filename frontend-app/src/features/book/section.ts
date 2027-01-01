@@ -23,6 +23,8 @@ const TAGS = new Set(('a abbr address article aside b bdi bdo blockquote br capt
   + 'span strong sub sup table tbody td tfoot th thead time tr u ul var wbr').split(' '))
 const MATH_TAGS = new Set(('math maction merror mfrac mi mmultiscripts mn mo mover mpadded mphantom mprescripts mroot mrow ms mspace '
   + 'msqrt mstyle msub msubsup msup mtable mtd mtext mtr munder munderover none').split(' '))
+/** Parts of a formula that browsers do not know. What they hold is shown in a row. */
+const MATH_ROWS = new Set('menclose mfenced mlabeledtr mlongdiv mstack msgroup msrow mscarries mscarry'.split(' '))
 const MATH_ATTRIBUTES = ['mathvariant', 'display', 'stretchy', 'fence', 'separator', 'accent', 'accentunder', 'linethickness', 'columnspan', 'rowspan', 'open', 'close']
 /** Neither shown nor read as text. The server leaves out the same. */
 const HIDDEN = new Set(['head', 'script', 'style', 'template', 'noscript', 'iframe', 'object'])
@@ -117,7 +119,10 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places' |
 
 const bodyOf = (source: Document) => source.getElementsByTagNameNS(HTML, 'body')[0] ?? source.documentElement
 /** Of a formula with several forms the first one is shown; another unknown element says nothing. */
-const inMath = (element: Element): Node => (tagOf(element) === 'semantics' && element.firstElementChild ? only(element.firstElementChild) : only())
+function inMath(element: Element): Node {
+  if (MATH_ROWS.has(tagOf(element))) return element
+  return tagOf(element) === 'semantics' && element.firstElementChild ? only(element.firstElementChild) : only()
+}
 
 const tagOf = (element: Element) => element.localName.toLowerCase()
 /** Where a printed page starts. Its number is no word of the text. */
@@ -216,6 +221,20 @@ export async function openSection(book: Book, number: number, pictures = true): 
       } else if (node instanceof Element) element(node, to, block)
     }
   }
+  /** Its brackets and commas stand in attributes, so they are no text of the book. */
+  function fenced(from: Element, row: Element, block: Element): void {
+    const sign = (text: string) => {
+      if (text) row.append(Object.assign(document.createElementNS(MATH, 'mo'), { textContent: text }))
+    }
+    const between = [...(from.getAttribute('separators') ?? ',').replace(/\s/g, '')]
+    sign(from.getAttribute('open') ?? '(')
+    let count = 0
+    for (const node of from.childNodes) {
+      if (node instanceof Element && count++) sign(between[Math.min(count - 1, between.length) - 1] ?? '')
+      build(only(node), row, block)
+    }
+    sign(from.getAttribute('close') ?? ')')
+  }
   function element(from: Element, to: Element, block: Element): void {
     const tag = tagOf(from)
     if (HIDDEN.has(tag)) return
@@ -243,6 +262,11 @@ export async function openSection(book: Book, number: number, pictures = true): 
         copy(from, made, MATH_ATTRIBUTES)
         to.append(made)
         build(from, made, block)
+      } else if (MATH_ROWS.has(tag)) {
+        const row = document.createElementNS(MATH, tag === 'mlabeledtr' ? 'mtr' : 'mrow')
+        to.append(row)
+        if (tag === 'mfenced') fenced(from, row, block)
+        else build(from, row, block)
       } else build(inMath(from), to, block)
       return
     }
@@ -319,7 +343,7 @@ const dataAddress = (data: Blob) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(data)
 })
 
-const only = (...elements: Element[]) => ({ childNodes: elements as unknown as NodeListOf<ChildNode> }) as Node
+const only = (...elements: Node[]) => ({ childNodes: elements as unknown as NodeListOf<ChildNode> }) as Node
 
 function copy(from: Element, to: Element, names: readonly string[]): void {
   for (const name of names) {

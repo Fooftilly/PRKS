@@ -416,6 +416,20 @@ describe('pages from a library for a file without one', () => {
     expect(navigate.mock.calls).toEqual([shown])
   })
 
+  it('keeps the typed address while there is no connection', async () => {
+    const follow: ((state: string) => void)[] = []
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (one: (state: string) => void) => { follow.push(one); return () => {} })
+    await empty()
+    await button('Pages from a library').trigger('click')
+    await wrapper!.get('[data-library-address] input').setValue('https://iiif.example/half')
+    const connection = async (state: string) => { follow.forEach((tell) => { tell(state) }); await flushPromises() }
+    await connection('offline')
+    expect(wrapper!.get('[data-library-address]').isVisible()).toBe(false)
+    await connection('online')
+    expect(wrapper!.get('[data-library-address]').isVisible()).toBe(true)
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe('https://iiif.example/half')
+  })
+
   it('asks again when the connection is back', async () => {
     const follow: ((state: string) => void)[] = []
     vi.stubGlobal('prksOfflineRuntimeSubscribe', (one: (state: string) => void) => { follow.push(one); return () => {} })
