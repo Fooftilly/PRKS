@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ageAt, buildTimeline, lanesOf, lifetimeOf, sortTimeline, yearsOf } from './model'
-import { dateYearText, readYear, yearStep, yearText } from './years'
+import { dateYearText, isAfter, readYear, yearsBetween, yearStep, yearText } from './years'
 
 const person = (id: string, birth_date = '', death_date = '') => ({ id, first_name: id, last_name: '', birth_date, death_date })
 const work = (id: string, year: string, credits: [string, string][] = [], more = {}) => ({
@@ -8,6 +8,24 @@ const work = (id: string, year: string, credits: [string, string][] = [], more =
 })
 const one = (birth: string, death: string, ...years: string[]) =>
   buildTimeline({ people: ['a'] }, [person('a', birth, death)], years.map((year, index) => work(`w${index}`, year, [['a', 'Author']])))[0]!
+
+describe('two dates', () => {
+  const after = (date: string, than: string) => isAfter(readYear(date)!, readYear(than)!)
+
+  it('of two calendars are compared by their days', () => {
+    expect(after('20 February 1950 (old style)', '1950-03-01')).toBe(true)
+    expect(after('1950-03-01', '20 February 1950 (old style)')).toBe(false)
+    expect(after('1950-02-25', '20 February 1950 (old style)')).toBe(false)
+    expect(yearsBetween(readYear('1900-03-03')!, readYear('20 February 1950 (old style)')!)).toEqual({ years: 50, exact: true })
+    expect(yearsBetween(readYear('20 February 1900 (old style)')!, readYear('1950-03-03')!)).toEqual({ years: 49, exact: true })
+    expect(yearsBetween(readYear('25 December 1650 (old style)')!, readYear('1700-01-04')!)).toEqual({ years: 49, exact: true })
+  })
+
+  it('are after each other only when each possible day is', () => {
+    expect([after('1951', '1950-03-01'), after('1950', '1950-03-01'), after('1950-05', '1950-03-01'), after('1950-03', '1950-03-01')]).toEqual([true, false, true, false])
+    expect([after('950-01-05', '950-01-04'), after('5-1-5', '5-1-4'), after('5-1-4', '5-1-5')]).toEqual([true, true, false])
+  })
+})
 
 describe('readYear', () => {
   it.each([
