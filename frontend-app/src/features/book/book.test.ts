@@ -171,6 +171,13 @@ describe('a marked text', () => {
     section.shown.remove()
   })
 
+  it('keeps the size and the place of a picture in a line', async () => {
+    const { section } = await sectionOf('<p>so <img src="../images/map.png" alt="x" style="width: 1em; vertical-align: middle"/> holds</p>')
+    applyInlineStyles(section.shown)
+    const { width, verticalAlign } = section.shown.querySelector('img')!.style
+    expect([width, verticalAlign]).toEqual(['1em', 'middle'])
+  })
+
   it('leaves out what a style of the book hides by its id', async () => {
     const { section } = await sectionOf('<p>one <span id="alternative">omitted</span> two</p>', {})
     const style = document.createElement('style')

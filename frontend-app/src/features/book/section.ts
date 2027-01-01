@@ -218,15 +218,16 @@ export async function openSection(book: Book, number: number, pictures = true): 
       return
     }
     if (!TAGS.has(tag)) return build(from, to, block)
+    const inline = from.getAttribute('style')
     if (tag === 'img') {
       const image = pictureOf(from.getAttribute('src'), from.getAttribute('alt') ?? '')
       copy(from, image, ATTRIBUTES['*']!)
+      if (inline) inlineStyles.push([image, inline])
       to.append(image)
       return
     }
     const made = document.createElement(tag)
     copy(from, made, [...ATTRIBUTES['*']!, ...(ATTRIBUTES[tag] ?? [])])
-    const inline = from.getAttribute('style')
     if (inline) inlineStyles.push([made, inline])
     const role = ROLES.find(([type]) => isType(from, type))?.[1]
     if (role) made.setAttribute('role', role)
