@@ -168,6 +168,13 @@ describe('Markdown', () => {
     expect(book.contents.map(({ id }) => section.places.get(id!)! > 0)).toEqual([true, true])
   })
 
+  it('takes no line of a formula for a heading', async () => {
+    const book = await openText(blob('# Sum\n\n$$\na\n=\nb\n$$\n\nLast\n===\n'), 'md')
+    expect(book.contents.map(({ label }) => label)).toEqual(['Sum', 'Last'])
+    const section = await openSection(book, 0)
+    expect([...section.shown.querySelectorAll('h1, h2')].map((one) => one.textContent)).toEqual(['Sum', 'Last'])
+  })
+
   it('names the headings in a quotation and a list too', async () => {
     const book = await openText(blob('[Jump](#inside)\n\n> ## Inside\n>\n> <h2>HTML</h2>\n\n- # In a list\n\n# Last\n'), 'md')
     expect(book.contents.map(({ id, label }) => [id, label])).toEqual([['inside', 'Inside'], ['in-a-list', 'In a list'], ['last', 'Last']])

@@ -10,7 +10,7 @@ import SearchHighlights from './SearchHighlights.vue'
 import { browserSearchIntents } from './intents'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
-  id, passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
+  id, passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 4, page_label: '', chapter: null, color: '#ffcd45', meaning: '', comment: '',
   text: `Sand ${id}`, text_state: 'read', revision: 0, ...more,
 })
 const answer = (...highlights: Highlight[]): HighlightList => ({
@@ -47,6 +47,12 @@ it('asks for highlights and Passages, and names the place of each', async () => 
   expect(count).toHaveBeenLastCalledWith(2)
 })
 
+it('names the chapter of a book, or its part', async () => {
+  request.mockResolvedValue(answer(row('a', { chapter: 'The Harbour' }), row('b', { chapter: '' })))
+  const wrapper = await open()
+  expect(wrapper.findAll('.search-highlight__source').map((each) => each.text())).toEqual(['Dunes · The Harbour', 'Dunes · Part 5'])
+})
+
 it('keeps the count of all meanings while one is chosen', async () => {
   request.mockResolvedValue(answer(row('a'), row('b')))
   const wrapper = await open()
@@ -76,7 +82,7 @@ it('drops a highlight whose new comment on the way lost the words, and keeps the
 
 it('shows the Passage in its own row when a change on the way takes its highlight away', async () => {
   window.prksHighlightFields = (item) => item as ReturnType<NonNullable<typeof window.prksHighlightFields>>
-  const passage = (more = {}) => ({ title: 'Kept', text: 'Sand moves', page_index: 6, page_label: 'vii', text_state: 'read' as const, ...more })
+  const passage = (more = {}) => ({ title: 'Kept', text: 'Sand moves', page_index: 6, page_label: 'vii', chapter: null, text_state: 'read' as const, ...more })
   queue = [
     ...['a', 'b', 'c'].map((id, at) => ({ operation: 'DELETE_PDF_ANNOTATION', entity_id: 'W-1', status: 'queued', sequence: at, payload: { annotation_id: id } })),
     { operation: 'SET_PASSAGE_FIELDS', entity_type: 'passage', entity_id: 'PS-1', status: 'pending', sequence: 4, payload: { fields: { title: 'New title' } } },

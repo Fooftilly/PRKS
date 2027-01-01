@@ -3,7 +3,7 @@ import { OTHER_FILE } from '../../api/file-uploads'
 import { readFiles } from '../../api/more-files'
 import { processingErrorMessage, uploadProcessingItem } from '../../api/processing-items'
 import { newRequestId } from '../../api/request-id'
-import { isAbortError } from '../../api/http'
+import { isAbortError, PrksApiError } from '../../api/http'
 import { t, type LiveText } from '../../i18n'
 import { fileKind, typeOfKind, type KnownFile } from '../add-source/file-kind'
 import { largeUploads } from '../add-source/large-uploads'
@@ -15,7 +15,13 @@ export interface AddedFile {
   /** From 0 to 1. A large file tells it in `largeUploads`. */
   sent: number
   failure: LiveText | null
+  /** The server could not read it as what its first bytes say, so it is only kept. */
+  onlyKept: boolean
 }
+
+const NOT_READ: ReadonlySet<string | null> = new Set([
+  'PROCESSING_PICTURE_UNREADABLE', 'PROCESSING_PICTURE_TOO_LARGE', 'PROCESSING_NOT_THE_PICTURE', 'PROCESSING_NOT_THE_SOUND', 'PROCESSING_NOT_THE_VIDEO', 'PROCESSING_NOT_THE_EBOOK', 'PROCESSING_NOT_THE_TEXT',
+])
 
 /** The files on their way to each source. They go on while the person works elsewhere. */
 const adding = reactive(new Map<string, AddedFile[]>())
@@ -28,8 +34,8 @@ export function filesChanged(workId: string): void {
 }
 
 /** The file under the type that PRKS reads, else as one that it only keeps. What the system calls it can be wrong. */
-const typed = (file: File, kind: KnownFile) =>
-  new File([file], file.name, { type: typeOfKind(kind) ?? OTHER_FILE, lastModified: file.lastModified })
+const typed = ({ file, onlyKept }: AddedFile, kind: KnownFile) =>
+  new File([file], file.name, { type: (!onlyKept && typeOfKind(kind)) || OTHER_FILE, lastModified: file.lastModified })
 
 async function send(workId: string, one: AddedFile): Promise<void> {
   one.failure = null
@@ -41,9 +47,13 @@ async function send(workId: string, one: AddedFile): Promise<void> {
       one.failure = () => t(`addSource.refused.${kind}`)
       return
     }
-    await uploadProcessingItem(typed(one.file, known), one.key, { workId, onProgress: (sent, total) => { one.sent = sent / (total || 1) } })
+    await uploadProcessingItem(typed(one, known), one.key, { workId, onProgress: (sent, total) => { one.sent = sent / (total || 1) } })
   } catch (error) {
     if (isAbortError(error)) return drop(workId, one)
+    if (!one.onlyKept && error instanceof PrksApiError && NOT_READ.has(error.code)) {
+      one.onlyKept = true
+      return send(workId, one)
+    }
     const reason = processingErrorMessage(error, t('moreFiles.notAdded'))
     one.failure = () => reason
     return
@@ -79,7 +89,7 @@ function queue(workId: string, files: readonly AddedFile[]): void {
 }
 
 export function addFiles(workId: string, files: readonly File[]): void {
-  const rows = reactive(files.map((file): AddedFile => ({ file, key: newRequestId(), sent: 0, failure: null }))) as AddedFile[]
+  const rows = reactive(files.map((file): AddedFile => ({ file, key: newRequestId(), sent: 0, failure: null, onlyKept: false }))) as AddedFile[]
   adding.set(workId, [...addingTo(workId), ...rows])
   queue(workId, rows)
 }
