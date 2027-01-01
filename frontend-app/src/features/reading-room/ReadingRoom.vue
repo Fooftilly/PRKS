@@ -20,9 +20,11 @@ function stop(): void {
   void nextTick(() => answer.value?.focus({ preventScroll: true }))
 }
 
+/** In pixels. A bar of the browser is lower than this, and an on-screen keyboard is higher. */
+const LOWEST_KEYBOARD = 100
 function measure(): void {
   const view = window.visualViewport
-  keyboardOpen.value = !!view && view.height * view.scale < window.innerHeight * 0.75
+  keyboardOpen.value = !!view && view.height * view.scale < window.innerHeight - LOWEST_KEYBOARD
 }
 if (window.visualViewport) useEventListener(window.visualViewport, 'resize', measure)
 measure()

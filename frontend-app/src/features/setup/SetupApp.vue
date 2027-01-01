@@ -729,5 +729,5 @@ defineExpose({ step })
       </form>
     </template>
   </section>
-  <div v-if="!['unreachable', 'stuck', 'restart'].includes(step)" class="prks-front-page__picture"><ReadingRoom /></div>
+  <div v-if="!codeProblem && !['unreachable', 'stuck', 'restart'].includes(step)" class="prks-front-page__picture"><ReadingRoom /></div>
 </template>
