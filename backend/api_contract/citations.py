@@ -35,10 +35,11 @@ class CitationsRequest(BaseModel):
 
 @with_config(ConfigDict(extra="forbid"))
 class CslName(TypedDict):
-    """A CSL name: ``family`` with an optional ``given``, or one ``literal`` (a channel)."""
+    """A CSL name: ``family`` with an optional ``given`` and ``suffix`` (Jr.), or one ``literal`` (a channel)."""
 
     family: NotRequired[str]
     given: NotRequired[str]
+    suffix: NotRequired[str]
     literal: NotRequired[str]
 
 

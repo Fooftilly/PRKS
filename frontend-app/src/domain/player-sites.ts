@@ -30,7 +30,7 @@ function videoAt(url: URL, form: string): string {
   const parts = partsOf(url.pathname)
   const wanted = partsOf(path)
   if (parts.length !== wanted.length) return ''
-  let video = query ? url.searchParams.get(query.split('=')[0]!) ?? '' : ''
+  let video = query ? url.searchParams.getAll(query.split('=')[0]!).find(Boolean) ?? '' : ''
   for (const [index, part] of wanted.entries()) {
     if (part === '{id}') video = parts[index]!
     else if (part !== '*' && part !== parts[index]) return ''

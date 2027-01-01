@@ -241,7 +241,7 @@ describe('Space by kind of file', () => {
     const panel = await open(() => new Response(JSON.stringify({ ...use, left_out }), { status: 200 }))
     expect(panel.get('#prks-storage-left-out').text()).toMatch(/Lecture\s*1.0 GB/)
     expect(panel.get('#prks-storage-left-out a').attributes('href')).toBe('#/works/W-2')
-    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('3.0 GB')
+    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('5.0 GB')
   })
 
   it('keeps the other facts when the space cannot be read', async () => {

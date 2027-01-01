@@ -1,6 +1,6 @@
 # PRKS — Personal Research Knowledge System
 
-PRKS is a self-hosted, local-first research library for organizing PDFs, Markdown research notes, online video references, bibliographic metadata, people, tags, reading progress, PDF annotations, playlists, and structured research relationships.
+PRKS is a self-hosted, local-first research library for organizing PDFs, Markdown notes, online video references, bibliographic metadata, people, tags, reading progress, PDF annotations, playlists, and structured research relationships.
 
 **License:** [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). See [Licensing](#licensing) for third-party notices and source-availability details.
 
@@ -16,7 +16,7 @@ It runs as a Python web application with its Library in PostgreSQL 18 and its PD
 
 - Organize research with Works, Folders, Tags, People/Roles, Playlists, progress, and Saved Views.
 - Read and annotate managed PDFs inside PRKS.
-- Keep Research Notes alongside source material and connect them to Concepts, Positions, Arguments/Stances, and the Research Graph.
+- Keep file notes alongside source material and connect them to Concepts, Positions, Arguments/Stances, and the Research Graph.
 - Work across in-app tabs and split panes without opening a collection of browser tabs.
 - Use progressively local-first/offline-capable workflows with durable browser-side operations for supported domains.
 - Back up and restore the canonical PRKS library through the application.
@@ -89,13 +89,16 @@ The process listens on **127.0.0.1:8080** only. Optional port (still loopback):
 python prks_app.py --port 9000
 ```
 
-To listen on every local interface (LAN or VPN), pass an explicit host:
+To listen on every local interface (LAN or VPN), pass an explicit host and a certificate for the name that browsers use:
 
 ```bash
+PRKS_TLS_CERT_FILE=/etc/prks/tls/cert.pem \
+PRKS_TLS_KEY_FILE=/etc/prks/tls/key.pem \
+PRKS_TRUSTED_HOSTS=prks.home.arpa \
 python prks_app.py --host 0.0.0.0
 ```
 
-`--host localhost` also works and binds that name. The default is the literal address `127.0.0.1`, not `localhost`. Every account signs in with its password. Still do not expose PRKS to an untrusted network over plain HTTP: serve HTTPS itself or behind a reverse proxy ([HTTPS](docs/https.md)), and see [Security and Operations](docs/wiki/Security-and-Operations.md) before changing the bind/publish address.
+Plain HTTP works only on a loopback address (`--host 127.0.0.1`, the default, or `--host ::1`). With another host, `localhost` included, PRKS does not start without HTTPS. PRKS can serve HTTPS itself or stand behind a reverse proxy ([HTTPS](docs/https.md)). See [Security and Operations](docs/wiki/Security-and-Operations.md) before changing the bind/publish address.
 
 `PRKS_LIBRARY_BACKEND` is no longer read. A process that finds it set, to any value, refuses to start until you remove it. A data root that still holds a pre-0.8 SQLite Library (`prks_data.db` or `prks_data_testing.db`) is refused too: this version does not read it, so start on a new data root.
 
@@ -223,8 +226,8 @@ Every setting, its scope and default is in the [configuration reference](docs/co
 | `PRKS_DATABASE_URL` | The PostgreSQL 18 database of the Library (`PRKS_DATABASE_URL_FILE`: a file holding it). Required by every role, except that `--testing` defaults to the `scripts/dev-postgres` database. |
 | `PRKS_AUTH` | `session` (the default): password sign-in. `loopback-owner` (the default of `--testing`): every request acts as the owner; testing mode on a loopback address only. |
 | `PRKS_STORAGE` | If set, the data root: the root marker, managed PDFs and portraits, thumbnails and logs. |
-| `PRKS_TESTING` | When truthy (`1`, `true`, `yes`), uses testing paths and stricter checks (see [Testing mode](#testing-mode) above). |
-| `PRKS_THUMB_LOSSLESS` | When truthy, PDF card thumbnails use lossless WebP/PNG cache encoding (debugging). Default is card-optimized lossy WebP; cache filenames use rev `_v2`. |
+| `PRKS_TESTING` | When on (`1`, `true`, `yes` or `on`), uses testing paths and stricter checks (see [Testing mode](#testing-mode) above). `0`, `false`, `no`, `off`, empty and unset select production. Any other value stops the start. |
+| `PRKS_THUMB_LOSSLESS` | When on (`1`, `true`, `yes` or `on`), PDF card thumbnails use lossless WebP/PNG cache encoding (debugging). Default is card-optimized lossy WebP; cache filenames use rev `_v2`. |
 | `PRKS_HTTP_THREADS` | Requests that run PRKS work at the same time under Uvicorn, from 1 to 256. Default `16`. Each keyed write that runs also holds one PostgreSQL connection outside the pool, so PostgreSQL `max_connections` MUST cover `PRKS_DB_POOL_MAX` plus this value. Up to 8 more requests per thread wait for a free one; past that the server answers 503 with `Retry-After`. A search, PDF read (a thumbnail, page labels, a PDF write), image fetch or metadata lookup is also bounded per session and per web process: one session runs at most half the threads (two to six) of image fetches and of PDF reads, and two searches and two lookups at a time; the others wait without a thread. With 4 or more threads, one session's image fetches leave a place in the outbound share for its lookup; other sessions' fetches can still fill it. When one session holds every place of the server (threads plus waiting requests) but a reserve for other sessions (a quarter, at least two) with these requests, the next one gets 429 `too_many_requests` with `Retry-After`. Idle keep-alive connections and clients still sending their headers hold no thread; a request whose body is being read (an upload) holds its thread until the body has arrived or the route's idle timeout ends it. The request head (request line and headers) may be up to 64 KiB, however it arrives. A larger one is refused: with 431 from PRKS, or with 400 when a head well past the limit (over 128 KiB) is still arriving and the HTTP parser stops it first. |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | PEM certificate chain and unencrypted private key; set both to serve HTTPS directly. A missing, unreadable or mismatched pair, or only one of the two, refuses to start. With TLS on, cookies are `Secure`, every response sends HSTS with `includeSubDomains`, so browsers refuse plain HTTP to the PRKS host and every name below it for a year: give PRKS a host name of its own ([Host name and HSTS](docs/https.md#host-name-and-hsts)) and the cross-site check expects `https`. The certificate is read at start only: restart after renewing it. For internet exposure prefer a reverse proxy such as Caddy ([HTTPS](docs/https.md)). |
 | `PRKS_LOG_LEVEL` | Process log (stderr) level of every command. Default `INFO`. Changes volume, not what kinds of data may be logged. |
@@ -232,7 +235,7 @@ Every setting, its scope and default is in the [configuration reference](docs/co
 | `PRKS_LOG_RETENTION_DAYS` | Rotated persistent log copies to keep. Default `7`. |
 | `PRKS_LOG_FILE` | Override path for the rotating error log. Default `$PRKS_STORAGE/prks-errors.log`. |
 | `PRKS_PERF_SLOW_MS` | API request duration in milliseconds counted as slow. Default `250`. A value outside 10–60000 stops PRKS at start. Does not timeout requests. |
-| `PRKS_PERF_LOG_SLOW` | When truthy (`1`, `true`, `yes`, `on`), emit a privacy-safe `slow_request` INFO log for slow API requests. Default off. |
+| `PRKS_PERF_LOG_SLOW` | When on (`1`, `true`, `yes` or `on`), emit a privacy-safe `slow_request` INFO log for slow API requests. Default off. |
 | `PRKS_MAX_PDF_BYTES`, `PRKS_MAX_SOUND_BYTES`, `PRKS_MAX_VIDEO_BYTES`, `PRKS_MAX_PICTURE_BYTES`, `PRKS_MAX_EBOOK_BYTES`, `PRKS_MAX_TEXT_BYTES`, `PRKS_MAX_OTHER_FILE_BYTES` | Largest PDF, sound file, video, picture, e-book, Markdown or text file, and other file of a source that one upload may bring, in bytes. Default 2 GiB each, and 50 MiB for a text. |
 | `PRKS_BACKUP_MAX_UPLOAD_BYTES` | Maximum size of an uploaded `.prks-backup` restore archive. Default 64 GiB. A valid `Content-Length` is required. |
 | `PRKS_CONFIG_FILE` | Override path of the bootstrap configuration file (default: `~/.config/prks/config.json` on Linux, `~/Library/Application Support/PRKS/config.json` on macOS, `%LOCALAPPDATA%\PRKS\config.json` on Windows). Ignored in testing mode. |

@@ -14,6 +14,8 @@ globalThis.ResizeObserver = function () {
 require(path.join(rootDir, 'frontend/js/i18n.js'));
 require(path.join(rootDir, 'frontend/js/i18n-english.js'));
 globalThis.prksNoteSave = require(path.join(rootDir, 'frontend/js/note-save.js'));
+require(path.join(rootDir, 'frontend/js/note-state.js'));
+require(path.join(rootDir, 'frontend/js/work-notes-state.js'));
 require(path.join(rootDir, 'frontend/js/components/works.js'));
 
 let passed = 0;
@@ -37,7 +39,7 @@ const ctx = {
     getResource: (key) => (key === 'workNotes' ? notes : null),
     isCurrent: () => true,
 };
-let queue = [{ status: 'conflict', payload: { text: 'Body' }, server_result: { code: 'VALIDATION_ERROR' } }];
+let queue = [{ operation: 'SET_WORK_RESEARCH_NOTE', status: 'conflict', payload: { text: 'Body' }, server_result: { code: 'VALIDATION_ERROR' } }];
 let queueReads = 0;
 globalThis.prksPendingWorkNoteRows = () => queue;
 globalThis.prksReadPendingWorkNotesSnapshot = async () => {

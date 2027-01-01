@@ -67,6 +67,14 @@ async function edits() {
     assert.deepEqual([(await held(cache, ...INDEX))[0].title, (await held(cache, ...INDEX))[0].revision],
         ['Older', 3]);
 
+    /* A changed text changes no link; a deleted question takes its links along. */
+    const highlights = offline.currentDomainGeneration('highlights');
+    assert(await offline.reconcileProjectOperation({ ...ACK, question_id: 'RQ-1', server_revision: 4 }, nested));
+    assert.equal(offline.currentDomainGeneration('highlights'), highlights);
+    assert(await offline.reconcileProjectOperation({ ...ACK, question_id: 'RQ-9', server_revision: 1 },
+        queued('DELETE_PROJECT_QUESTION', 'project-question', 'RQ-9', { project_id: ID })));
+    assert.notEqual(offline.currentDomainGeneration('highlights'), highlights);
+
     /* An answer that skips a revision, or changed nothing at a newer one, proves another writer: read again. */
     assert(await offline.reconcileProjectOperation({ ...ACK, project_id: ID, server_revision: 5 }, op));
     assert.equal(await held(cache, 'project', ID), null);

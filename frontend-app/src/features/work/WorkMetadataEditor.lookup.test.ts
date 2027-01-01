@@ -33,7 +33,7 @@ describe('WorkMetadataEditor lookup', () => {
         bib: group(workMetaGroupFields('bib', 'pdf'), ['isbn']),
       },
     }
-    const wrapper = mount(WorkMetadataEditor, { props: { workId: 'W-1', sourceKind: 'pdf', draft, chrome } })
+    const wrapper = mount(WorkMetadataEditor, { props: { workId: 'W-1', formKind: 'pdf', draft, chrome } })
     await wrapper.get('[data-metadata-lookup-run="doi"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-metadata-lookup-field]').map((row) => row.attributes('data-metadata-lookup-field')))

@@ -24,6 +24,7 @@
  "tests.e2e.test_app.WorkspaceTilingTests.test_pane_menu_reopens_after_split_reparents_the_initiating_tile",
  "tests.e2e.test_app.WorkspaceTilingTests.test_workspace_overview_find_tab_on_phone",
  "tests.e2e.test_arguments_route_surface.ArgumentsRouteSurfaceTests.test_argument_draft_survives_refresh_until_discard_is_confirmed",
+ "tests.e2e.test_axe_a11y.AccessibilityTests.test_the_main_pages_have_no_axe_finding",
  "tests.e2e.test_browser_scope.BrowserScopeTests.test_a_lost_setup_answer_points_to_sign_in_not_to_a_new_code",
  "tests.e2e.test_browser_scope.BrowserScopeTests.test_another_account_signing_in_retires_recovery_of_the_open_page",
  "tests.e2e.test_browser_scope.BrowserScopeTests.test_the_owner_manages_passkeys_and_proves_one_before_a_member_change",

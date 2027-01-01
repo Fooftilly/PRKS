@@ -378,9 +378,7 @@ def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
             cdp = context.new_cdp_session(page)
             cdp.send("Performance.enable")
             tap = b5.RequestTap(page)
-            page.goto(base + "/", wait_until="domcontentloaded", timeout=60000)
-            b5._wait_ready(page)
-            page.evaluate(b5.INSTALL_HOOKS)
+            b5.open_app(page, base)
 
             def heap() -> float:
                 metrics = {m["name"]: m["value"] for m in cdp.send("Performance.getMetrics")["metrics"]}
@@ -388,9 +386,15 @@ def browser_part(rec: Recorder, base: str, ids: Mapping[str, Any]) -> None:
 
             before = heap()
             measured = b5.measure(page, base, dict(ids), tap)
-            cdp.send("HeapProfiler.collectGarbage")
-            # A heap that shrank after the collection grew by nothing.
-            rec.add("browser:js_heap_growth:mb", max(0.0, heap() - before))
+            failures = measured.get("failures") or {}
+            for name, reason in failures.items():
+                rec.fail(f"browser:{name}", RuntimeError(reason))
+            if failures:
+                rec.fail("browser:js_heap_growth", RuntimeError("needs every browser scenario"))
+            else:
+                cdp.send("HeapProfiler.collectGarbage")
+                # A heap that shrank after the collection grew by nothing.
+                rec.add("browser:js_heap_growth:mb", max(0.0, heap() - before))
             for name, found in (measured.get("scenarios") or {}).items():
                 for value in found.get("samplesMs") or []:
                     rec.add(f"browser:{name}:ms", value)

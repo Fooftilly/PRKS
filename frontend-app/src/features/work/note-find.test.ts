@@ -2,7 +2,7 @@ import '../../../../frontend/js/shortcut-letter.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { noteFinder, noteWordCount, type NoteEditor } from './note-find'
+import { noteFinder, noteHeadings, noteWordCount, type NoteEditor } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 
 function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
@@ -19,7 +19,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
     getSelection: () => '', getRange: () => '', replaceRange: vi.fn(),
     scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
     on: (_: string, handler: () => void) => { change = handler },
-    off: vi.fn(),
+    off: vi.fn(), indexFromPos: vi.fn(() => 0), addLineWidget: vi.fn(),
   }
   const editor: NoteEditor = { codemirror: cm, isPreviewActive: () => preview, togglePreview: vi.fn() }
   const pane = mount(WorkResearchNotes, {
@@ -87,6 +87,12 @@ describe('Find in Research Notes', () => {
     expect(cm.setCursor).toHaveBeenCalledWith({ line: 5, ch: 0 })
     expect(cm.focus).toHaveBeenCalledOnce()
     pane.unmount()
+  })
+
+  it('leaves the page link of a chapter out of the outline, but not a link that is the heading', () => {
+    const { cm } = note()
+    const link = '[[work:W-1#page=12|p. 1]]'
+    expect(noteHeadings(`## Shore ${link}\n## ${link}`, cm).map(({ title }) => title)).toEqual(['Shore', link])
   })
 
   it('opens on the outline for a tap and on the search field for a mouse click on a touch laptop', async () => {

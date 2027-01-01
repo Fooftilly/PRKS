@@ -8,7 +8,7 @@ import { prksQueryKeys } from '../../query/keys'
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { picturesOf } from './add'
+import { PAGES_MAX, picturesOf } from './add'
 import { foundRegion, registerMapPlaces } from './map-places'
 import OnMapsSection from './OnMapsSection.vue'
 import { picturesOfWork, putPages } from './pages'
@@ -17,7 +17,7 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 
 enableAutoUnmount(afterEach)
 
-const view = { open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
+const view = { open: vi.fn(), clear: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
@@ -116,6 +116,39 @@ describe('the page of a source of pictures', () => {
     await press(pane, '[data-page="B"]')
     expect(save).not.toHaveBeenCalled()
     delete window.prksReadingPlaces
+  })
+
+  it('shows no other picture while the chosen one is on its way', async () => {
+    const pane = await show()
+    view.clear.mockClear()
+    await pane.get('[data-page="B"]').trigger('click')
+    expect([view.clear.mock.calls.length, view.open.mock.lastCall![0]]).toEqual([1, 'A'])
+    await flushPromises()
+    await press(pane, '[data-page="A"]')
+    expect([view.clear.mock.calls.length, view.open.mock.lastCall![0]]).toEqual([1, 'A'])
+  })
+
+  it('takes no more pictures than a source has room for', async () => {
+    const pane = await show(Array.from({ length: PAGES_MAX - 1 }, (_, at) => `P${at}`))
+    const input = pane.get('.page-strip input[type=file]')
+    Object.defineProperty(input.element, 'files', { value: ['1.jpg', '2.jpg'].map((name) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], name)), configurable: true })
+    await input.trigger('change')
+    await vi.waitFor(() => { expect(pane.get('[role="alert"]').text()).toContain('A source has room for 2,000 pictures.') })
+    expect(asked.some(({ method }) => method === 'POST')).toBe(false)
+  })
+
+  it('forgets a dragged page when the pages change meanwhile', async () => {
+    const pane = await show()
+    const dataTransfer = { setData: () => {}, types: [] }
+    const row = (id: string) => pane.get(`.page-strip__item:has([data-page="${id}"])`)
+    await row('B').trigger('dragstart', { dataTransfer })
+    const { pages } = pane.props().pictures
+    putPages(pane.props().workId, [pages[1]!, pages[0]!, pages[2]!].map((one) => page(one.asset_id)))
+    await flushPromises()
+    await row('C').trigger('dragover', { dataTransfer })
+    await row('C').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect([order(pane), arranged()]).toEqual([['B', 'A', 'C'], []])
   })
 
   it('orders, turns and deletes pages', async () => {
@@ -1394,7 +1427,7 @@ describe('adding pages', () => {
       return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B'), page('C')] }) : null
     }
     await pick(pane, [file('2.jpg'), file('1.jpg')])
-    expect(asked.find(({ path }) => path.endsWith('/import'))!.body).toEqual({ work_id: pane.props().workId, page_item_ids: ['PI-2'] })
+    expect(asked.find(({ path }) => path.endsWith('/import'))!.body).toEqual({ work_id: pane.props().workId, revision: 0, page_items: [{ id: 'PI-2', revision: 0 }] })
     expect([order(pane), now(pane)]).toEqual([['A', 'B', 'C'], 'B'])
   })
 
@@ -1438,15 +1471,35 @@ describe('adding pages', () => {
 
   it('takes the pages as added when only the answer of the import got lost', async () => {
     const pane = await show(['A'])
+    let asks = 0
     answer = ({ method, path }) => {
       if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'deleted'), created: true, duplicates: null }, 201)
-      if (path.endsWith('/import')) throw new TypeError('Failed to fetch')
-      if (path.endsWith('/PI-1')) return json({ ...item('PI-1', 'imported'), imported_work_id: pane.props().workId })
+      if (path.endsWith('/import') && !asks++) throw new TypeError('Failed to fetch')
       return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
     }
     await pick(pane, [file('1.jpg')])
     expect(order(pane)).toEqual(['A', 'B'])
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('asks with the same pictures until it knows whether they became pages', async () => {
+    const pane = await show(['A'])
+    let lost = true
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'deleted'), created: true, duplicates: null }, 201)
+      if (lost) throw new TypeError('Failed to fetch')
+      return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
+    }
+    await pick(pane, [file('1.jpg')])
+    expect(pane.get('[role="alert"]').text()).toContain('PRKS does not know yet whether the pages were added.')
+    expect(pane.get('[data-add-pages]').attributes('disabled')).toBeDefined()
+    expect(asked.some(({ method }) => method === 'DELETE')).toBe(false)
+    lost = false
+    await press(pane, '.work-pictures__note--failed button')
+    expect([order(pane), now(pane)]).toEqual([['A', 'B'], 'B'])
+    expect(asked.filter(({ method, path }) => method === 'POST' && path === '/api/processing-items')).toHaveLength(1)
+    expect(new Set(asked.filter(({ path }) => path.endsWith('/import')).map(({ path }) => path)).size).toBe(1)
+    expect(pane.get('[data-add-pages]').attributes('disabled')).toBeUndefined()
   })
 
   it('tells the refusal when another member took the pictures first', async () => {

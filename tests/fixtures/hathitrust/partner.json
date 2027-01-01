@@ -1,0 +1,32 @@
+{
+ "records": {
+  "009592127": {
+   "recordURL": "https://catalog.hathitrust.org/Record/009592127",
+   "titles": [
+    "The whisky insurrection; a general view"
+   ],
+   "isbns": [],
+   "issns": [],
+   "oclcs": [],
+   "lccns": [
+    "12005678"
+   ],
+   "publishDates": [
+    "1912"
+   ],
+   "marc-xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><collection xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"http://www.loc.gov/MARC21/slim\" xsi:schemaLocation=\"http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd\"><record><leader>00697nam a2200205u  4500</leader><controlfield tag=\"001\">009592127</controlfield><controlfield tag=\"003\">MiAaHDL</controlfield><controlfield tag=\"005\">20111129000000.0</controlfield><controlfield tag=\"006\">m        d        </controlfield><controlfield tag=\"007\">cr bn ---auaua</controlfield><controlfield tag=\"008\">830608s1912    pau           000 0 eng  </controlfield><datafield tag=\"010\" ind1=\" \" ind2=\" \"><subfield code=\"a\">   12005678 </subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-ia-loc5888642</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"9\">(DLC)   12005678</subfield></datafield><datafield tag=\"040\" ind1=\" \" ind2=\" \"><subfield code=\"a\">DLC</subfield><subfield code=\"c\">CarP</subfield><subfield code=\"d\">DLC</subfield></datafield><datafield tag=\"050\" ind1=\"0\" ind2=\"0\"><subfield code=\"a\">E315</subfield><subfield code=\"b\">.W67</subfield></datafield><datafield tag=\"100\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">Wiley, Richard Taylor,</subfield><subfield code=\"d\">1856- [from old catalog]</subfield></datafield><datafield tag=\"245\" ind1=\"0\" ind2=\"4\"><subfield code=\"a\">The whisky insurrection;</subfield><subfield code=\"b\">a general view, </subfield></datafield><datafield tag=\"260\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Elizabeth, Pa.,</subfield><subfield code=\"b\">Herald printing house,</subfield><subfield code=\"c\">1912.</subfield></datafield><datafield tag=\"300\" ind1=\" \" ind2=\" \"><subfield code=\"a\">59 p.</subfield><subfield code=\"c\">23 cm.</subfield></datafield><datafield tag=\"538\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Mode of access: Internet.</subfield></datafield><datafield tag=\"650\" ind1=\" \" ind2=\"0\"><subfield code=\"a\">Whisky insurrection, 1794. [from old catalog]</subfield></datafield><datafield tag=\"CID\" ind1=\" \" ind2=\" \"><subfield code=\"a\">009592127</subfield></datafield><datafield tag=\"DAT\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">00000000000000.0</subfield><subfield code=\"b\">20111129000000.0</subfield></datafield><datafield tag=\"DAT\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">20120814093814.0</subfield><subfield code=\"b\">2013-08-10T17:59:33Z</subfield></datafield><datafield tag=\"DAT\" ind1=\"2\" ind2=\" \"><subfield code=\"a\">2011-03-19T06:31:33Z</subfield></datafield><datafield tag=\"CAT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">SDR-IA-LOC</subfield><subfield code=\"d\">UNKNOWN</subfield><subfield code=\"l\">loader.pl-001-001</subfield></datafield><datafield tag=\"FMT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">BK</subfield></datafield><datafield tag=\"HOL\" ind1=\" \" ind2=\" \"><subfield code=\"0\">sdr-ia-loc5888642</subfield><subfield code=\"a\">loc</subfield><subfield code=\"b\">SDR</subfield><subfield code=\"c\">ILOC</subfield><subfield code=\"p\">loc.ark:/13960/t8z89nm2r</subfield><subfield code=\"s\">LOC</subfield><subfield code=\"1\">5888642</subfield><subfield code=\"8\">ia.whiskyinsurrecti00wile</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"8\">ia.whiskyinsurrecti00wile</subfield><subfield code=\"b\">LOC</subfield><subfield code=\"c\">ILOC</subfield><subfield code=\"d\">20130810</subfield><subfield code=\"s\">ia</subfield><subfield code=\"u\">loc.ark:/13960/t8z89nm2r</subfield><subfield code=\"y\">1912</subfield><subfield code=\"r\">pd</subfield><subfield code=\"q\">bib</subfield><subfield code=\"t\">US bib date1 &lt; 1931</subfield></datafield></record></collection>"
+  }
+ },
+ "items": [
+  {
+   "orig": "Library of Congress",
+   "fromRecord": "009592127",
+   "htid": "loc.ark:/13960/t8z89nm2r",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=loc.ark:/13960/t8z89nm2r",
+   "rightsCode": "pd",
+   "lastUpdate": "20130810",
+   "enumcron": false,
+   "usRightsString": "Full view"
+  }
+ ]
+}

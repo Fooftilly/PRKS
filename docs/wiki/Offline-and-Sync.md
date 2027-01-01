@@ -40,11 +40,12 @@ Normal online `/api` requests pass through a short-lived in-memory request coord
 
 Keeping these mechanisms conceptually separate prevents a common architecture error: treating a cache hit as proof that a mutation is durable.
 
-## Browsers without a service worker or IndexedDB
+## Browsers without a needed feature
 
-PRKS checks both features when a page loads. A missing feature shows a notice in the top bar. On a phone the notice shows only its icon; tap it to read what it means. Settings → Diagnostics shows the same text.
+PRKS checks for a secure page, a service worker and IndexedDB when a page loads. A missing feature shows a notice in the top bar. On a phone the notice shows only its icon; tap it to read what it means. Settings → Diagnostics shows the same text.
 
-- **Opens online only**: PRKS could not start its service worker. The browser lacks one, refused the registration, failed the first install, or the page is not in a secure context (HTTPS or `localhost`). PRKS cannot open while the server is unreachable. A page that is already open still keeps the PDFs it saves itself for offline annotation. Nothing else depends on the service worker.
+- **Address not secure**: the browser does not trust the address, for example a name of your own for this computer over plain HTTP. You can read your Library, but changes cannot be saved, and PRKS cannot open while the server is unreachable. On the computer that runs PRKS, open `http://localhost` with the same port. On other devices, open the HTTPS address of PRKS.
+- **Opens online only**: PRKS could not start its service worker. The browser lacks one, refused the registration, or failed the first install. PRKS cannot open while the server is unreachable. A page that is already open still keeps the PDFs it saves itself for offline annotation. Nothing else depends on the service worker.
 - **Edits cannot be saved**: the browser cannot use IndexedDB. You can read your Library. Edits that PRKS keeps on this device first cannot be saved. Named workspaces do not show and cannot be saved; they come back when the browser allows IndexedDB again. The current layout still saves itself, unless the browser also blocks local storage; then layout and display preferences reset on each load, and reading still works.
 
 The [HTTPS guide](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md#browser-features) lists every browser feature PRKS uses.

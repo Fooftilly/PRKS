@@ -7,6 +7,7 @@ import { verdictLabelFor } from '../arguments/verdicts'
 import { nameFilterKey, nameMatches, nameRank, spelledFirst } from '../name-filter'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
 import { chapterOf, excerpt, pageReference, type PassageRow } from '../passages/model'
+import { readWorkPassages } from '../passages/records'
 import { targetTypeLabel } from './view'
 
 export type PassagePlace = NonNullable<LinkTarget['passage']>
@@ -57,6 +58,7 @@ export interface PickerCatalogs {
   concepts: unknown
   positions: unknown
   arguments: unknown
+  notes: unknown
 }
 
 /**
@@ -95,6 +97,10 @@ export function projectPickerItems(
       })
     }
   }
+  for (const row of rows(catalogs.notes)) {
+    const id = text(row.id)
+    if (id) out.push(item('note', id, text(row.title)))
+  }
   for (const question of project.questions) {
     if (question.id !== exceptQuestionId) out.push(item('question', question.id, question.statement))
   }
@@ -127,6 +133,34 @@ export function workPassageItems(workTitle: string, passages: readonly PassageRo
   }))
 }
 
+/** The choice "Passages" of a Work row in the picker. `shown` false: the page that asked is gone. */
+export function workPassageChoices<T extends { id: string; label: string; pickType: string }>(options: {
+  /** What a button on a Passage does, in words. */
+  action: string
+  context?: string
+  shown: () => boolean
+  picked: (work: T, passage: PickerItem) => T
+}) {
+  return {
+    type: 'work',
+    label: t('projects.choosePassage'),
+    context: options.context,
+    async load(work: T, select: (item: T) => void): Promise<ChoiceList> {
+      const passages = await readWorkPassages(work.id)
+      if (!options.shown() || !passages.queueRead || (passages.unread && !passages.rows.length)) {
+        throw new Error('Passages unavailable')
+      }
+      // A pending capture can be linked even when its server list is unavailable.
+      const rows = workPassageItems(work.label, passages.rows).map((item) => ({
+        label: [item.label, item.kind].filter(Boolean).join(' · '),
+        detail: item.passage?.quote === item.label ? undefined : item.passage?.quote,
+        actions: [{ label: options.action, select: () => select(options.picked(work, item)) }],
+      }))
+      return { rows, notice: passages.unread ? t('passages.unread') : undefined }
+    },
+  }
+}
+
 async function settled(read: (() => Promise<unknown>) | undefined): Promise<unknown> {
   if (typeof read !== 'function') return []
   try {
@@ -145,14 +179,15 @@ function held(read: unknown): (() => Promise<unknown>) | undefined {
 /** The classic catalogs the picker lists. A catalog that fails to load lists nothing. */
 export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
   const w = window
-  const [works, persons, concepts, positions, args] = await Promise.all([
+  const [works, persons, concepts, positions, args, notes] = await Promise.all([
     settled(held(w.prksOfflineWorksBrowseFetch)).then((rows) => (Array.isArray(rows) ? effectiveWorkBrowseRows(rows) : rows)),
     settled(held(w.prksOfflinePeopleFetch)),
     settled(typeof w.fetchConcepts === 'function' ? (w.fetchConcepts as () => Promise<unknown>) : undefined),
     settled(w.fetchPositions ? () => w.fetchPositions!() : undefined),
     settled(w.fetchArguments ? () => w.fetchArguments!() : undefined),
+    settled(w.prksNoteRecords ? () => w.prksNoteRecords!.list() : undefined),
   ])
-  return { works, persons, concepts, positions, arguments: args }
+  return { works, persons, concepts, positions, arguments: args, notes }
 }
 
 export const itemKey = ({ pickType, id }: Pick<PickerItem, 'pickType' | 'id'>): string => `${pickType}:${id}`
