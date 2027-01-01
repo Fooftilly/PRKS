@@ -194,15 +194,18 @@ class VideoSiteTests(unittest.TestCase):
         work = page.evaluate("() => location.hash.split('/').pop()")
 
         cited = """async (id) => (await (await fetch('/api/citations', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({work_ids: [id], format: 'csl-json'})})).json()).items[0].type"""
-        self.assertEqual(page.evaluate(cited, work), "speech")
+            body: JSON.stringify({work_ids: [id], format: 'csl-json'})})).json()).items[0]"""
+        self.assertEqual(page.evaluate(cited, work)["type"], "speech")
         page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
+        page.locator("#meta-date").fill("2019-04-02")
+        page.locator("#meta-location").fill("Kotor")
         page.locator("#meta-doc-type-trigger").click()
         page.locator("#meta-doc-type-listbox [data-value=film]").click()
         page.locator("#save-work-metadata-btn").click()
         page.locator("[data-prks-role='work-header-doc-type']", has_text="Film").wait_for()
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
-        self.assertEqual(page.evaluate(cited, work), "motion_picture")
+        item = page.evaluate(cited, work)
+        self.assertEqual((item["type"], item["issued"], item["publisher-place"]), ("motion_picture", {"date-parts": [[2019, 4, 2]]}, "Kotor"))
 
         page.get_by_role("link", name="File Types", exact=True).first.click()
         formats = page.locator(".types-page__format-card .types-page__list-stats")

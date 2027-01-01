@@ -111,6 +111,8 @@ async function show(side: Which, again = false): Promise<void> {
   own.asked = new AbortController()
   const { signal } = own.asked
   const page = pageOf(side)
+  // A part of a page that somebody deleted is none of the page in its place.
+  if (own.page !== page.asset_id) own.wanted = null
   own.page = page.asset_id
   Object.assign(own, { matrix: null, size: null, problem: null })
   fit.value = null
@@ -154,10 +156,11 @@ async function show(side: Which, again = false): Promise<void> {
 /** Asks again for what did not come. A picture that already opened keeps how the two lie on each other. */
 function retry(side: Which): void {
   const own = sides[side]
+  // The press on the button made this side the leader, and the other one may show what the user looks at.
+  leader = side ? 0 : 1
   if (!own.view || !own.size) return void show(side, true)
   const page = pageOf(side)
   Object.assign(own, { matrix: null, problem: null })
-  leader = side ? 0 : 1
   own.view.open(page.asset_id, own.size, page.turn)
 }
 useConnected(() => { for (const side of SIDES) if (sides[side].problem) retry(side) })
