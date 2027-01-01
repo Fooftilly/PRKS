@@ -117,8 +117,10 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf", "transcript", "transcription", "copy_place", "archive", "place", "region"]
-    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.")
+                   "notes", "pdf", "transcript", "transcription", "highlights", "copy_place", "archive", "place",
+                   "region"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, "
+                                                  "``transcription``, ``highlights``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
     region_id: Optional[str] = Field(None, description="The region with the words, for a ``place`` or a ``region``.")
 

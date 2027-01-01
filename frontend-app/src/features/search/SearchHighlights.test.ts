@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
 import '../../../../frontend/js/passage-state.js'
+import { t } from '../../i18n'
 import type { Highlight, HighlightList } from '../highlights/model'
 
 const request = vi.hoisted(() => vi.fn())
@@ -23,7 +24,7 @@ let queue: unknown[]
 const count = vi.fn()
 
 async function open() {
-  page = mount(SearchHighlights, { props: { words: 'sand', count: null, 'onUpdate:count': (now) => { count(now); void page?.setProps({ count: now }) }, open: () => undefined } })
+  page = mount(SearchHighlights, { props: { search: 'sand', any: true, generation: 1, count: null, 'onUpdate:count': (now) => { count(now); void page?.setProps({ count: now }) }, open: () => undefined } })
   await flushPromises()
   return page
 }
@@ -56,7 +57,7 @@ it('keeps the count of all meanings while one is chosen', async () => {
   expect(wrapper.findAll('.search-highlight')).toHaveLength(1)
   expect(count).toHaveBeenLastCalledWith(2)
   request.mockResolvedValue(answer())
-  await wrapper.setProps({ words: 'mud' })
+  await wrapper.setProps({ search: 'mud' })
   await vi.waitFor(() => expect(wrapper.text()).toContain('No highlight has these words'))
   expect(wrapper.find('select').exists()).toBe(false)
   expect(count).toHaveBeenLastCalledWith(0)
@@ -114,7 +115,7 @@ it('says why there is no list', async () => {
 it('returns to the tab of the same visit only', () => {
   const navigation = { routeStates: new Map([['1 #/search?q=sand', { tab: 'highlights' }]]) }
   const tabOf = (visit: string) => browserSearchIntents({ tabId: 't1', visit, navigation }, 1, '#/search?q=sand').tab
-  expect([tabOf('1 #/search?q=sand'), tabOf('3 #/search?q=sand')]).toEqual(['highlights', 'files'])
+  expect([tabOf('1 #/search?q=sand'), tabOf('3 #/search?q=sand')]).toEqual(['highlights', null])
 })
 
 it('says that the list is not whole without a connection: the device has no saved Passages', async () => {
@@ -123,4 +124,35 @@ it('says that the list is not whole without a connection: the device has no save
   const wrapper = await open()
   expect(wrapper.findAll('.search-highlight')).toHaveLength(1)
   expect(wrapper.text()).toContain('stores only a part of these highlights')
+})
+
+it('reads the same search again after a repaint', async () => {
+  request.mockResolvedValue(answer(row('a')))
+  const wrapper = await open()
+  await vi.waitFor(() => expect(wrapper.findAll('.search-highlight')).toHaveLength(1))
+  request.mockResolvedValue(answer(row('a'), row('b')))
+  await wrapper.setProps({ generation: 2 })
+  await vi.waitFor(() => expect(wrapper.findAll('.search-highlight')).toHaveLength(2))
+})
+
+it('reads the words after !h, and lets the server read a search that also names files', async () => {
+  request.mockResolvedValue(answer(row('a')))
+  const wrapper = await open()
+  await wrapper.setProps({ search: '!h sand' })
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query).toMatchObject({ q: 'sand' }))
+  await wrapper.setProps({ search: '!h sand !a marsh' })
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query).toMatchObject({ search: '!h sand !a marsh', any: '1' }))
+  expect(request.mock.lastCall![1].query.q).toBeUndefined()
+  await wrapper.setProps({ any: false })
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query).toMatchObject({ search: '!h sand !a marsh' }))
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query.any).toBeUndefined())
+  expect(request.mock.lastCall![1].query.q).toBeUndefined()
+  await flushPromises()
+  expect(wrapper.findAll('mark').map((mark) => mark.text())).toEqual(['Sand'])
+  // What this device keeps does not say who wrote a file.
+  request.mockRejectedValue(new TypeError('offline'))
+  window.prksOfflinePeekEntity = async () => answer(row('a'))
+  await wrapper.setProps({ search: '!h sand !a nobody' })
+  await vi.waitFor(() => expect(wrapper.text()).toContain(t('highlights.panel.unavailable')))
+  expect(wrapper.findAll('.search-highlight')).toHaveLength(0)
 })

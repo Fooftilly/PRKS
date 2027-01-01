@@ -192,5 +192,9 @@ def search(scope: LibraryScope, text: str) -> list[str]:
 
     Raises :class:`~backend.domain.search.queries.QueryRefused` for a query past a limit.
     """
-    tokens = split_query(text)
+    return with_words(scope, split_query(text))
+
+
+def with_words(scope: LibraryScope, tokens: list[str]) -> list[str]:
+    """:func:`search` for words that are already apart."""
     return [str(row["note_id"]) for row in scope.execute(_SEARCH_SQL, {"tokens": tokens})] if tokens else []

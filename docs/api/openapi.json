@@ -49,6 +49,9 @@
       "name": "meta"
     },
     {
+      "name": "notes"
+    },
+    {
       "name": "person-groups"
     },
     {
@@ -8924,6 +8927,27 @@
             "description": "Words that the marked text or the comment has, each anywhere in it."
           },
           {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "In place of ``q``: the text of a search with its bangs, as for ``/api/search``. The highlights hold the words of ``!h``, else those of the text. The other parts limit the Works."
+          },
+          {
+            "name": "any",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "description": "With ``search``: 1 is the mode ``any`` of ``/api/search``."
+          },
+          {
             "name": "meaning",
             "in": "query",
             "required": false,
@@ -8978,7 +9002,7 @@
             }
           },
           "400": {
-            "description": "Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
+            "description": "Two scopes, both ``q`` and ``search``, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19600,7 +19624,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!h`` highlights and their comments, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type."
           },
           {
             "name": "tag",
@@ -19673,6 +19697,104 @@
           },
           "400": {
             "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/search/notes": {
+      "get": {
+        "operationId": "searchNotes",
+        "summary": "Search the free Notes and the notes of files",
+        "tags": [
+          "notes"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out."
+          },
+          {
+            "name": "any",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The mode of the search, as for ``/api/search``."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``note``: only free Notes."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A part of them, the one changed last first, and how many there are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundNotes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind or a number out of its range (INVALID_FILTER).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30925,6 +31047,77 @@
         "required": [
           "status",
           "member_work_ids"
+        ],
+        "type": "object"
+      },
+      "FoundNote": {
+        "additionalProperties": false,
+        "description": "A note that holds the words of a search.",
+        "properties": {
+          "kind": {
+            "description": "``note``: a free Note. ``work``: the notes of a file.",
+            "enum": [
+              "note",
+              "work"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "id": {
+            "description": "The Note, or the Work whose notes they are.",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note or a Work without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "text": {
+            "description": "The first line of the text that holds the most of the words, as written. Of a long line, a part with them.",
+            "title": "Text",
+            "type": "string"
+          },
+          "in_text": {
+            "description": "Whether the text holds any of them, and not only the title.",
+            "title": "In Text",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "excerpt",
+          "text",
+          "in_text"
+        ],
+        "type": "object"
+      },
+      "FoundNotes": {
+        "additionalProperties": false,
+        "description": "``GET /api/search/notes``.",
+        "properties": {
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/FoundNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notes",
+          "total"
         ],
         "type": "object"
       },
@@ -44644,6 +44837,7 @@
               "pdf",
               "transcript",
               "transcription",
+              "highlights",
               "copy_place",
               "archive",
               "place",
@@ -44661,7 +44855,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.",
+            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``highlights``.",
             "title": "Text"
           },
           "alias": {
