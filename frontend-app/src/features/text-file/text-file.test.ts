@@ -113,6 +113,37 @@ describe('Markdown', () => {
     expect(section.shown.querySelector('.note-math__tex')?.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it.each(['tight', 'loose'])('counts on in a long numbered list, with the lists in it: %s', (kind) => {
+    const row = (number: number) => `1. ship ${number}\n   - mast ${number}\n     1. sail`
+    const { parts, numbers } = markdownParts(`Ships\n\n${Array.from({ length: 30 }, (_, number) => row(number)).join(kind === 'tight' ? '\n' : '\n\n')}\n\nAfter\n`, 60, 200)
+    expect(parts.length).toBeGreaterThan(2)
+    const seen = parts.flatMap((part, number) => {
+      const { body } = new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html')
+      const list = body.querySelector('ol')
+      const first = numbers.get(number) ?? 1
+      expect(body.querySelectorAll('pre')).toHaveLength(0)
+      return [...list?.children ?? []].map((item, at) => `${first + at} ${item.querySelectorAll('ul > li > ol').length} ${/ship (\d+)/.exec(item.textContent)![1]}`)
+    })
+    expect(seen).toEqual(Array.from({ length: 30 }, (_, number) => `${number + 1} 1 ${number}`))
+  })
+
+  it('shows the numbers of a list that goes on in a later part', async () => {
+    const book = await openText(blob(`5. first\n${`1. ${'word '.repeat(20)}\n`.repeat(12_000)}`), 'md')
+    expect(book.sections.length).toBeGreaterThan(1)
+    const entries = async (number: number) => {
+      const list = (await openSection(book, number)).shown.querySelector('ol')!
+      return [list.start, list.children.length] as const
+    }
+    const [start, count] = await entries(0)
+    expect([start, (await entries(1))[0]]).toEqual([5, 5 + count])
+  })
+
+  it('takes the first definition of a name in the whole file', async () => {
+    const book = await openText(blob(`[p]: https://example.org/first "First"\n\n${'word '.repeat(70_000)}\n\n# See [P]\n\n[port][p]\n\n[p]: https://example.org/second\n`), 'md')
+    expect((await openSection(book, 1)).shown.querySelector('p a')?.getAttribute('href')).toBe('https://example.org/first')
+    expect(book.contents.map(({ label }) => label)).toEqual(['See P'])
+  })
+
   it('names the columns again in each part of a long table', () => {
     const rows = Array.from({ length: 40 }, (_, number) => `| ship ${number} | ${number} |`)
     const { parts } = markdownParts(`Ships\n\n| Name | Tons |\n|---|---:|\n${rows.join('\n')}\n\nAfter | all`, 60, 200)
@@ -250,7 +281,7 @@ describe('plain text', () => {
 
 describe('adding', () => {
   it.each([
-    ['a.txt', 'plain words', 'text/plain'], ['a.md', '# One', 'text/markdown'], ['A.MARKDOWN', 'x', 'text/markdown'], ['old.txt', WINDOWS_1250, 'text/plain'],
+    ['a.txt', 'plain words', 'text/plain'], ['a.md', '# One', 'text/markdown'], ['A.MARKDOWN', 'x', 'text/markdown'], ['old.txt', WINDOWS_1250, 'text/plain'], ['car.txt', 'BMW service log', 'text/plain'], ['form.md', 'FORM of application', 'text/markdown'], ['tags.txt', 'ID3 tags', 'text/plain'],
     ['windows.txt', new Uint8Array([0xff, 0xfe, 0x0c, 0x01, 0x61, 0x00]), 'text/plain'],
   ])('takes %s', async (name, content, type) => {
     const file = new File([content as BlobPart], name)
@@ -261,6 +292,13 @@ describe('adding', () => {
 
   it.each(['a.log', 'notes'])('refuses %s and says what to do', async (name) => {
     expect(refusal(await fileKind(new File(['plain words'], name)), name)?.()).toContain('.txt')
+  })
+
+  it.each([
+    ['BMP', [0x42, 0x4d, 0x46, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0]], ['MP3', [0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0x21]],
+    ['PDF', [...'%PDF-1.7 words'].map((sign) => sign.charCodeAt(0))],
+  ])('sees a %s behind the name of a text', async (format, bytes) => {
+    expect((await fileKind(new File([new Uint8Array(bytes)], 'a.txt'))).format).toBe(format)
   })
 
   it('refuses bytes that are no text', async () => {

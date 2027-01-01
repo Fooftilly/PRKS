@@ -136,6 +136,8 @@
     "tooLarge": "This file has {{size}}, and the server takes files of its kind up to {{limit}}. Nothing was sent.",
     "noRoom": "This file needs {{size}}, but the server has only {{free}} free. The upload did not start.",
     "stopped": "The upload was stopped. No file was created.",
+    "stoppedFile": "The upload of {{file}} was stopped. No file was created.",
+    "stoppedPages": "The upload of a picture was stopped, so {{file}} was not created. The pictures before it are in Files for Processing.",
     "closeForm": "You can close this window and go on with your work. The file is created when the upload is complete.",
     "created": "File {{target}} created",
     "open": "Open file",
