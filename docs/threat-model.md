@@ -278,7 +278,7 @@ Secrecy, authentication and signing:
 | HTTPS server | TLS 1.2 and 1.3 pinned; TLS 1.2 suites ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 suites and groups are OpenSSL's defaults (`settings.server_tls_context`) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`); a key below 128-bit security refuses to start | Server authentication |
 | HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()`; clamd `socket_deadline.client_tls_context` (TLS 1.2 minimum) | System trust store or `PRKS_CLAMD_CA_FILE` | Outbound requests in §5.2 and clamd |
 | Database authentication and transport | SCRAM-SHA-256 (PostgreSQL 18 default `password_encryption`); TLS per `sslmode` | libpq via psycopg; PostgreSQL server | Role passwords (`*_FILE`, `scripts/rotate-db-password`); Compose role passwords expire after `PRKS_DB_ROLE_VALID_DAYS` days (T-DB-5) | Role sign-in only. Transport encryption and verification depend on `sslmode` (§5.2, T-DB-3). Long-lived passwords, no client certificates: E16 |
-| Release provenance | Sigstore keyless signature (ephemeral ECDSA P-256 key, Fulcio certificate from the workflow's OIDC token) | `actions/attest-build-provenance` in `release.yml` | Short-lived certificate; no stored key | Binds the release archives, each image digest and the digest of their list to the release workflow |
+| Release provenance | Sigstore keyless signature (ephemeral ECDSA P-256 key, Fulcio certificate from the workflow's OIDC token) | `actions/attest-build-provenance` in `release.yml` and `nightly.yml` | Short-lived certificate; no stored key | Binds the release archives, each image digest and the digest of their list to the workflow that published them |
 
 Integrity and identity of bytes (SHA-256 unless named):
 

@@ -806,7 +806,8 @@ class WiringTests(unittest.TestCase):
     def test_one_job_runs_every_workflow_and_each_is_dispatchable_and_not_run_on_push(self):
         text = self._text("master-ci.yml")
         self.assertNotIn("matrix:", text)
-        self.assertEqual(re.findall(r"\n  ([a-z_-]+):\n    name:", text), ["run"])
+        # The other job publishes the image of the night.
+        self.assertEqual(re.findall(r"\n  ([a-z_-]+):\n    name:", text), ["run", "nightly"])
         self.assertIn("        run: python3 scripts/ci/master_ci.py --all\n", text)
         for name in master_ci.WORKFLOWS:
             with self.subTest(workflow=name):
