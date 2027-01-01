@@ -131,6 +131,7 @@ export function citation(row: Highlight, work: HighlightWork | undefined): strin
     page_index_end: row.page_index,
     page_label_start: row.page_label,
     page_label_end: row.page_label,
+    chapter: row.chapter,
   })
 }
 

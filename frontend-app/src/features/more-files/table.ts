@@ -121,6 +121,8 @@ function commaIsDecimal(rows: readonly string[][], column: number): boolean {
   for (const row of rows) {
     const value = row[column] ?? ''
     if (/,\d*\./.test(value) || /,.*,/.test(value)) return false
+    // Nothing but a 0, or more than three digits, stands before a comma between thousands.
+    if (/^\D*(?:0|\d{4,}),\d/.test(value)) return true
     if (/\.\d*,/.test(value) || /,(?!\d{3}(?!\d))/.test(value) || /\..*\./.test(value)) return true
   }
   return false

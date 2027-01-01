@@ -58,6 +58,12 @@ it.each([
   expect(read.text).not.toContain('\ufffd')
 })
 
+it('takes a comma after a 0 or after four digits as that of the decimals', () => {
+  expect(sorted(['0,125', '1', '0,500', '2'])).toEqual(['0,125', '0,500', '1', '2'])
+  expect(sorted(['3000', '-1234,567', '2000', '1234,567'])).toEqual(['-1234,567', '1234,567', '2000', '3000'])
+  expect(sorted(['1,234', '999', '20,000'])).toEqual(['999', '1,234', '20,000'])
+})
+
 it('sorts numbers, dates and words as what they are, with the empty ones last', () => {
   expect(sorted(['10', '9', '', '-1'])).toEqual(['-1', '9', '10', ''])
   expect(sorted(['10', '9', '', '-1'], true)).toEqual(['10', '9', '-1', ''])
