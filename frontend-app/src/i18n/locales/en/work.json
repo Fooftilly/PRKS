@@ -217,6 +217,7 @@
     "ownHow": "Download the PDF on the page, then choose it or drop it here. This entry keeps its notes and details.",
     "missing": "There is no public item of {{site}} at this address any more.",
     "silent": "No answer from {{site}}. Try again.",
+    "stopped": "The upload was stopped. The entry is unchanged.",
     "sameFile": "This Library has the same PDF already, in “{{title}}”. To save it here too, press the button again."
   },
   "surface": {

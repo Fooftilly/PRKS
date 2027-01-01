@@ -7,7 +7,7 @@ import { isSoundType } from '../features/sound/formats'
 import { isVideoType } from '../features/video-file/formats'
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
-import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
+import { isAbortError, PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
 import { PROCESSING_ITEMS_PATH, dropUntouchedItem, processingErrorMessage, takeSourcePdf, uploadProcessingItem, type ProcessingItemUploaded } from './processing-items'
 import { SOURCE_REFUSALS, sourceFailure, type SavedFrom, type SourcePdf } from './sources'
 
@@ -75,6 +75,7 @@ async function takeCopy(workId: string, attempt: CopyAttempt, send: () => Promis
   try {
     sent = await send()
   } catch (error) {
+    if (isAbortError(error)) throw new CopyRefused(() => t('work.saveCopy.stopped'))
     if (error instanceof PrksApiError && !error.local &&
         ((error.status >= 400 && error.status < 500) || [...SOURCE_REFUSALS, 'MALWARE_SCAN_INCOMPLETE'].includes(error.code ?? ''))) {
       throw new CopyRefused(sourceFailure(error, source) ?? (() => processingErrorMessage(error, t('work.pdfFile.noAnswer'))))
