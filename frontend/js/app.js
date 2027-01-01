@@ -1080,7 +1080,7 @@ async function prksOfflineListFetch(listKey, path, signal, options) {
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
-        requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,
+        requestPolicy: Object.assign({}, opts.routeDisplay === true && { offlineFallback: true }, opts.fresh === true && { dedupe: false }),
     });
 }
 
@@ -3806,7 +3806,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'folders': {
                 const offlineFolders = await prksOfflineListFetch(
                     PRKS_FOLDERS_LIST_KEY, '/api/folders', routeSignal,
-                    { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
+                    // A read that another page began can hold the counts from before a status change.
+                    { routeDisplay: true, fresh: true, domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
                 );
                 if (stale()) return;
                 const cachedFolders = prksResolveOfflineFoldersIndex(offlineFolders);
