@@ -23,7 +23,7 @@ import { pickComparison, type ComparedFile } from './compare-with'
 import LibraryLine from './LibraryLine.vue'
 import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
-import { mapPlacesChanged } from './map-places'
+import { mapPlacesChanged, mapsOfSame } from './map-places'
 import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
@@ -296,8 +296,14 @@ function showBox(box: Box): void {
   if (matrix.value) view.value?.show(box)
   else wanted = { on: current.value, box, fills: false }
 }
+function forgetHit(): void {
+  if (!foundBox.value) return
+  dropView()
+  foundBox.value = null
+}
 function showHit({ asset_id: id, box }: LibraryHit): void {
   open(id)
+  dropView()
   regions.selected.value = ''
   foundBox.value = box ? { id, shape: { shape: 'rect', points: box } } : null
   if (!box) return view.value?.fit()
@@ -457,7 +463,8 @@ async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unkno
   unread.value = false
   unsure.value = null
   // The other maps name the pages of the places that they share with these.
-  const others = new Set(pages.flatMap(({ regions: own }) => own.flatMap(({ same }) => same.map(({ work_id: id }) => id))))
+  const shared = mapsOfSame(pages.flatMap(({ regions: own }) => own))
+  const others = shared instanceof Promise ? await shared : shared
   others.delete(props.workId)
   try {
     putPages(props.workId, await run())
@@ -772,7 +779,7 @@ onBeforeUnmount(() => {
       <TourCard v-if="tours.now.value" :key="run" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
-        <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
+        <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" @forget="forgetHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
         <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="chooseStep" @insert="insertPlace" />

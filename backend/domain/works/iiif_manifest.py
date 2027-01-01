@@ -89,16 +89,22 @@ def _list(value: object) -> list[Any]:
     return [] if value is None or value == "" else [value]
 
 
+def _line(value: object) -> str:
+    """PostgreSQL cannot store a text with a NUL, so such a text is left out."""
+    text = lookup.plain_text(value)
+    return "" if "\0" in text else text
+
+
 def _text(value: object) -> str:
     """One line of plain text: ``"…"``, ``{"@value": "…"}`` or ``{"en": ["…"]}``, or a list of them. English first."""
     if isinstance(value, dict):
         if "@value" in value:
-            return lookup.plain_text(value["@value"])
+            return _line(value["@value"])
         of = cast("dict[str, Any]", value)
         named = next((of[name] for name in ("en", "none", "@none") if name in of), next(iter(of.values()), None))
-        return "; ".join(filter(None, map(lookup.plain_text, _list(named))))
+        return "; ".join(filter(None, map(_line, _list(named))))
     if not isinstance(value, list):
-        return lookup.plain_text(value)
+        return _line(value)
     many = cast("list[Any]", value)
     if any(isinstance(one, dict) and "@language" in one for one in many):
         english = [one for one in many if isinstance(one, dict) and str(one.get("@language", "")).startswith("en")]
@@ -278,7 +284,7 @@ def _covers(annotation: dict[str, Any], canvas: dict[str, Any]) -> bool:
         return False
     sides = (100, 100) if found[1] == "percent:" else (_whole(canvas.get("width")), _whole(canvas.get("height")))
     left, top, width, height = (float(one) for one in found.groups()[1:])
-    return all(side and start <= side * _EDGE and start + length >= side * (1 - _EDGE)
+    return all(side and start <= side * _EDGE and side * (1 - _EDGE) <= start + length <= side * (1 + _EDGE)
                for side, start, length in ((sides[0], left, width), (sides[1], top, height)))
 
 
@@ -294,9 +300,12 @@ def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
             image, version = _address(body), 0
         if image:
             name, canvas_id = _text(canvas.get("label")), _id(canvas)
+            size = _whole(body.get("width")), _whole(body.get("height"))
+            if not all(size):
+                # The size of the page is in units of its own. An image service tells the pixels when PRKS asks.
+                size = (0, 0) if version else (_whole(canvas.get("width")), _whole(canvas.get("height")))
             return Page(name=name[:NAME_MAX] if name.strip("-– ") else str(number), image=image, version=version,
-                        width=_whole(body.get("width")) or _whole(canvas.get("width")),
-                        height=_whole(body.get("height")) or _whole(canvas.get("height")),
+                        width=size[0], height=size[1],
                         small=_address(next(iter(_list(canvas.get("thumbnail"))), None)), canvas=canvas_id if outbound.url_fits(canvas_id) else "",
                         canvas_width=_whole(canvas.get("width")), canvas_height=_whole(canvas.get("height")),
                         rights=_strictest([*_statements(canvas), *_statements(annotation), *terms]))

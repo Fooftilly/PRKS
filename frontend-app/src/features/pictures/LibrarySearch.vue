@@ -10,7 +10,7 @@ import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
 
 const props = defineProps<{ workId: string; pages: readonly PicturePage[] }>()
-const emit = defineEmits<{ show: [hit: LibraryHit] }>()
+const emit = defineEmits<{ show: [hit: LibraryHit]; forget: [] }>()
 
 const headingId = newDomId()
 const fieldId = newDomId()
@@ -34,6 +34,7 @@ async function look(): Promise<void> {
   const { signal } = question
   asking.value = true
   problem.value = chosen.value = null
+  emit('forget')
   try {
     const answer = await searchLibrary(props.workId, typed, signal)
     if (!signal.aborted) found.value = answer

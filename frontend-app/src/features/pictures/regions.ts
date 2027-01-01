@@ -8,7 +8,7 @@ import {
 import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { mapPlacesChanged } from './map-places'
+import { mapPlacesChanged, mapsOfSame } from './map-places'
 import { putPages, refreshOpenPages } from './pages'
 import type { RegionShape } from './region-shape'
 
@@ -55,8 +55,10 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   const pageOf = (id: string) => pages.find(({ regions }) => regions.some((one) => one.id === id))
   /** The other maps that show the same place, and so what is said of it here. */
-  const onOtherMaps = (id: string) =>
-    (pageOf(id)?.regions.find((one) => one.id === id)?.same ?? []).map((one) => one.work_id)
+  const onOtherMaps = (id: string) => mapsOfSame(pageOf(id)?.regions.filter((one) => one.id === id) ?? [])
+  const tellOthers = async (id: string, before: Iterable<string> = []) => {
+    for (const other of new Set([...before, ...await onOtherMaps(id)])) refreshOpenPages(other)
+  }
 
   /** The server answered the last change with another state. */
   let refused = false
@@ -70,7 +72,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     busy.value = true
     problem.value = null
     refused = false
-    const before = onOtherMaps(id)
+    const listed = onOtherMaps(id)
+    // A change without others to ask for starts at once: a backup can be restored meanwhile.
+    const before = listed instanceof Promise ? await listed : listed
     declined = false
     try {
       answered = await run()
@@ -94,7 +98,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     } finally {
       // Without an answer the change can be kept too.
       mapPlacesChanged()
-      for (const other of new Set([...before, ...onOtherMaps(id)])) refreshOpenPages(other)
+      void tellOthers(id, before)
       busy.value = false
     }
   }
@@ -257,7 +261,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       const now = await readPages(workId)
       unsure.delete(id)
       if (now.length) putPages(workId, now)
-      for (const other of new Set(onOtherMaps(id))) refreshOpenPages(other)
+      await tellOthers(id)
     } catch { /* The next connection asks again. */ }
   }
   useConnected(() => { for (const id of unsure) void settle(id) })
