@@ -17684,7 +17684,10 @@ a.prks-project-link__title:focus-visible {
 }
 
 .note-live .cm-line[class*="note-live__item-"] {
-    padding-inline-start: calc(var(--note-depth) * 1.6em + 4px);
+    --note-step: 1.6em;
+    --note-sign: var(--note-step);
+    --note-room: calc((var(--note-depth) - 1) * var(--note-step) + var(--note-sign));
+    padding-inline-start: calc(var(--note-room) + 4px);
 }
 
 .note-live .note-live__item-1 { --note-depth: 1; }
@@ -17694,12 +17697,23 @@ a.prks-project-link__title:focus-visible {
 .note-live .note-live__item-5 { --note-depth: 5; }
 .note-live .note-live__item-6 { --note-depth: 6; }
 
+.note-live .cm-line.note-live__todo { --note-sign: 2.4em; }
+.work-notes-pane[data-notes-font="serif"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 1.9em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 2.5em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line.note-live__todo { --note-sign: 3.7em; }
+
 /* The sign stands before the words, so a written mark in its place moves nothing. */
 .note-live__mark {
     display: inline-block;
-    min-width: 1.6em;
-    margin-inline-start: -1.6em;
+    min-width: var(--note-sign);
+    margin-inline-start: calc(-1 * var(--note-sign));
     color: var(--text-secondary);
+}
+
+.note-live__mark--written {
+    min-width: var(--note-room);
+    margin-inline-start: calc(-1 * var(--note-room));
+    white-space: pre;
 }
 
 .note-live__task .note-task__box {
@@ -17720,10 +17734,6 @@ a.prks-project-link__title:focus-visible {
         height: 1.5em;
         min-width: 24px;
         min-height: 24px;
-    }
-
-    .note-live .note-live__mark.note-live__task {
-        min-width: 2.1em;
     }
 }
 

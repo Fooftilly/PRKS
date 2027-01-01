@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from itertools import product
 from pathlib import Path
 
 import psycopg
@@ -200,6 +201,29 @@ class NoteMarkdownTests(unittest.TestCase):
             page, "(id) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content.includes('moonlight'))",
             arg=server.ids["work_a"], timeout=20000, message="the note was not saved")
         self.assertEqual(self.server_note(server), "# Tides\n\nThe **moonlight** pulls.\n\n- one\n- two")
+
+    def test_the_words_of_an_item_stay_where_they_are_when_its_mark_is_written(self):
+        _server, page = self.start("- one\n  - two\n    more\n      - deep\n- [ ] task\n  - [x] inner\n\n10. ten\n    11. more\n\nend")
+        words = """(line) => {
+            const row = document.querySelectorAll('.cm-line')[line];
+            const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            let last;
+            while (texts.nextNode()) last = texts.currentNode;
+            const range = document.createRange();
+            range.selectNodeContents(last);
+            const { left, top } = range.getBoundingClientRect();
+            return [last.data, Math.round(left), Math.round(top)];
+        }"""
+        places = ((0, 1), (1, 1), (1, 3), (2, 2), (3, 7), (4, 3), (5, 4), (7, 1), (8, 5))
+        for font, (line, ch) in product(("inter", "serif", "mono"), places):
+            with self.subTest(font=font, line=line, ch=ch):
+                page.locator(".work-notes-pane").evaluate("(pane, font) => { pane.dataset.notesFont = font; }", font)
+                self.caret(page, 10, 0)
+                before = page.evaluate(words, line)
+                self.caret(page, line, ch)
+                self.assertEqual(page.evaluate("line => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getLine(line)", line),
+                                 page.locator(".cm-line").nth(line).evaluate("row => row.textContent"))
+                self.assertEqual(page.evaluate(words, line), before)
 
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")

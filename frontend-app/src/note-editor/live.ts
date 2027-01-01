@@ -97,6 +97,8 @@ class TaskBox extends WidgetType {
 
 const HIDDEN = Decoration.replace({})
 const MARK = Decoration.mark({ class: 'note-live__mark' })
+/** A mark with the indent before it, in the room that the item has. */
+const WRITTEN = Decoration.mark({ class: 'note-live__mark note-live__mark--written' })
 const DONE = Decoration.mark({ class: 'note-task__text--done' })
 const BULLETS = ['•', '◦', '▪'].map((sign) => Decoration.replace({ widget: new Sign('note-live__mark', sign) }))
 const RULE = Decoration.replace({ widget: new Sign('note-live__rule') })
@@ -206,6 +208,7 @@ class Drawing {
     if (!mark || mark.from < within.from) return
     const marker = node.getChild('Task')?.getChild('TaskMarker')
     const words = this.pastSpace(marker?.to ?? mark.to, line)
+    if (marker) this.look(line, 'note-live__todo')
     // An item around this one took the line for its text.
     this.indents.delete(line.from)
     const before = this.state.sliceDoc(line.from, mark.from)
@@ -213,7 +216,7 @@ class Drawing {
     if (marker && /x/i.test(this.state.sliceDoc(marker.from, marker.to)) && words < line.to) this.ranges.push(DONE.range(words, line.to))
     // The place before the words belongs to them.
     if (this.isTouched(start, words - 1)) {
-      this.ranges.push(MARK.range(mark.from, words))
+      this.ranges.push(WRITTEN.range(start, words))
       return
     }
     this.hide(start, mark.from)
@@ -227,14 +230,17 @@ class Drawing {
 
   private hideIndent(line: Line): void {
     const indent = /^\s*/.exec(line.text)![0].length
-    if (indent && !this.isTouched(line.from, line.from + indent - 1)) this.indents.set(line.from, line.from + indent)
+    if (indent) this.indents.set(line.from, line.from + indent)
   }
 
   private readonly indents = new Map<number, number>()
 
   finish(): DecorationSet {
     const { doc } = this.state
-    for (const [from, to] of this.indents) this.hide(from, to)
+    for (const [from, to] of this.indents) {
+      if (this.isTouched(from, to - 1)) this.ranges.push(WRITTEN.range(from, to))
+      else this.hide(from, to)
+    }
     for (const [from, names] of this.lines) this.ranges.push(Decoration.line({ class: [...names].join(' ') }).range(doc.lineAt(from).from))
     return Decoration.set(this.ranges, true)
   }

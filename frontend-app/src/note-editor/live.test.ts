@@ -87,7 +87,7 @@ describe('Live', () => {
     expect(lines()[1]).toBe('◦b')
     caret(1, 3)
     expect(lines()[1]).toBe('  - b')
-    expect(document.querySelector('.cm-line:nth-child(2) .note-live__mark')!.textContent).toBe('- ')
+    expect(document.querySelector('.cm-line:nth-child(2) .note-live__mark')!.textContent).toBe('  - ')
   })
 
   it('ticks a task with Undo, and not for a Reader', () => {
