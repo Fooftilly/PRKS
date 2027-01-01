@@ -46,7 +46,7 @@ beforeEach(() => {
   window.prksOfflineReadEntity = async () => ({
     source: 'server',
     value: { total: 1, works: [], highlights: [{
-      id: 'a', work_id: 'W-2', type: '9', page_index: 4, page_label: 'ix', color: '#ffcd45', meaning: '', comment: 'Mine',
+      id: 'a', work_id: 'W-2', type: '9', page_index: 4, page_label: 'ix', chapter: null, color: '#ffcd45', meaning: '', comment: 'Mine',
       text: 'Marked [here]', text_state: 'read',
     }] },
   })
