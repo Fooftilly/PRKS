@@ -116,7 +116,7 @@ describe('WorkMetadataEditor field inputs', () => {
     expect(wrapper.get('#meta-doc-type-trigger').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-prks-role="work-source-editor"]').text()).not.toContain('video')
     expect(wrapper.findAll('[data-prks-role="work-bib-editor"] [data-prks-work-field]').map((one) => one.attributes('data-prks-work-field')).sort())
-      .toEqual(fields.filter((field) => field !== 'quote_permission').sort())
+      .toEqual(fields.filter((field) => field !== 'quote_permission' && !field.startsWith('archive_')).sort())
     expect(fields).toContain('publisher')
     expect(fields).not.toContain('source_url')
     wrapper.unmount()
