@@ -23197,6 +23197,17 @@
         "tags": [
           "works"
         ],
+        "parameters": [
+          {
+            "name": "pages",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Asset ids of at most 100 pages, with commas."
+          }
+        ],
         "responses": {
           "200": {
             "description": "The texts.",
@@ -23204,6 +23215,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageTranscriptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No pages, or too many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -31491,7 +31512,7 @@
         "additionalProperties": false,
         "properties": {
           "transcriptions": {
-            "description": "In the order of the pages. A page without a text has none.",
+            "description": "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.",
             "items": {
               "$ref": "#/components/schemas/PageTranscription"
             },

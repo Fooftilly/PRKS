@@ -31,6 +31,9 @@ REGIONS_MAX = 500
 COMMENT_MAX = 5000
 TEXT_MAX = 100_000
 NUMBERS_MAX = 1000
+TEXTS_PAGES_MAX = 100
+# One answer ends with the text that reaches this many characters.
+TEXTS_CHARS = 500_000
 # A tenth of a pixel in a picture that is 10,000 pixels wide.
 _DIGITS = 5
 
@@ -74,12 +77,15 @@ ON CONFLICT (asset_id) DO UPDATE SET text = EXCLUDED.text, revision = held.revis
 WHERE held.library_id = %(library_id)s
 """
 _TEXTS_SQL: LiteralString = """
-SELECT t.asset_id, t.text, t.revision FROM prks.works w
-JOIN prks.assets a ON a.library_id = w.library_id AND a.manifestation_id = w.primary_manifestation_id
-JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id
-JOIN prks.picture_texts t ON t.library_id = a.library_id AND t.asset_id = a.id
-WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s
-ORDER BY p.position, p.asset_id COLLATE "C"
+SELECT asset_id, text, revision FROM (
+  SELECT t.asset_id, t.text, t.revision, r.nth, sum(char_length(t.text)) OVER (ORDER BY r.nth) - char_length(t.text) AS before
+  FROM prks.works w
+  JOIN prks.assets a ON a.library_id = w.library_id AND a.manifestation_id = w.primary_manifestation_id
+  JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id
+  JOIN prks.picture_texts t ON t.library_id = a.library_id AND t.asset_id = a.id
+  JOIN unnest(%(asset_ids)s::text[]) WITH ORDINALITY AS r(asset_id, nth) ON r.asset_id = a.id
+  WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s
+) AS asked WHERE before < %(most)s ORDER BY nth
 """
 _WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 # clock_timestamp(), because the Work is locked by now: of two changes, the later one has the later time.
@@ -223,13 +229,15 @@ def write_text(db: Database, ctx: RequestContext, asset_id: str, text: Any, revi
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def texts(db: Database, ctx: RequestContext, work_id: str) -> list[dict[str, Any]]:
-    """The transcriptions of the pages of a Work, in the order of the pages."""
+def texts(db: Database, ctx: RequestContext, work_id: str, asset_ids: list[str]) -> list[dict[str, Any]]:
+    """The transcriptions of these pages of a Work, in the order asked, up to :data:`TEXTS_CHARS`; the caller asks again for the rest."""
+    if not 0 < len(asset_ids) <= TEXTS_PAGES_MAX or len(set(asset_ids)) != len(asset_ids):
+        raise Invalid(f"pages must name 1 to {TEXTS_PAGES_MAX} different pages.")
 
     def read(scope: LibraryScope) -> list[dict[str, Any]]:
         values = {"work_id": work_id}
         if scope.execute(_WORK_SQL, values).fetchone() is None:
             raise NoSuchPictures
-        return [dict(row) for row in scope.execute(_TEXTS_SQL, values)]
+        return [dict(row) for row in scope.execute(_TEXTS_SQL, {**values, "asset_ids": asset_ids, "most": TEXTS_CHARS})]
 
     return library_query(db, ctx, read)

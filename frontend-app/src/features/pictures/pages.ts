@@ -10,6 +10,8 @@ export interface WorkPictures {
 
 /** One list for each file, so that two panes with the same file show the same pages. */
 const open = new Map<string, PicturePage[]>()
+/** The time of the newest list of pages that each file has shown. A page can keep an older time, that of its regions. */
+const shownAt = new Map<string, number>()
 
 const newest = (pages: readonly AnsweredPage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
 
@@ -19,7 +21,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
   if (!held) {
     held = reactive([])
     open.set(workId, held)
-  } else if (newest(pages) < newest(held)) {
+  } else if (newest(pages) < shownAt.get(workId)!) {
     // Its regions can still be newer: the later answer said nothing about them.
     const late = new Map(pages.map((page) => [page.asset_id, page]))
     held.forEach((page, at) => {
@@ -28,6 +30,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
     })
     return held
   }
+  shownAt.set(workId, newest(pages))
   const shown = new Map(held.map((page) => [page.asset_id, page]))
   let complete = true
   const list = pages.map((page): PicturePage => {
