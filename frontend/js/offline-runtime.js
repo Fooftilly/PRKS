@@ -2517,22 +2517,18 @@
                 for (const spec of SUMMARY_ENTITIES) {
                     if (!await reconcileSummaryKind(result, spec, op)) return false;
                 }
-                return result.field !== 'status' || forgetStatusCounts(result.work_id);
+                return result.field !== 'status' || forgetStatusCounts();
             }
 
-            /** The Folder list counts Works by status. The acknowledgement does not
-             * name the status from before, and a replay would count twice, so the
-             * counts of the Work's Folder are dropped and the hierarchy stays.
-             * @param {string} workId
-             */
-            async function forgetStatusCounts(workId) {
+            /** The Folder list counts Works by status. The acknowledgement names neither the
+             * status from before nor the Folder, which another device can have changed, so all
+             * counts go until the next read. */
+            async function forgetStatusCounts() {
                 const token = advanceDomainGeneration(DOMAIN_FOLDERS);
                 const cached = await requireStore().getList(FOLDERS_LIST_KEY).catch(function () { return null; });
                 if (!cached || !isRows(cached.value)) return true;
-                const held = await requireStore().getEntity('work', workId).catch(function () { return null; });
-                const folderId = held && held.value && held.value.folder_id;
                 /** @param {PrksRow} row */
-                const counts = row => !!row && row.status_counts !== undefined && (!folderId || row.id === folderId);
+                const counts = row => !!row && row.status_counts !== undefined;
                 if (!cached.value.some(counts)) return true;
                 return cachePatchedList(FOLDERS_LIST_KEY, cached.value.map(function (row) {
                     if (!counts(row)) return row;

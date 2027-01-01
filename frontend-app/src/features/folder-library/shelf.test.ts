@@ -69,11 +69,11 @@ describe('shelves in the folder list', () => {
 
   it('raises the books once, and not with reduced animations', async () => {
     const finish = vi.fn()
-    const animate = vi.fn(() => ({ finish }))
+    const animate = vi.fn((_frames: Keyframe[]) => ({ finish }))
     Object.defineProperty(SVGElement.prototype, 'animate', { value: animate, configurable: true })
     try {
       const tree = mount(FolderTree, { props: { folders: FOLDERS } })
-      expect(animate).toHaveBeenCalledTimes(2)
+      expect(animate.mock.calls.map(([frames]) => frames.map(({ transform }) => transform))).toEqual([['scaleY(0)', 'none'], ['scaleY(0)', 'none']])
       await tree.setProps({ folders: [] })
       await tree.setProps({ folders: FOLDERS, expandedIds: new Set(['Area']) })
       expect(animate).toHaveBeenCalledTimes(2)

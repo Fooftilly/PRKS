@@ -32,6 +32,7 @@ beforeEach(() => {
   views = []
   works = {}
   down = ''
+  vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [] }))
   vi.stubGlobal('prksRecordPreview', async (_kind: string, id: string) => ({ record: works[id] ?? null, gone: false }))
   vi.stubGlobal('fetch', async (url: string) => {
     const [path = ''] = String(url).split('?')
@@ -221,6 +222,21 @@ describe('two pictures that are compared', () => {
   })
 })
 
+describe('links to the second picture', () => {
+  it('show the region of the last one', async () => {
+    const pane = await open()
+    const frames: (() => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run))
+    const [one, other] = [{ left: 0, top: 0, right: 0.1, bottom: 0.1 }, { left: 0.5, top: 0.5, right: 0.9, bottom: 0.9 }]
+    pane.vm.showInSecond(2, one)
+    await flushPromises()
+    views[1]!.on.placed(at(1))
+    pane.vm.showInSecond(2, other)
+    for (const run of frames) run()
+    expect(views[1]!.show.mock.calls).toEqual([[other]])
+  })
+})
+
 describe('pages that change while two pictures are compared', () => {
   it('stay with their pictures, and a deleted one gives way to the next', async () => {
     const pages = putPages('W-CMP', ['A', 'B', 'C'].map(page))
@@ -292,6 +308,28 @@ describe('the choice of the other picture', () => {
     const pane = await menu(['R'])
     await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('There is no other picture yet. Add a page, or a file with pictures.', 'Compare with another picture') })
     expect(pane.find('[data-compare]').exists()).toBe(false)
+  })
+
+  it('says that the list of files did not come, and still compares the pages of this file', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: null }))
+    const alone = await menu(['K'])
+    await vi.waitFor(() => { expect(say).toHaveBeenCalledOnce() })
+    expect([say.mock.lastCall![0], alone.find('[data-compare]').exists()]).toEqual(['PRKS could not get the list of your other files. Check the connection.', false])
+    const pane = await menu(['L', 'M'])
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+  })
+
+  it('takes the page beside the open one as they are after the choice', async () => {
+    let answer = (_: unknown) => {}
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', () => new Promise((resolve) => { answer = resolve }))
+    const pane = await menu(['F', 'G', 'H'])
+    await pane.get('[data-picture-view]').trigger('keydown', { key: 'PageDown' })
+    putPages('W-FGH', [page('F'), page('G')])
+    answer({ value: [] })
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+    expect(pane.findAll('.compare__title').map((one) => one.text())).toEqual(['G.jpg', 'F.jpg'])
   })
 
   it('opens nothing over another page when the pane closed meanwhile', async () => {

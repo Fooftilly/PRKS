@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any, LiteralString, Optional, cast
 
@@ -29,6 +30,8 @@ TOURS_MAX = 100
 STEPS_MAX = 200
 TITLE_MAX = 200
 NOTE_MAX = 2000
+#: Characters in the steps of all tours of a source: each read of the source answers all of them.
+SOURCE_MAX = 2_000_000
 _DIGITS = 5
 _SCOPE = "picture-tours"
 
@@ -66,7 +69,7 @@ WHERE library_id = %(library_id)s AND manifestation_id = %(manifestation_id)s AN
 
 
 class TooManyTours(Exception):
-    """The source has :data:`TOURS_MAX` tours."""
+    """The source has :data:`TOURS_MAX` tours, or their steps would pass :data:`SOURCE_MAX`."""
 
 
 class TourChanged(Exception):
@@ -155,9 +158,12 @@ def put(db: Database, ctx: RequestContext, work_id: str, tour_id: str, draft: di
             return state
         if (None if now is None else now["revision"]) != base:
             raise TourChanged(state)
-        known = pages | {step["asset_id"] for step in (now["steps"] if now else [])}
-        if any(step["asset_id"] not in known for step in steps):
+        # A step of a deleted page stays, and no step can be added to that page.
+        gone, kept = (Counter(step["asset_id"] for step in some if step["asset_id"] not in pages) for some in (steps, now["steps"] if now else []))
+        if gone - kept:
             raise Invalid("A step shows a page that the source does not have.")
+        if sum(len(json.dumps(one)) for one in [steps, *(tour["steps"] for tour in state["tours"] if tour["id"] != tour_id)]) > SOURCE_MAX:
+            raise TooManyTours
         values = {"tour_id": tour_id, "manifestation_id": manifestation_id, "title": title, "steps": json.dumps(steps)}
         if now is not None:
             scope.execute(_CHANGE_SQL, values)

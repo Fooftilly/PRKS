@@ -168,6 +168,8 @@ const move = status => ({
         assert.deepEqual(await shown(change(WORK_A, "status", "pending")), { ...all, [FOLDER]: undefined });
         assert.deepEqual(await shown(change(WORK_A, "status", "conflict")), { ...all, [FOLDER]: undefined });
         assert.deepEqual(await shown(change(WORK_B, "status", "pending")), { [FOLDER]: undefined, [DESTINATION]: undefined });
+        held[WORK_B] = { id: WORK_B, folder_id: null };
+        assert.deepEqual(await shown(change(WORK_B, "status", "pending")), all, "a Work without a Folder");
         assert.deepEqual(await shown(change(WORK_A, "title", "pending"), change(WORK_A, "status", "acknowledged")), all);
         assert.deepEqual(counted[0].status_counts, { Planned: 1 }, "the held rows stay");
 
