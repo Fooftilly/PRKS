@@ -143,7 +143,8 @@ Type `!` to search in one place only. A list opens; choose with the arrow keys a
 | `!y` `!year` | Year or span | `!y 1970-1980` |
 | `!j` `!journal` | Journal or book title | `!j mind` |
 | `!t` `!tag` | Tag and its aliases | `!t qualia` |
-| `!n` `!notes` | File notes | `!n explanatory gap` |
+| `!n` `!notes` | Notes and file notes | `!n explanatory gap` |
+| `!h` `!highlights` | Highlights and their comments | `!h explanatory gap` |
 | `!pdf` | Text of the PDF | `!pdf "what it is like"` |
 | `!s` `!status` | Progress | `!s planned` |
 | `!type` | Document type, or `video` | `!type book` |
@@ -152,7 +153,7 @@ Text before the first limit is a normal search: `consciousness !a dennett !y 199
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
-On the search page, the tab **Highlights** shows the sentences you marked, your comments and your saved Passages that contain the words. Press one to open the PDF at that place. The menu above the list shows only one meaning, such as Evidence. The tab appears when you search for words alone: not with an author, a publisher, a limit such as `!y`, or **On paper**.
+On the search page, the tab **Highlights** shows the sentences you marked, your comments and your saved Passages that contain the words. Press one to open the PDF at that place. The menu above the list shows only one meaning, such as Evidence. The tab **Notes** shows your Notes and the file notes with the words, and opens each at the first match. `!h` and `!n` open these tabs at once. A limit such as `!a nagel` keeps only highlights and notes of files that match it. There are no tabs in a search with an author, a publisher or **On paper**.
 
 **Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders, Notes). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
 
