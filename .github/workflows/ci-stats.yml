@@ -191,6 +191,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      packages: read # find the newest nightly image
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -211,6 +212,15 @@ jobs:
             exit "$found"
           fi
           python3 scripts/ci/ci_stats_site.py build --data "$RUNNER_TEMP/data" --out "$RUNNER_TEMP/site" --days "$RETAIN_DAYS"
+
+      # A night's image is published before this run, so the page names it the same morning.
+      - name: Name the newest nightly image in nightly.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          python3 scripts/release/nightly.py page --output "$RUNNER_TEMP/site/nightly.json"
 
       - name: Upload the site
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
