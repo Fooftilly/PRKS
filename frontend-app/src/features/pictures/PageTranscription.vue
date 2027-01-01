@@ -187,11 +187,10 @@ async function save(): Promise<void> {
   if (!one || busy.value) return
   busy.value = true
   problem.value = null
-  const [sent, before, backups] = [typed(one), one.sent, restored]
+  const [sent, before] = [typed(one), one.sent]
   one.sent = [...before, sent]
   try {
     const pages = await saveTranscription(assetId, sent, one.revision)
-    if (backups !== restored) throw new Error('A backup was restored during the save.')
     const revision = pages.find((page) => page.asset_id === assetId)?.transcription_revision ?? 0
     // Another revision, or a newer text here: somebody has replaced it already.
     if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: sent, revision })
@@ -203,9 +202,7 @@ async function save(): Promise<void> {
     putPages(props.workId, pages)
     window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
     if (assetId === id.value && !drafts.has(assetId)) void focus('[data-transcribe]')
-  } catch (failed) {
-    // An answer from before the restored backup says nothing about the text that is there now.
-    const error = backups === restored ? failed : null
+  } catch (error) {
     if (error instanceof TranscriptionChanged) {
       if (error.revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: error.text, revision: error.revision })
       one.clash = true
