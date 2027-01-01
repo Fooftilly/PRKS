@@ -81,6 +81,33 @@ describe('PeopleTimeline', () => {
     wrapper.unmount()
   })
 
+  it('closes the card when the rows get another order or other people', async () => {
+    const wrapper = await open()
+    const card = async () => {
+      const press = Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType: 'touch' })
+      wrapper.get('.timeline__mark').element.dispatchEvent(press)
+      await wrapper.get('.timeline__mark').trigger('click')
+      expect(wrapper.find('[data-timeline-tip]').exists()).toBe(true)
+    }
+    await card()
+    await wrapper.get('.timeline__sort').setValue('name')
+    expect(wrapper.find('[data-timeline-tip]').exists()).toBe(false)
+    await card()
+    await wrapper.setProps({ people: ['P-1'] })
+    expect(wrapper.find('[data-timeline-tip]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('draws an uncertain death when nothing else tells it', async () => {
+    const [nagel, nemo] = records.people
+    window.prksPeopleAndWorks = async () => ({ works: [], people: [
+      { ...nagel, birth_date: '1800', death_date: '1844?' }, { ...nemo, birth_date: '', death_date: '1844?' }] })
+    const wrapper = await open()
+    const drawn = (id: string, part: string) => wrapper.find(`[data-timeline-row="${id}"] ${part}`).exists()
+    expect([drawn('P-1', '.timeline__life--to'), drawn('P-1', '.timeline__death'), drawn('P-2', '.timeline__death--around')]).toEqual([true, false, true])
+    wrapper.unmount()
+  })
+
   it('follows a change of a person or a file in another pane', async () => {
     vi.useFakeTimers()
     let tell: (event?: unknown) => void = () => {}

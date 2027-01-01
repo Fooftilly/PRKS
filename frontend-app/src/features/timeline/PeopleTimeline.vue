@@ -67,11 +67,13 @@ const stopHearing = window.prksSync?.subscribe?.((event) => {
 })
 onBeforeUnmount(() => stopHearing?.())
 watch(() => [props.people, props.works ?? []].join(), () => {
+  closeTip()
   const held = records.value && new Set([...records.value.people, ...records.value.works].map((row) => String(row.id)))
   if (!held || [...props.people, ...props.works ?? []].some((one) => !held.has(one))) void read()
 })
 
 const sort = ref<TimelineSort>('birth')
+watch(sort, closeTip)
 const table = ref(false)
 const zoom = ref(1)
 
@@ -154,7 +156,8 @@ const drawn = computed(() => rows.value.map((row) => {
     row,
     lanes: Math.max(1, ...lanes.map((lane) => lane + 1)),
     life: life && { ...life, at: at(life.from), long: at(life.to) - at(life.from) },
-    death: row.death && !row.death.uncertain ? at(row.death.year) : null,
+    // The soft end of the bar tells an uncertain death. Without a bar the line does.
+    death: row.death && !(row.death.uncertain && life) ? at(row.death.year) : null,
     marks: placed.map((mark, index) => ({ mark, at: at(mark.date!.year), lane: lanes[index]! })),
   }
 }))
@@ -305,7 +308,7 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
                 :class="{ 'timeline__life--from': line.life.softStart, 'timeline__life--to': line.life.softEnd }"
                 :style="{ '--at': line.life.at, '--long': line.life.long }"
               ></span>
-              <span v-if="line.death != null" class="timeline__death" :style="{ '--at': line.death }"></span>
+              <span v-if="line.death != null" class="timeline__death" :class="{ 'timeline__death--around': line.row.death?.uncertain }" :style="{ '--at': line.death }"></span>
               <a
                 v-for="(place, order) in line.marks" :key="place.mark.workId" class="timeline__mark"
                 :class="{ 'timeline__mark--entry': !place.mark.stored, 'timeline__mark--around': place.mark.date?.uncertain }"
@@ -403,6 +406,7 @@ a.timeline__name:hover { color: var(--accent-text); text-decoration: underline; 
 .timeline__life--to { mask-image: linear-gradient(to left, transparent, #000 min(3rem, 40%)); }
 .timeline__life--from.timeline__life--to { mask-image: linear-gradient(to right, transparent, #000 min(3rem, 40%), #000 calc(100% - min(3rem, 40%)), transparent); }
 .timeline__death { position: absolute; top: 5px; height: calc(var(--lane-height) + 2px); left: calc(var(--at) * 1%); width: 2px; background: var(--text-primary); }
+.timeline__death--around { background: repeating-linear-gradient(var(--text-primary) 0 3px, transparent 3px 6px); }
 .timeline__mark { position: absolute; top: calc(7px + var(--lane) * var(--lane-height)); left: calc(var(--at) * 1%); box-sizing: border-box; width: var(--mark); height: calc(var(--lane-height) - 2px); border: 2px solid var(--accent); background: var(--accent); transform: translateX(-50%); }
 .timeline__mark--entry { background: var(--timeline-paper, var(--bg-color)); }
 .timeline__mark--around { padding: 1px; border-style: dotted; background-clip: content-box; }
