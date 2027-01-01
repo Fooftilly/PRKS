@@ -209,9 +209,12 @@ function onKeydown(event: KeyboardEvent): void {
   run()
 }
 
+/** How often the reader touched or scrolled the text. */
+let touches = 0
 /** A swipe turns the page. */
 let swipe: { x: number; y: number } | null = null
 function onPointerDown(event: PointerEvent): void {
+  touches += 1
   swipe = event.pointerType === 'touch' && bookLook.flow === 'pages' ? { x: event.clientX, y: event.clientY } : null
 }
 function onPointerUp(event: PointerEvent): void {
@@ -221,6 +224,7 @@ function onPointerUp(event: PointerEvent): void {
   swipe = null
 }
 function onWheel(event: WheelEvent): void {
+  touches += 1
   if (bookLook.flow !== 'pages' || event.ctrlKey || !event.deltaY || performance.now() - wheeled < 250) return
   wheeled = performance.now()
   reading.move(event.deltaY > 0 ? 'forward' : 'back')
@@ -259,8 +263,7 @@ onMounted(async () => {
   if (props.place?.kind === 'text' && book.value && !book.value.sections[props.place.section - 1]) sayPlaceGone(props.place, t('book.noPart'))
   if (wanted || !props.found?.length || !book.value) return
   panel.value = 'search'
-  await search.find(book.value, props.found)
-  const [hit] = search.hits.value
+  const hit = await search.findFirst(book.value, props.found, () => reading.wishes() + touches)
   if (hit) {
     chosenHit.value = hit
     await reading.show({ section: hit.section, at: hit.start })
