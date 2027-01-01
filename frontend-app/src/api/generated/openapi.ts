@@ -7900,6 +7900,8 @@ export interface components {
              * @description Passages from it. They go with it.
              */
             passages: number;
+            /** @description Where the signed-in user stopped in a sound file or a video. Null when they did not play it. */
+            reading_place: components["schemas"]["ReadingPlace"] | null;
             /** @description For a sound file or a video. */
             recording: components["schemas"]["Recording"] | null;
             /**

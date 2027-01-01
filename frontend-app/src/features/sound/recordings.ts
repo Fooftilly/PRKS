@@ -27,8 +27,8 @@ function held(assetId: string, read: Recording): Recording {
 }
 
 /** The recording of a further file of a source. */
-export const soundOfFile = (workId: string, { asset_id: assetId, recording }: MoreFile): WorkSound =>
-  ({ workId, assetId, recording: held(assetId, recording!), left: null })
+export const soundOfFile = (workId: string, { asset_id: assetId, recording, reading_place: left }: MoreFile): WorkSound =>
+  ({ workId, assetId, recording: held(assetId, recording!), left })
 
 /** The recording as the file's record brought it just now, or as a newer answer told it: a record can be read before a change and arrive after it. */
 export function soundOfWork(work: Record<string, unknown>): WorkSound | null {

@@ -35573,6 +35573,17 @@
               }
             ],
             "description": "For a sound file or a video."
+          },
+          "reading_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the signed-in user stopped in a sound file or a video. Null when they did not play it."
           }
         },
         "required": [
@@ -35586,7 +35597,8 @@
           "passages",
           "made",
           "may_be_main",
-          "recording"
+          "recording",
+          "reading_place"
         ],
         "type": "object"
       },
