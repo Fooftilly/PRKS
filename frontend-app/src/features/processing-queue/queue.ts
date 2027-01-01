@@ -192,6 +192,8 @@ export class ProcessingQueue {
   private factWait = 0
   private readonly factAsks = new Map<string, number>()
   private closed = false
+  /** Items that left the queue while this page is open. */
+  private readonly gone = new Set<string>()
   private readonly alike = new Map<string, readonly AlikeWork[]>()
 
   constructor(
@@ -230,6 +232,7 @@ export class ProcessingQueue {
   }
 
   private drop(id: string): void {
+    this.gone.add(id)
     const next = this.after(id)
     for (const one of this.state.departures) if (one.before === id) one.before = next
     this.state.items = this.state.items.filter((one) => one.id !== id)
@@ -247,6 +250,12 @@ export class ProcessingQueue {
     const at = this.state.items.findIndex((one) => one.id === item.id)
     if (at === -1) this.state.items = [...this.state.items, item]
     else this.state.items.splice(at, 1, item)
+  }
+
+  /** An upload's answer. The queue can have shown, changed or imported its item before it came. */
+  private receive(item: ProcessingItem): void {
+    const shown = this.state.items.find((one) => one.id === item.id)
+    if (!this.gone.has(item.id) && !(shown && shown.revision >= item.revision)) this.place(item)
   }
 
   private depart(departure: ProcessingDeparture): void {
@@ -421,7 +430,7 @@ export class ProcessingQueue {
         const uploaded = await (file.size > LARGE_FILE_BYTES ? send() : this.write(send))
         this.epoch += 1
         if (this.closed) arrived.value += 1
-        this.place(uploaded.item)
+        this.receive(uploaded.item)
         const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
         const dup = uploaded.duplicates
