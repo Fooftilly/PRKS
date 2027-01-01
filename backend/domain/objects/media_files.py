@@ -56,8 +56,8 @@ TEXT_KIND: Final = "text_file"
 OTHER_KIND: Final = "other_file"
 FORMATS: Final[dict[str, str]] = {content_type: name for name, content_type in CONTENT_TYPES.items()}
 
-#: As many first bytes as :func:`holds` needs.
-HEAD_BYTES: Final = 128
+#: As many first bytes as :func:`holds` needs: a UTF-16 text shows in so many, also when its first line has no Latin letter.
+HEAD_BYTES: Final = 2000
 
 # The brands of an MP4 file; a picture (HEIC, AVIF) and QuickTime name others.
 _PICTURE_BRANDS: Final = {
@@ -71,6 +71,8 @@ _PICTURE_STARTS: Final = {
     "bmp": (b"BM",),
     "tif": (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"),
 }
+#: The browser asks no later brand either.
+_BRANDS_END: Final = 128
 _MP4_BRAND = re.compile(rb"M4[ABV] |M4V[HP]|mp4[12]|iso[a-z2-9]|avc1|hvc1|av01|f4v |mmp4|MSNV|XAVC|dash|cmfc|3g[p2].")
 #: Pictures, QuickTime and raw photos can name an MP4 brand as one that fits too.
 _NOT_MP4 = re.compile(rb"hei.|hev[cmsx]|mi[af].|msf1|avi[fos]|jp.{2}|jxl |qt  |crx ")
@@ -119,7 +121,7 @@ def _mp4(head: bytes) -> bool:
     """Whether the file type box names MP4, as the main brand or as one of those that fit."""
     if head[4:8] != b"ftyp" or _NOT_MP4.fullmatch(head[8:12]):
         return False
-    others = head[16:min(int.from_bytes(head[:4]), HEAD_BYTES)]
+    others = head[16:min(int.from_bytes(head[:4]), _BRANDS_END)]
     return any(_MP4_BRAND.fullmatch(brand) for brand in
                (head[8:12], *(others[at:at + 4] for at in range(0, len(others), 4))))
 

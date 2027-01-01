@@ -99,6 +99,11 @@ function textKind(bytes: Uint8Array, name: string): KnownFile | null {
 
 function ofBytes(bytes: Uint8Array, name: string): KnownFile {
   const head = String.fromCharCode(...bytes)
+  // A text can start with the letters of a short mark, such as BMW or FORM. Real pictures, sounds and archives hold control signs.
+  if (TEXTS[ending(name)] && !/^(%PDF-|\{\\rtf|PK\x03\x04)/.test(head)) {
+    const text = textKind(bytes, name)
+    if (text?.kind === 'text') return text
+  }
   const start = STARTS.find(([text]) => head.startsWith(text))
   if (start) return start[1]
   const frame = soundFrame(bytes)

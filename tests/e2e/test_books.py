@@ -323,6 +323,24 @@ class TextFileTests(_Reader):
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
         work = page.evaluate("() => String(prksFocusedEntity('work').id)")
 
+        formula = self.text.locator("math").first
+        formula.scroll_into_view_if_needed()
+        box = formula.bounding_box()
+        page.mouse.move(box["x"] + 1, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] - 1, box["y"] + box["height"] / 2, steps=4)
+        page.mouse.up()
+        page.locator("[data-book-selection]").get_by_role("button", name="Evidence").click()
+        page.wait_for_function("""() => {
+          const math = document.querySelector('[data-book-text]').shadowRoot.querySelector('math')
+          const box = math.getBoundingClientRect()
+          const shown = ([key, marked]) => key.startsWith('prks-book-color') && [...marked].some((range) => {
+            const there = range.getBoundingClientRect()
+            return range.intersectsNode(math) && there.left <= box.left + 1 && there.right >= box.right - 1
+          })
+          return [...CSS.highlights].some(shown)
+        }""")
+
         self.text.get_by_role("link", name="Storm").click()
         expect(self.text.get_by_role("heading", name="Storm")).to_be_in_viewport()
         page.locator("[data-book-back]").click()
