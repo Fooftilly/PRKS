@@ -138,12 +138,15 @@ function prksResearchNotesTextForWork(workId, serverText, ctx, serverRevision) {
     return entry.text;
 }
 
-/** The server holds the body of `op` at `revision`; the sessions with that text keep the proof. */
+/** The server holds the body of `op` at `revision`; the sessions with that text keep the latest proof. Answers can arrive out of order. */
 function prksResearchNotesAcknowledged(op, revision) {
     const text = prksNoteBodyOf(op);
     if (!prksIsNoteBodyOperation(op) || text === null) return;
     prksWorkResearchDrafts.forEach(function (entry) {
-        if (entry.workId === String(op.entity_id) && entry.text === text) entry.acknowledged = { text: text, revision: revision };
+        if (entry.workId !== String(op.entity_id) || entry.text !== text) return;
+        const held = entry.acknowledged ? entry.acknowledged.revision : null;
+        if (window.prksSyncReconcile.decideAck({ ackRevision: revision, heldRevision: held }) === 'superseded') return;
+        entry.acknowledged = { text: text, revision: revision };
     });
 }
 

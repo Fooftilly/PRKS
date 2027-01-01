@@ -192,11 +192,14 @@ describe('work research notes session', () => {
       expect(shown('Newer', 3)).toBe('Mine')
       answer('Mine', 2)
       expect(shown('Read before the save', 1)).toBe('Mine')
-      expect(shown('Newer', 3)).toBe('Newer')
+      answer('Mine', 4)
+      answer('Mine', 2)
+      expect(shown('Read before the second save', 3)).toBe('Mine')
+      expect(shown('Newer', 5)).toBe('Newer')
 
       notesWindow.prksWorkNotesMarkEdit({ workId: 'work-a' }, 'work-a', 'Typed again', held.ctx)
-      answer('Typed again', 4)
-      expect(shown('Newest', 5)).toBe('Typed again')
+      answer('Typed again', 6)
+      expect(shown('Newest', 7)).toBe('Typed again')
     } finally {
       [page.prksIsNoteBodyOperation, page.prksNoteBodyOf] = before
     }

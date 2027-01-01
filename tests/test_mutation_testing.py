@@ -302,7 +302,8 @@ class StrykerTargetTests(unittest.TestCase):
         vitest = vitest_mutation_config(target)
         self.assertIn("import base from './vite.config'", vitest)
         self.assertIn("projects: undefined", vitest)
-        self.assertIn('include: ["src/sync/reconcile.test.ts", "src/sync/reconcile.order.test.ts", ', vitest)
+        tests = [path.removeprefix("frontend-app/") for path in target.tests]
+        self.assertIn(f"include: {json.dumps(tests)} ", vitest)
 
     def test_the_sync_target_runs_every_test_file_of_its_module(self):
         found = {path.relative_to(ROOT).as_posix() for path in (ROOT / "frontend-app/src/sync").glob("reconcile*.test.ts")}

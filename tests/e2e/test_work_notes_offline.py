@@ -418,14 +418,21 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         work = self.write_here_then_on_another_device(server, page)
         other = server.ids['work_b']
 
+        self.other_device_writes_research(server, work, 'The other device wrote again')
         read = '/api/works/' + work
         self.hold_answers(page, read)
         self.release_answers(page, SYNC)
         self.wait_held_answers(page, read)
         self.open_work(page, other, 'Related notes.')
         self.release_answers(page, read)
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote again')
+        self.assertEqual(page.evaluate("""() => {
+            const ctx = window.prksGetFocusedTabContext();
+            const work = ctx.getEntity('work');
+            return [work.id, work.text_content, ctx.getResource('workNotes').editor.value()];
+        }"""), [other, 'Related notes.', 'Related notes.'])
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
-        self.open_work(page, work, 'The other device wrote last')
+        self.open_work(page, work, 'The other device wrote again')
         self.wait_cached_field(page, other, 'text_content', 'Related notes.')
         self.open_work(page, other, 'Related notes.')
 
