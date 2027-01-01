@@ -78,7 +78,7 @@ function pieces(line: string, size: number): string[] {
 }
 
 /** The parts of a Markdown text and its headings. Only a block of code or a table that is longer than `most` goes on in a next part, as one of its own. */
-export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][] } {
+export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][]; written: boolean[][] } {
   const parts: string[] = []
   let lines: string[] = []
   let long = 0
@@ -127,17 +127,24 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     return { lexer, tokens }
   })
   const links: typeof read[number]['lexer']['tokens']['links'] = Object.assign({}, ...read.map(({ lexer }) => lexer.tokens.links).reverse())
+  /** In each part, for each heading in its order: whether it is Markdown, and not HTML. */
+  const written = read.map(({ tokens }) => tokens.flatMap((token) => (token.type === 'heading' ? [true]
+    : token.type === 'html' ? Array<boolean>(token.raw.match(/<h[1-6][\s>]/gi)?.length ?? 0).fill(false) : [])))
   const headings = read.flatMap(({ lexer, tokens }, part) => {
     lexer.tokens.links = { ...links, ...lexer.tokens.links }
     return tokens.flatMap((token) => (token.type === 'heading'
       ? [{ level: Number(token.depth), label: wordsOf(lexer.inlineTokens(String(token.text))).trim(), part }] : []))
   })
-  return { parts: parts.length ? parts : [''], headings, definitions }
+  return { parts: parts.length ? parts : [''], headings, definitions, written }
 }
 
 /** Gives the headings on the page their names. One that the file wrote as HTML is not among the contents. */
-function nameHeadings(shown: readonly Element[], own: readonly ContentsEntry[]): void {
+function nameHeadings(shown: readonly Element[], own: readonly ContentsEntry[], written: readonly boolean[]): void {
   let next = 0
+  if (written.length === shown.length) {
+    shown.forEach((element, at) => { if (written[at]) element.id = own[next++]!.id })
+    return
+  }
   // A line break in a heading is no letter of its text.
   const letters = (text: string) => slug(text).replace(/-/g, '')
   for (const element of shown) {
@@ -207,7 +214,7 @@ const noteName = (definition: string) => /^\[\^([^\]\s]+)\]:/.exec(definition)?.
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
-  const { parts, headings, definitions } = markdownParts(whole)
+  const { parts, headings, definitions, written } = markdownParts(whole)
   const notes = new Map<string, string>()
   for (const defined of definitions.flat()) {
     const name = noteName(defined)
@@ -230,7 +237,7 @@ function markdownBook(text: string) {
       const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
       const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
       const mine = contents.filter(({ part }) => part === number)
-      nameHeadings([...read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)')], mine)
+      nameHeadings([...read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)')], mine, written[number] ?? [])
       for (const link of parts.length > 1 ? read.querySelectorAll('a[href^="#"]') : []) {
         const address = link.getAttribute('href')!
         const id = idOf(address)

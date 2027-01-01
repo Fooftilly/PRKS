@@ -512,7 +512,7 @@ export function createPdfAnnotationCatchUp(deps) {
             if (!stillLive()) return;
             if (snapBody && typeof window.prksPdfAnnotationSnapshotPredatesRuntime === 'function' &&
                 window.prksPdfAnnotationSnapshotPredatesRuntime(
-                    runtime, snapBody.canonical_annotation_set_revision)) {
+                    runtime, snapBody.canonical_annotation_set_revision, snapBody, snapFence)) {
                 // Read before an ACK this page already applied: read again.
                 // Markup stays read-only until a newer snapshot is projected,
                 // through failed reads too.
