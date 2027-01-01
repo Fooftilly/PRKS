@@ -100,16 +100,21 @@ export function buildFolderTree(
 
   /** Null when the counts of one folder are not known. */
   const countsOf = (folder: FolderRow): StatusCounts | null => folder.status_counts ?? (Number(folder.work_count) > 0 ? null : {})
+  const below = new Map<string, StatusCounts | null>()
   const countsBelow = (id: string): StatusCounts | null => {
+    if (!below.has(id)) below.set(id, sumBelow(id))
+    return below.get(id)!
+  }
+  const sumBelow = (id: string): StatusCounts | null => {
     const all = (placed.childrenOf.get(id) ?? []).flatMap((child) => [countsOf(child), countsBelow(child.id)])
     const known = all.filter((counts) => counts !== null)
     return known.length === all.length ? addCounts(known) : null
   }
   const shelfFor = (folder: FolderRow): FolderShelf | null => {
-    const below = !(Number(folder.work_count) > 0)
-    const counts = below ? countsBelow(folder.id) : countsOf(folder)
+    const inSubfolders = !(Number(folder.work_count) > 0)
+    const counts = inSubfolders ? countsBelow(folder.id) : countsOf(folder)
     const shelf = counts && shelfOf(folder.id, counts)
-    return shelf && { ...shelf, below }
+    return shelf && { ...shelf, below: inSubfolders }
   }
 
   const renderNode = (node: FolderRow, depth: number): FolderTreeNode => {

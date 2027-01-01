@@ -1,7 +1,7 @@
 import docTypes from '../../../frontend/js/doc-types.js?raw'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { creditLine, drawnCover, shorten, titleLines } from './drawn-cover'
+import { creditLine, drawnCover, shorten, titleLines, type DrawnCover } from './drawn-cover'
 import PrksDrawnCover from './PrksDrawnCover.vue'
 import PrksWorkCard from './PrksWorkCard.vue'
 import PrksWorkList from './PrksWorkList.vue'
@@ -41,7 +41,8 @@ describe('drawn cover', () => {
   it('is the same for the same title and type, and differs between titles', () => {
     types()
     expect(drawnCover('Čitanje', 'book')).toEqual(drawnCover('Čitanje'.normalize('NFD'), 'book'))
-    expect(drawnCover('Dialogues', 'book').paper).not.toBe(drawnCover('Dialogues', 'article').paper)
+    const [book, article] = ['book', 'article'].map((type) => drawnCover('Dialogues', type)) as [DrawnCover, DrawnCover]
+    expect([article.art, article.paper === book.paper]).toEqual([book.art, false])
     expect(new Set(Array.from({ length: 60 }, (_, i) => drawnCover(`Title ${i}`, 'book').art)).size).toBeGreaterThan(30)
     expect(drawnCover('Dialogues', null)).toEqual(drawnCover('Dialogues', 'misc'))
   })
@@ -66,8 +67,8 @@ describe('drawn cover', () => {
 
   it('keeps the year when the name is too long', () => {
     expect(creditLine('Ana Lee', '1951')).toBe('Ana Lee · 1951')
-    expect(creditLine('Friedrich Nietzsche', '1886')).toMatch(/^Friedrich N.*… · 1886$/)
-    expect(creditLine('Simone de Beauvoir', '1949')).toMatch(/^Simone de.*… · 1949$/)
+    expect(creditLine('Friedrich Nietzsche', '1886')).toBe('Friedrich Ni… · 1886')
+    expect(creditLine('Simone de Beauvoir', '1949')).toBe('Simone de B… · 1949')
     expect(creditLine('Ana Lee', '')).toBe('Ana Lee')
     expect(creditLine('', '1949')).toBe('1949')
   })

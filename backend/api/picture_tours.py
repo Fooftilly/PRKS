@@ -24,7 +24,7 @@ def _answer(req: Request, work: "Callable[[], object]") -> Response:
     except pictures.NoSuchPictures:
         return json_response(req, 404, {"error": "The Library has no such source of pictures."})
     except tours.TooManyTours:
-        return json_response(req, 409, {"error": f"A source has at most {tours.TOURS_MAX} tours.", "code": "TOO_MANY_TOURS"})
+        return json_response(req, 409, {"error": f"A source has at most {tours.TOURS_MAX} tours, and {tours.SOURCE_MAX:,} characters in their steps.", "code": "TOO_MANY_TOURS"})
     except tours.TourChanged as changed:
         return json_response(req, 409, {"error": "The tour changed.", "code": "TOUR_CHANGED", **changed.now})
 
@@ -53,7 +53,7 @@ ROUTES = (
     route("PUT", _TOUR, put, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTour", "Make a tour through a source of pictures, or change one", "works",
         {200: _NOW, 400: error("The id or a field is not valid, or a step shows a page of another source."), 404: _NOT_FOUND,
-         409: error("Another write came first (`TOUR_CHANGED`), or the source has too many tours (`TOO_MANY_TOURS`). "
+         409: error("Another write came first (`TOUR_CHANGED`), or the source has too many tours or too much text in them (`TOO_MANY_TOURS`). "
                     "Nothing is changed.", TourConflict)},
         request=body(TourDraft), description="The client makes the id of a tour: `PT-` and 32 hexadecimal digits.")),
     route("DELETE", _TOUR, delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
