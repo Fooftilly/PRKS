@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable
 from typing import Any, LiteralString, Optional
 
-from backend.db.database import Database, Isolation
+from backend.db.database import Database
 from backend.domain import request_outcomes
 from backend.domain.entity_ids import generate, is_distributed
 from backend.domain.identity.authorization import Capability
@@ -121,10 +121,6 @@ class TooMuchText(Exception):
     """The names and comments on the pages of the file have :data:`MARKS_CHARS` characters."""
 
 
-class _OnOtherMaps(Exception):
-    """The command changes other maps too, so it has to lock them first."""
-
-
 class RegionChanged(Exception):
     """The region is not the one that the client changed; ``pages`` has it as it is, or without it."""
 
@@ -155,25 +151,14 @@ def _hold(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
 
 
 def _command(db: Database, ctx: RequestContext, region_id: str, run: Callable[[LibraryScope, bool], list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Run a change of a region. One that other maps show too locks all of them in one order, as the commands of
-    :mod:`map_places` do. SERIALIZABLE runs it again when a map joined meanwhile; most regions are on one map, and
-    their writers wait for each other instead.
-    """
-    try:
-        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: run(scope, False))
-    except _OnOtherMaps:
-        def together(scope: LibraryScope) -> list[dict[str, Any]]:
-            map_places.lock_maps(scope, region_id)
-            return run(scope, True)
-
-        return library_command(db, ctx, Capability.EDIT_LIBRARY, together, isolation=Isolation.SERIALIZABLE)
+    return map_places.on_all_maps(db, ctx, lambda _scope: [region_id], run)
 
 
 def _tell_peers(scope: LibraryScope, region_id: str, locked: bool) -> None:
     """The other maps show the name of the place, which the caller changes now. ``locked`` says that it has locked them."""
     if peers := map_places.peers_of(scope, region_id):
         if not locked:
-            raise _OnOtherMaps
+            raise map_places.OnOtherMaps
         map_places.tell(scope, peers)
 
 

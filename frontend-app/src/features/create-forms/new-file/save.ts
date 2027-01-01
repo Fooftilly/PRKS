@@ -287,6 +287,10 @@ function refusalReason(error: PrksApiError, pdf: PdfOrigin): string {
   return ofSource?.() ?? processingErrorMessage(error, t('createForms.newFile.createFailed'))
 }
 
+function tellCreated(message: string, title: string, workId: string): void {
+  showCreated(message, title, { label: t('addSource.large.open'), href: `#/works/${encodeURIComponent(workId)}` })
+}
+
 async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<void> {
   const { stillOpening } = deps
   const isVideo = draft.kind === 'video'
@@ -445,6 +449,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     if (error instanceof PdfCreatedWithOtherDetails) {
       deps.markCreated({ people: true })
       if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
+      else if (takesLong) tellCreated(t('addSource.large.otherDetails', { file: pdf.name }), pdf.name, error.workId)
       return
     }
     if (isAbortError(error)) {
@@ -483,6 +488,6 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   if (stillOpening()) deps.closeAndOpen(workId)
   else if (takesLong) {
     const title = draft.title.trim() || pdf.name
-    showCreated(t('addSource.large.created', { target: title }), title, { label: t('addSource.large.open'), href: `#/works/${encodeURIComponent(workId)}` })
+    tellCreated(t('addSource.large.created', { target: title }), title, workId)
   }
 }

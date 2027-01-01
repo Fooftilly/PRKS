@@ -35,6 +35,7 @@ describe('the kind of a file', () => {
     ['# Notes\n', 'notes.md', 'text', 'Markdown'],
     ['Harbour \xc4\x8duvar', 'notes.txt', 'text', 'Text'],
     ['\x01\x02\x03\xff', 'data.bin', 'unknown', ''],
+    ['\xff\xfeN\0o\0', 'ships.csv', 'unknown', ''],
     ['', 'nothing.pdf', 'empty', ''],
   ])('reads %j as what it is (%s)', async (content, name, kind, format) => {
     expect(await fileKind(file(content, name))).toEqual({ kind, format })
