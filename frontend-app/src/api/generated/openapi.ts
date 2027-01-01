@@ -11079,11 +11079,17 @@ export interface components {
              */
             version: string;
             /**
+             * View
+             * @description Who can read the whole item at the source: everybody (``full``), only people in the United States (``us``) or only people elsewhere (``not_us``), or nobody (``search``). Empty when the source has no such difference.
+             * @enum {string}
+             */
+            view: "" | "full" | "us" | "not_us" | "search";
+            /**
              * Why Not
              * @description Why PRKS does not save it by itself; empty when it does.
              * @enum {string}
              */
-            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program" | "not_public" | "issue";
+            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program" | "not_public" | "issue" | "volume" | "members" | "search_only";
         };
         SourceItemRequest: {
             /**

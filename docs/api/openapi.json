@@ -42409,9 +42409,24 @@
               "no_pdf",
               "not_by_program",
               "not_public",
-              "issue"
+              "issue",
+              "volume",
+              "members",
+              "search_only"
             ],
             "title": "Why Not",
+            "type": "string"
+          },
+          "view": {
+            "description": "Who can read the whole item at the source: everybody (``full``), only people in the United States (``us``) or only people elsewhere (``not_us``), or nobody (``search``). Empty when the source has no such difference.",
+            "enum": [
+              "",
+              "full",
+              "us",
+              "not_us",
+              "search"
+            ],
+            "title": "View",
             "type": "string"
           },
           "playable": {
@@ -42450,6 +42465,7 @@
           "pdfs",
           "saving",
           "why_not",
+          "view",
           "playable",
           "picture_url",
           "picture"
