@@ -87,6 +87,8 @@ function onDrop(event: DragEvent): void {
 
 interface OwnerPane {
   generation?: number
+  mounted?: boolean
+  getEntity?: (name: string) => { id?: unknown } | null | undefined
   query?: (selector: string) => Element | null
   lastResolvedRoute?: { canonicalHash?: string }
 }
@@ -167,6 +169,18 @@ async function remove(file: MoreFile): Promise<void> {
   if (confirmed && await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))) window.prksPassageSourceChanged?.(props.workId, seen.asset_id)
 }
 
+/** The same page again, which reads the source anew; it asks about what is typed there. */
+function showAgain(tabId: string, pane: OwnerPane | null | undefined): void {
+  const hash = pane?.lastResolvedRoute?.canonicalHash
+  if (hash) void window.prksNavigate?.(hash, { replace: true, tabId })
+}
+function refreshOtherPanes(): void {
+  window.prksForEachLiveTabContext?.((pane: OwnerPane & { tabId?: unknown }) => {
+    const tabId = String(pane.tabId)
+    if (pane.mounted && tabId !== props.ownerTabId && String(pane.getEntity?.('work')?.id) === props.workId) showAgain(tabId, pane)
+  })
+}
+
 async function makeMain(file: MoreFile): Promise<void> {
   const route = ownerPane()?.generation
   const { main, changed } = held.value!
@@ -182,15 +196,13 @@ async function makeMain(file: MoreFile): Promise<void> {
     () => change(() => useAsMainFile(props.workId, file.asset_id, main, changed), () => t('moreFiles.notSaved')))
   if (!done) return
   managedPdfChanged(props.workId)
+  refreshOtherPanes()
   if (ownerPane()?.generation !== route) return
-  const showAgain = () => {
-    const hash = ownerPane()?.lastResolvedRoute?.canonicalHash
-    if (hash) window.prksNavigate?.(hash, { replace: true, tabId: props.ownerTabId })
-  }
+  const showMain = () => showAgain(props.ownerTabId, ownerPane())
   // A file that was opened during the request can hold something typed.
-  if (open.value && open.value !== before) return closeFile(props.ownerTabId, showAgain)
+  if (open.value && open.value !== before) return closeFile(props.ownerTabId, showMain)
   dropFile(props.ownerTabId)
-  showAgain()
+  showMain()
 }
 </script>
 
