@@ -9021,6 +9021,15 @@
               "type": "string"
             },
             "description": "The most places to answer; 2000 without it, and never more."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many places to leave out at the start; none without it."
           }
         ],
         "responses": {
@@ -9035,7 +9044,7 @@
             }
           },
           "400": {
-            "description": "An unknown kind, no id, or a limit that is not possible.",
+            "description": "An unknown kind, no id, or a limit or an offset that is not possible.",
             "content": {
               "application/json": {
                 "schema": {

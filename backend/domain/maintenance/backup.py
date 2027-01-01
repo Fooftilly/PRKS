@@ -619,6 +619,7 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
         object_entries: dict[str, dict[str, Any]] = {}
         left_out_entries: dict[str, dict[str, Any]] = {}
         for ref in refs:
+            lease.tick()
             known = recorded.get(ref.key)
             if known is not None and _absent(storage, ref.key):
                 left_out_entries[str(ref.key)] = {"size": known.size, "sha256": known.sha256}
@@ -632,7 +633,6 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
                 raise BackupFailed("object_changed",
                                    f"The stored object {ref.key} does not match its catalogue entry.")
             object_entries[str(ref.key)] = {"size": size, "sha256": sha256}
-            lease.tick()
         assert version is not None and created_at is not None
         manifest: dict[str, Any] = {
             "format": FORMAT_ID,
