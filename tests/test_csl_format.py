@@ -69,6 +69,10 @@ class CslFormatTests(unittest.TestCase):
         alone = item({"doc_type": "archival", "archive_folder": "7b"})
         self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
         self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))
+        for box, folder, location in (("A", "B12", "Box A, Folder B12"), ("IV", "c", "Box IV, Folder c"),
+                                      ("Box4", "Letters", "Box4, Letters"), ("Carton 4", "Map B", "Carton 4, Map B")):
+            cited = item({"doc_type": "archival", "archive_box": box, "archive_folder": folder})
+            self.assertEqual(cited["archive_location"], location)
         self.assertEqual(item({"doc_type": "unpublished"}, [role("Recipient", "Luka", "Horvat")])["type"], "manuscript")
 
     def test_a_suffix_is_its_own_part_of_a_name(self):
