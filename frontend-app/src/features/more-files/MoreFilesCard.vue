@@ -197,6 +197,8 @@ async function makeMain(file: MoreFile): Promise<void> {
   const done = await becomesMain(props.ownerTabId, file.asset_id,
     () => change(() => useAsMainFile(props.workId, file.asset_id, main, changed), () => t('moreFiles.notSaved')))
   if (!done) return
+  // A citation of its Passages can name another Version now.
+  if (file.passages) window.prksMarkArgumentsDomainChanged?.()
   managedPdfChanged(props.workId)
   refreshOtherPanes()
   if (ownerPane()?.generation !== route) return

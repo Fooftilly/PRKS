@@ -160,8 +160,11 @@ it('says what goes with a deleted file, and shows what another member changed fi
 
 it('puts a file in the place of the main one that the user saw', async () => {
   answer = () => json({ changed: 2, files: [file(99)] })
-  const wrapper = show([file(1)])
+  const cited = vi.fn()
+  vi.stubGlobal('prksMarkArgumentsDomainChanged', cited)
+  const wrapper = show([file(1, { passages: 1 })])
   await choose(wrapper, 'file 1.pdf', 'main')
+  expect(cited).toHaveBeenCalledOnce()
   expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99), changed: 1 } })
   expect(wrapper.text()).toContain('file 99.pdf')
 })
