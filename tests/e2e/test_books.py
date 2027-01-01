@@ -137,6 +137,19 @@ class BookTests(_Reader):
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
         page.reload()
         expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport()
+        # A picture before the words that were asked for arrives late, and moves them to another page.
+        page.locator("[data-book-search]").click()
+        page.get_by_role("searchbox").fill("mountain, paragraph 12")
+        page.locator("[data-book-hit]").click()
+        self.text.get_by_role("heading", name="The Mountain").evaluate("""async heading => {
+            const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 2000 })
+            const image = document.createElement('img')
+            heading.after(image)
+            image.src = URL.createObjectURL(await new Promise(done => canvas.toBlob(done)))
+            await new Promise((done, lost) => { image.onload = done; image.onerror = lost })
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        }""")
+        expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport(timeout=1000)
         self.assertEqual(self.foreign, [])
 
     def test_the_end_of_a_section_is_its_last_screen_and_the_styles_know_the_body(self):
