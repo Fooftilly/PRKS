@@ -44,9 +44,9 @@ TEXTS_CHARS = 500_000
 # A tenth of a pixel in a picture that is 10,000 pixels wide.
 _DIGITS = 5
 
-_CONTROL_IN_COMMENT = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
-_CONTROL_IN_NAME = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
-_CONTROL_IN_TEXT = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_COMMENT = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_NAME = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
 
 _PICTURE_SQL: LiteralString = """
 SELECT m.work_id, m.id AS manifestation_id, m.primary_asset_id FROM prks.assets a
