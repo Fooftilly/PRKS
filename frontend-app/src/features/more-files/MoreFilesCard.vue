@@ -14,7 +14,7 @@ import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { readOnly } from '../library-role/role'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
-import { becomesMain, closeFile, dropFile, heldFiles, mayBecomeMain, openFile, putFiles, putRead, shownFile } from './files'
+import { becomesMain, closeFile, dropFile, heldFiles, mayBecomeMain, openFile, revealFile, putFiles, putRead, shownFile } from './files'
 import { factsOf, iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
@@ -95,8 +95,8 @@ interface OwnerPane {
 const ownerPane = () => (window.prksGetTabContext as ((tabId: string) => OwnerPane | null) | undefined)?.(props.ownerTabId)
 
 function show(file: MoreFile): void {
-  // Notes that fill the pane make room, and on a phone the Details do.
-  ownerPane()?.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null, further: true } }))
+  revealFile(ownerPane()?.query?.('.work-workspace'))
+  // On a phone the Details cover it.
   if (document.body.classList.contains('prks-overlay-open')) window.prksToggleRightPanelOverlay?.(false)
   openFile(props.ownerTabId, props.workId, file.asset_id)
 }

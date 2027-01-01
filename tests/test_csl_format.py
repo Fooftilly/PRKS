@@ -69,6 +69,7 @@ class CslFormatTests(unittest.TestCase):
         alone = item({"doc_type": "archival", "archive_folder": "7b"})
         self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
         self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))
+        self.assertEqual(item({"doc_type": "unpublished"}, [role("Recipient", "Luka", "Horvat")])["type"], "manuscript")
 
     def test_with_no_linked_author_the_text_credit_is_split_on_semicolons(self):
         cited = item({"author_text": " Doe,  Jane ;Madonna; ; Roe, "})

@@ -80,6 +80,7 @@ const CATALOG_LABEL: Readonly<Record<string, PlainMessageKey>> = {
   year: 'fieldLabel.work.year', publisher: 'fieldLabel.work.publisher', location: 'fieldLabel.work.location',
   edition: 'fieldLabel.work.edition', journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume',
   pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
+  recipient: 'common.role.recipient', archive: 'settings.export.bibtex.archive',
   abstract: 'fieldLabel.work.abstract', annotation: 'fieldLabel.work.mySummary',
 }
 const labelOf = ({ id, label }: { id: string, label: string }) => (CATALOG_LABEL[id] ? t(CATALOG_LABEL[id]) : label)
