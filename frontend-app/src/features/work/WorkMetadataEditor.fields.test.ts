@@ -122,6 +122,30 @@ describe('WorkMetadataEditor field inputs', () => {
     wrapper.unmount()
   })
 
+  it('asks for the publication of a video by its document type', async () => {
+    const fields = workMetaGroupFields('bib', 'video')
+    const draft = { ...blankWorkMetaDraft(), doc_type: 'online' }
+    const wrapper = mount(WorkMetadataEditor, {
+      props: {
+        workId: 'W-1', formKind: 'video', draft, baseline: { ...draft },
+        chrome: { fieldError: null, groups: { identity: group(['title', 'doc_type'], ''), status: group([], ''), source: group(['source_url'], ''), bib: group(fields, '') } },
+      },
+    })
+    const shown = () => wrapper.findAll('[data-prks-role="work-bib-editor"] [data-prks-work-field]').map((one) => one.attributes('data-prks-work-field'))
+    expect(shown()).toEqual(['author_text', 'year', 'published_date', 'my_summary', 'citation_style'])
+    await wrapper.setProps({ draft: { ...draft, doc_type: 'lecture' } })
+    expect(shown()).toEqual(expect.arrayContaining(['published_date', 'publisher', 'location', 'language', 'abstract']))
+    expect(shown()).not.toContain('source_url')
+    await wrapper.get('#meta-location').setValue('Kotor')
+    expect(wrapper.emitted('updateField')).toEqual([['location', 'Kotor']])
+    await wrapper.setProps({ draft: { ...draft, doc_type: 'archival' } })
+    expect(shown()).toEqual(expect.arrayContaining(['published_date', 'archive_name', 'archive_collection', 'archive_box', 'archive_folder']))
+    // Online again, it hides nothing that is filled.
+    await wrapper.setProps({ draft: { ...draft, archive_name: 'City archive' } })
+    expect(shown()).toContain('archive_name')
+    wrapper.unmount()
+  })
+
   it('jumps between decisions in panel order and pairs each value with the right operation', async () => {
     const choose = vi.fn()
     const chooseSource = vi.fn()

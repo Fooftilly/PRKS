@@ -177,6 +177,7 @@
   },
   "text": {
     "start": "Start of the text",
+    "sample": "PRKS looked only at the first megabyte of this long text. Letters further on can still be read in another way.",
     "encoding": "The letters are read as {{encoding}}. If they look wrong, save the file as UTF-8 in another program and add it again."
   }
 }
