@@ -229,6 +229,12 @@ def _service(body: dict[str, Any]) -> tuple[str, Version]:
     return found[newest], cast(Version, newest)
 
 
+def _takes_all(selector: dict[str, Any]) -> bool:
+    """Whether the page shows the whole picture as it stands. PRKS cannot show a part of one, so such a page is left out."""
+    return (str(selector.get("type") or selector.get("@type") or "").removeprefix("iiif:") == "ImageApiSelector"
+            and selector.get("region") in (None, "full") and str(selector.get("rotation") or "0") == "0")
+
+
 def _picture(value: object) -> dict[str, Any]:
     """The picture of an annotation. Of several to choose from, the library shows the first."""
     body = _dict(next(iter(_list(value)), None))
@@ -238,7 +244,7 @@ def _picture(value: object) -> dict[str, Any]:
     if kind == "Choice":
         return _picture(body.get("items"))
     if kind == "SpecificResource":
-        return _picture(body.get("source"))
+        return _picture(body.get("source")) if all(map(_takes_all, map(_dict, _list(body.get("selector"))))) else {}
     return body
 
 

@@ -34,8 +34,8 @@ SOURCE_MAX = 2_000_000
 _DIGITS = 5
 _SCOPE = "picture-tours"
 
-_CONTROL_IN_LINE = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
-_CONTROL_IN_NOTE = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_LINE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_NOTE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
 
 _LOCK_SQL: LiteralString = """
 SELECT w.primary_manifestation_id AS manifestation_id FROM prks.works w
