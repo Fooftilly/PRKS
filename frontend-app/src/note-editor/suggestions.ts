@@ -1,6 +1,6 @@
-import { autocompletion, type Completion } from '@codemirror/autocomplete'
-import { EditorState, type Extension } from '@codemirror/state'
-import { tooltips } from '@codemirror/view'
+import { autocompletion, completionKeymap, startCompletion, type Completion } from '@codemirror/autocomplete'
+import { EditorState, Prec, type Extension } from '@codemirror/state'
+import { keymap, tooltips } from '@codemirror/view'
 import { t } from '../i18n'
 import type { NoteSuggestion, NoteSuggestions } from './types'
 
@@ -42,6 +42,7 @@ function detail(row: Completion): HTMLElement {
 export function noteSuggestions(read: () => NoteSuggestions | null, place: (offset: number) => NoteSuggestions['from'], offset: (at: NoteSuggestions['from']) => number): Extension {
   return [
     autocompletion({
+      defaultKeymap: false,
       icons: false,
       activateOnTypingDelay: 0,
       interactionDelay: 0,
@@ -61,6 +62,8 @@ export function noteSuggestions(read: () => NoteSuggestions | null, place: (offs
         } : null
       }],
     }),
+    // Ctrl+Space belongs to browsers and input methods, so no key opens the list.
+    Prec.highest(keymap.of(completionKeymap.filter(({ run }) => run !== startCompletion))),
     // The pane cuts off what stands out of it.
     tooltips({ parent: document.body }),
     EditorState.phrases.of({ Completions: t('work.notes.suggestions') }),

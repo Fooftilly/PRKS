@@ -165,7 +165,7 @@ export function continueList(text: NoteText): boolean {
   return true
 }
 
-/** The items after a new one get the next numbers. */
+/** The items after a new one get the next numbers. A number that is higher already was chosen, and stays. */
 function countOn(text: NoteText, from: number, indent: string, number: number): void {
   let next = number
   for (let line = from + 1; line < text.lineCount(); line += 1) {
@@ -177,6 +177,7 @@ function countOn(text: NoteText, from: number, indent: string, number: number): 
     }
     if (!item[3]) return
     next += 1
+    if (Number(item[3]) >= next) continue
     const start = item[1]!.length
     text.replaceRange(String(next), { line, ch: start }, { line, ch: start + item[3].length })
   }
