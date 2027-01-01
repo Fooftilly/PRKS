@@ -43,6 +43,8 @@ const ROLES: readonly (readonly [string, string])[] = [
 const NOTES = ['footnote', 'endnote', 'footnotes', 'endnotes', 'rearnote', 'rearnotes']
 /** The server has the same number. A longer text is no page number: old HTML does not end `<span/>`. */
 const LONGEST_MARK = 40
+/** A side of a picture as HTML writes it: pixels of the page, or a part of the line. */
+const SIDE = /^\s*(\d+(?:\.\d+)?)(%|px)?\s*$/
 const PICTURES = /^image\/(jpeg|png|gif|webp|avif|svg\+xml)$/
 
 export interface TextPiece {
@@ -89,6 +91,17 @@ export interface Section {
   readonly styles: readonly string[]
   /** Lets go of the pictures. */
   readonly close: () => void
+}
+
+/** The size that the book gives a picture, as a formula in a line has one. It grows with the letters; `styles.ts` applies it. */
+function keepSize(from: Element, image: HTMLElement): void {
+  for (const name of ['width', 'height'] as const) {
+    const [, size, unit] = SIDE.exec(from.getAttribute(name) ?? '') ?? []
+    if (!Number(size) || (unit === '%' && name === 'height')) continue
+    image.dataset.side = name
+    image.style.setProperty('--own-side', unit === '%' ? `${size}%` : `${Number((Number(size) / 16).toFixed(4))}em`)
+    return
+  }
 }
 
 /** What one parsed section says, before anything is built for the page. */
@@ -309,6 +322,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     if (tag === 'img') {
       const image = pictureOf(from.getAttribute('src'), from.getAttribute('alt') ?? '')
       copy(from, image, ATTRIBUTES['*']!)
+      keepSize(from, image)
       if (inline) inlineStyles.push([image, inline])
       to.append(image)
       return

@@ -270,6 +270,13 @@ describe('a marked text', () => {
     section.shown.remove()
   })
 
+  it('keeps the size that the attributes of a picture give', async () => {
+    const sized = (attributes: string) => `<img src="../images/map.png" alt="x" ${attributes}/>`
+    const { section } = await sectionOf(`<p>${['width="24" height="16"', 'width="50%"', 'height="8px"', 'width="0" height="50%"', 'width="wide"'].map(sized).join('')}</p>`)
+    expect([...section.shown.querySelectorAll('img')].map((one) => [one.dataset.side, one.style.getPropertyValue('--own-side')]))
+      .toEqual([['width', '1.5em'], ['width', '50%'], ['height', '0.5em'], [undefined, ''], [undefined, '']])
+  })
+
   it('keeps the size and the margin of a picture in a line', async () => {
     const { section } = await sectionOf('<p>so <img src="../images/map.png" alt="x" style="width: 1em; margin-left: 2em"/> holds</p>')
     applyInlineStyles(section.shown)
