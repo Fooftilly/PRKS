@@ -63,7 +63,7 @@ def size(req: Request) -> Response:
     def answer(tiles: BinaryIO) -> Response:
         index = picture_tiles.read_index(tiles)
         return json_response(req, 200, {"width": index.width, "height": index.height, "tile": picture_tiles.TILE,
-                                        "levels": len(index.levels), "frames": index.frames,
+                                        "tile_height": picture_tiles.TILE, "scales": [1 << level for level in range(len(index.levels))], "frames": index.frames,
                                         "place": index.place, "has_copy": index.copy > 0})
 
     return _shown(req, answer)

@@ -18,7 +18,7 @@ it('shows a whole part of a picture that lies askew', async () => {
     return script
   })
   const view = await pictureView(host, { zoomed() {}, failed() {}, placed() {}, draws: () => false, pressed() {}, dragged() {}, released() {}, pinched() {}, clicked() {} })
-  view.open('A', { width: 400, height: 400, tile: 512, levels: 1, frames: 1, place: 'none', has_copy: false, atLibrary: null } as never, 0)
+  view.open('A', { width: 400, height: 400, tile: 512, tile_height: 512, scales: [1], frames: 1, place: 'none', has_copy: false, atLibrary: null } as never, 0)
   view.show({ left: 0, top: 0, right: 1, bottom: 1 })
   const wide = 400 * Math.SQRT2
   expect(viewport.zoomTo.mock.lastCall![0]).toBeCloseTo(0.8 * 300 / wide)

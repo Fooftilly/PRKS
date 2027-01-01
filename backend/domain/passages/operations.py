@@ -58,7 +58,8 @@ def validate_create(op: dict[str, Any]) -> None:
         method, detail = rules.capture(payload["capture_method"], payload["capture_detail"])
         rules.base_document_version(payload["base_document_version"])
         # The file's page count bounds the pages when the capture is recorded.
-        first, last = rules.pages(payload["page_index_start"], payload["page_index_end"], sys.maxsize)
+        first, last = rules.pages(payload["page_index_start"], payload["page_index_end"],
+                                   rules.SECTIONS_MAX if method == "reader_text" else sys.maxsize)
         rules.geometry(payload["geometry"], first, last, method)
         if method == "reader_text":
             rules.section(first, last, detail)
