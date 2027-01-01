@@ -3,7 +3,7 @@
 - ``GET /api/storage-space``: the free space and the limits, asked before an upload.
 - ``GET /api/storage-use``: the space by kind of file and the largest files, for the owner.
 - ``GET /api/file-uploads/{upload_id}``: how much of the file the server has.
-- ``PUT /api/file-uploads/{upload_id}?offset=&size=&type=``: the next part.
+- ``PUT /api/file-uploads/{upload_id}?offset=&size=&type=&generation=``: the next part.
 - ``POST /api/file-uploads/{upload_id}/finish``: the complete file into Files for Processing.
 - ``DELETE /api/file-uploads/{upload_id}``: forget the parts.
 
@@ -83,7 +83,7 @@ def received(req: Request) -> Response:
         return _error(req, 409, "UPLOAD_NOT_THERE")
     except ValueError as exc:
         return _invalid(req, str(exc))
-    return json_response(req, 200, {"received": found.received, "busy": found.busy, "crc32": found.crc32})
+    return json_response(req, 200, {"received": found.received, "busy": found.busy, "generation": found.generation or None, "crc32": found.crc32})
 
 
 def part(req: Request) -> Response:
@@ -109,7 +109,8 @@ def part(req: Request) -> Response:
     try:
         added = commands.add_part(
             library.database, req.ctx, _storage(library), _upload_id(req), offset=_whole(req.query_value("offset")),
-            size=_whole(req.query_value("size")), length=length, media_format=_format(req.query_value("type")), read=read)
+            size=_whole(req.query_value("size")), length=length, media_format=_format(req.query_value("type")),
+            generation=req.query_value("generation"), takes=req.query_value("takes"), read=read)
     except UploadTimedOut:
         return _error(req, 408, "PROCESSING_UPLOAD_TIMEOUT")
     except uploads.UploadRefused as exc:
@@ -120,7 +121,7 @@ def part(req: Request) -> Response:
         return _invalid(req, str(exc))
     finally:
         req.body.settimeout(previous_timeout)
-    return json_response(req, 200, {"received": added.received, "busy": added.busy, "crc32": None})
+    return json_response(req, 200, {"received": added.received, "busy": added.busy, "generation": added.generation, "crc32": None})
 
 
 def finish(req: Request) -> Response:
@@ -131,7 +132,7 @@ def finish(req: Request) -> Response:
         return _invalid(req, "The request is not valid.")
     library = _library(req)
     return into_queue(req, lambda: commands.finish_parts(
-        library.database, req.ctx, _storage(library), _upload_id(req),
+        library.database, req.ctx, _storage(library), _upload_id(req), generation=wanted.generation,
         upload_key=single_header(req, IDEMPOTENCY_HEADER) or "", filename=wanted.filename, size=wanted.size,
         folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=_format(wanted.media_type), cache_dir=req.app.thumbs_dir))
 
@@ -141,15 +142,16 @@ def forget(req: Request) -> Response:
 
     library = _library(req)
     try:
-        commands.drop_parts(library.database, req.ctx, _storage(library), _upload_id(req))
+        commands.drop_parts(library.database, req.ctx, _storage(library), _upload_id(req), req.query_value("generation"))
     except ValueError as exc:
         return _invalid(req, str(exc))
-    return json_response(req, 200, {"received": 0, "busy": False, "crc32": None})
+    return json_response(req, 200, {"received": 0, "busy": False, "generation": None, "crc32": None})
 
 
 _TAG = "processing-items"
+_GENERATION = {"type": "string", "pattern": "^[0-9a-f]{32}$"}
 _BYTES = {"type": "integer", "minimum": 0}
-_NOT_THERE = "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE)."
+_NOT_THERE = "The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE)."
 _BAD_ID = _refusal("A bad upload id (VALIDATION_ERROR).")
 _FULL = _refusal("The disk has too little free space (STORAGE_FULL).")
 
@@ -183,6 +185,10 @@ ROUTES = (
                 Param("size", schema=_BYTES, required=True, description="The size of the whole file."),
                 Param("type", schema={"type": "string", "enum": [PDF_TYPE, *CONTENT_TYPES.values()]}, required=True,
                       description="The content type of the whole file."),
+                Param("generation", schema=_GENERATION, required=True,
+                      description="What the client chose for its file, at random: two files can have one upload id."),
+                Param("takes", schema=_GENERATION, description="The generation of the stored bytes, when the client has compared "
+                      "their checksum with its file. They are of ``generation`` from now on."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 1}, required=True)),
         description="The size and the free space are checked before a byte is read.")),
     route("POST", ONE + "/finish", finish, outcome=Outcome.IDEMPOTENT, cost=Cost.RENDER, contract=Operation(
@@ -202,5 +208,6 @@ ROUTES = (
                 Param("PRKS-Folder-Id", "header", description="As for one upload: the Folder the new draft starts with.")))),
     route("DELETE", ONE, forget, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "forgetFileUpload", "Remove the parts of an upload", _TAG,
-        {200: ok(UploadProgress, "Nothing of it is left."), 400: _BAD_ID})),
+        {200: ok(UploadProgress, "Nothing of this generation is left."), 400: _BAD_ID},
+        params=(Param("generation", schema=_GENERATION, required=True, description="The parts of another one stay."),))),
 )

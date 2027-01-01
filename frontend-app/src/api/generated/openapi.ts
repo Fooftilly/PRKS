@@ -1440,7 +1440,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The places on maps, or those that lead to one record */
+        /** The places on maps, those that lead to one record, or the same place on other maps */
         get: operations["listMapPlaces"];
         put?: never;
         post?: never;
@@ -6696,7 +6696,6 @@ export interface components {
              */
             name: string;
         };
-        /** @description A place, and the map that it is on. */
         MapPlace: {
             /** Comment */
             comment: string;
@@ -7427,7 +7426,7 @@ export interface components {
         PageTranscriptions: {
             /**
              * Transcriptions
-             * @description In the order of the pages. A page without a text has none.
+             * @description In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.
              */
             transcriptions: components["schemas"]["PageTranscription"][];
         };
@@ -8685,9 +8684,14 @@ export interface components {
             revision: number;
             /**
              * Same
-             * @description The same place on other maps. All of them have the same links.
+             * @description The first of the same place on other maps. All of them have the same links.
              */
-            same: components["schemas"]["MapPlace"][];
+            same: components["schemas"]["PlaceElsewhere"][];
+            /**
+             * Same Total
+             * @description How many there are. `listMapPlaces` has the rest.
+             */
+            same_total: number;
             /**
              * Shape
              * @enum {string}
@@ -8729,6 +8733,25 @@ export interface components {
              * @description Pixels, with the picture upright and before the turn of its page.
              */
             width: number;
+        };
+        /** @description A place, and the map that it is on. */
+        PlaceElsewhere: {
+            /** Name */
+            name: string;
+            /**
+             * Page
+             * @description The page of the map that has the place, from 1.
+             */
+            page: number;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Title
+             * @description The title of the map.
+             */
+            title: string;
+            /** Work Id */
+            work_id: string;
         };
         /** @description A record that a place on a map leads to. */
         PlaceLink: {
@@ -10422,12 +10445,12 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "REGION_CHANGED" | "TOO_MANY_REGIONS" | "TOO_MANY_LINKS";
+            code: "REGION_CHANGED" | "TOO_MANY_REGIONS" | "TOO_MANY_LINKS" | "TOO_MUCH_REGION_TEXT";
             /** Error */
             error: string;
             /**
              * Pages
-             * @description Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.
+             * @description Only for `REGION_CHANGED`.
              * @default null
              */
             pages?: components["schemas"]["AnsweredPage"][] | null;
@@ -11703,6 +11726,11 @@ export interface components {
              */
             filename?: string;
             /**
+             * Generation
+             * @description The one of the complete bytes.
+             */
+            generation: string;
+            /**
              * Media Type
              * @description The content type of the file, as for one upload.
              */
@@ -11736,6 +11764,11 @@ export interface components {
              * @description The CRC-32 of these bytes, when the request asks for it.
              */
             crc32: number | null;
+            /**
+             * Generation
+             * @description What the client that sent these bytes chose for its file.
+             */
+            generation: string | null;
             /**
              * Received
              * @description The first bytes that are safely stored: the next part starts there.
@@ -13101,6 +13134,7 @@ export type PicturePagesConflict = components['schemas']['PicturePagesConflict']
 export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
 export type PictureRegion = components['schemas']['PictureRegion'];
 export type PictureSize = components['schemas']['PictureSize'];
+export type PlaceElsewhere = components['schemas']['PlaceElsewhere'];
 export type PlaceLink = components['schemas']['PlaceLink'];
 export type PlayerSite = components['schemas']['PlayerSite'];
 export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
@@ -15794,7 +15828,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17474,10 +17508,14 @@ export interface operations {
     addFileUploadPart: {
         parameters: {
             query: {
+                /** @description What the client chose for its file, at random: two files can have one upload id. */
+                generation: string;
                 /** @description How many bytes come before the part; 0 starts again. */
                 offset: number;
                 /** @description The size of the whole file. */
                 size: number;
+                /** @description The generation of the stored bytes, when the client has compared their checksum with its file. They are of ``generation`` from now on. */
+                takes?: string;
                 /** @description The content type of the whole file. */
                 type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
             };
@@ -17526,7 +17564,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17576,7 +17614,10 @@ export interface operations {
     };
     forgetFileUpload: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The parts of another one stay. */
+                generation: string;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -17588,7 +17629,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nothing of it is left. */
+            /** @description Nothing of this generation is left. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17663,7 +17704,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18446,9 +18487,9 @@ export interface operations {
     listMapPlaces: {
         parameters: {
             query?: {
-                /** @description The record, with ``kind``. */
+                /** @description The record, or the region of the place, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name. */
+                /** @description ``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name. */
                 kind?: string;
                 /** @description The most places to answer; 2000 without it, and never more. */
                 limit?: string;
@@ -26396,7 +26437,10 @@ export interface operations {
     };
     listPictureTranscriptions: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The Asset ids of at most 100 pages, with commas. */
+                pages: string;
+            };
             header?: never;
             path: {
                 work_id: string;
@@ -26412,6 +26456,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageTranscriptions"];
+                };
+            };
+            /** @description No pages, or too many. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             401: components["responses"]["NotAuthenticated"];

@@ -74,7 +74,7 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection, release_locks
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
-from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage
+from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage, still_absent
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import left_out, remote_images
 from backend.domain.objects.left_out import LeftOut
@@ -467,17 +467,18 @@ def _hold_replaced(conn: psycopg.Connection[Any], library_id: str) -> int:
 
 
 def _commit(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
-            hook: Callable[[], None], actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
+            hook: Callable[[], None], renew: Callable[[], None], actor: Optional[str],
+            absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     params = {"library_id": library_id, "run": run_id}
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         with enter_instance_scope(conn, InstanceScope.RESTORE):
-            return _replace(conn, storage, schema, library_id, run_id, hook, params, actor, absent)
+            return _replace(conn, storage, schema, library_id, run_id, hook, renew, params, actor, absent)
 
 
 def _replace(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
-             hook: Callable[[], None], params: dict[str, Any], actor: Optional[str],
-             absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
+             hook: Callable[[], None], renew: Callable[[], None], params: dict[str, Any], actor: Optional[str],
+             absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
     if row is None or conn.execute(_LOCK_RUN_SQL, params).fetchone() is None:
         raise RestoreFailed("lease_lost", "The restore run lost its lease.")
@@ -489,6 +490,7 @@ def _replace(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str
     # A restore that failed after R1 can have stored a file whose row still says that it is absent.
     conn.execute(_FORGET_ABSENT_SQL, {"names": [
         key.name for key in left_out.recorded(conn.execute, library_id) if storage.stat(key) is None]})
+    absent = still_absent(conn.execute, storage, absent, renew)
     _replace_rows(conn, schema, library_id)
     conn.execute(_CLEAR_LEFT_OUT_SQL, params)
     left_out.add(conn.execute, library_id, absent)
@@ -511,15 +513,15 @@ def _replace(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str
     conn.execute(_FORGET_STAGED_SQL, (run_id,))
     hook()
     conn.execute(_COMMIT_RUN_SQL, (run_id,))
-    return epoch, held
+    return epoch, held, len(absent)
 
 
 def _commit_with_retry(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
                        hook: Callable[[], None], renew: Callable[[], None],
-                       actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
+                       actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     for attempt in range(1, SERIALIZATION_RETRIES + 1):
         try:
-            return _commit(conn, storage, schema, library_id, run_id, hook, actor, absent)
+            return _commit(conn, storage, schema, library_id, run_id, hook, renew, actor, absent)
         except _RETRYABLE:
             if attempt == SERIALIZATION_RETRIES:
                 raise
@@ -638,8 +640,8 @@ def restore_library(
             absent = _recheck_objects(conn, archive, storage, run_id, lease.tick)
             reach(HOOK_DRAINED)
             lease.enter(PHASE_COMMIT)
-            epoch, held = _commit_with_retry(conn, storage, staged.schema, library_id, run_id,
-                                             lambda: reach(HOOK_COMMITTING), lease.tick, actor, absent)
+            epoch, held, missing = _commit_with_retry(conn, storage, staged.schema, library_id, run_id,
+                                                      lambda: reach(HOOK_COMMITTING), lease.tick, actor, absent)
         except BaseException as exc:
             reason, message = failure(exc)
             abort_run(conn, library_id, run_id, exc, actor, entered=entered)
@@ -653,7 +655,7 @@ def restore_library(
         return RestoreResult(run_id=run_id, library_id=library_id, epoch=epoch,
                              new_devices=staged.new_devices, objects_written=staged.objects_written,
                              objects_reused=staged.objects_reused, objects_held=held,
-                             objects_left_out=len(absent))
+                             objects_left_out=missing)
 
 
 def _close_archive(archive: Archive) -> None:

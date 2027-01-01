@@ -9,6 +9,8 @@ export interface LargeUpload {
   sent: number
   /** Whether it waits for the connection. */
   waiting: boolean
+  /** The server makes the item, so there is nothing to stop any more. */
+  finishing: boolean
   /** What the server has free for new files once this one is there, and whether that is little. Null until it told. */
   after: { free: number; low: boolean } | null
   /** Where and when the bytes began to flow, for the time that is left. */
@@ -33,7 +35,7 @@ export function largeUploadsOf(files: readonly (File | null)[]): LargeUpload[] {
 /** `file` is the one that the person chose, `known` the same under the type it goes up with. */
 export async function sendLarge(file: File, known: File, key: string, folderId: string | undefined, readError: (payload: unknown) => unknown): Promise<unknown> {
   const stop = new AbortController()
-  largeUploads.push({ file, key, sent: 0, waiting: false, after: null, from: null, stop: () => stop.abort() })
+  largeUploads.push({ file, key, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => stop.abort() })
   const own = largeUploads.at(-1)!
   try {
     return await uploadInParts(known, {
@@ -50,6 +52,9 @@ export async function sendLarge(file: File, known: File, key: string, folderId: 
         waiting(waits) {
           own.waiting = waits
           if (waits) own.from = null
+        },
+        finishing(late) {
+          own.finishing = late
         },
       },
     })

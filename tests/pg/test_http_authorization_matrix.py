@@ -118,7 +118,7 @@ ROWS: tuple[Row, ...] = (
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "/same", {"region_id": None}, allowed=(404,)),
     Row("pictures", READ, "GET", "/api/map-places?kind=work&id={work}"),
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/transcription", {"text": "a", "revision": 0}, allowed=(404,)),
-    Row("pictures", READ, "GET", "/api/works/{work}/transcriptions"),
+    Row("pictures", READ, "GET", "/api/works/{work}/transcriptions?pages=none"),
     Row("pictures", EDIT, "PUT", "/api/works/{work}/pages", {"base": [], "pages": []}, allowed=(400,)),
     Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
     Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),
@@ -163,7 +163,7 @@ ROWS: tuple[Row, ...] = (
     Row("file_uploads", EDIT, "GET", "/api/storage-space"),
     Row("file_uploads", ADMIN, "GET", "/api/storage-use"),
     Row("file_uploads", EDIT, "GET", "/api/file-uploads/matrix-{unique}"),
-    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}"),
+    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}?generation=" + "1" * 32),
     # Nothing was sent, so nobody can finish it.
     Row("file_uploads", EDIT, "POST", "/api/file-uploads/matrix-{unique}/finish",
         {"size": 5000, "media_type": "application/pdf"}, allowed=(400,)),

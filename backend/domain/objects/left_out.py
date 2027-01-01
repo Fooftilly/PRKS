@@ -6,14 +6,15 @@ anew, and the code that stores such an object deletes its row.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, LiteralString, Protocol
+from typing import Any, LiteralString, Optional, Protocol
 
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 _READ: LiteralString = """
-SELECT name, byte_size, sha256 FROM prks.left_out_objects WHERE library_id = %(library_id)s
+SELECT name, byte_size, sha256 FROM prks.left_out_objects
+ WHERE library_id = %(library_id)s AND (%(names)s::text[] IS NULL OR name = ANY (%(names)s))
 """
 _ADD: LiteralString = """
 INSERT INTO prks.left_out_objects (library_id, name, byte_size, sha256)
@@ -30,21 +31,24 @@ class LeftOut:
     sha256: str
 
 
-class _Execute(Protocol):
-    def __call__(self, query: LiteralString, params: Mapping[str, Any], /) -> Any: ...
+class Execute(Protocol):
+    def __call__(self, query: LiteralString, params: Mapping[str, Any] | Sequence[Any], /) -> Any: ...
 
 
-def recorded(execute: _Execute, library_id: str) -> dict[StorageKey, LeftOut]:
-    """``execute`` answers rows as tuples."""
+def _names(keys: Iterable[StorageKey]) -> list[str]:
+    return [key.name for key in keys if key.namespace == NAMESPACE_ASSET_OBJECTS]
+
+
+def recorded(execute: Execute, library_id: str, keys: Optional[Iterable[StorageKey]] = None) -> dict[StorageKey, LeftOut]:
+    """All rows of the Library, or those of ``keys``. ``execute`` answers rows as tuples."""
     return {StorageKey(NAMESPACE_ASSET_OBJECTS, name): LeftOut(int(size), sha256)
-            for name, size, sha256 in execute(_READ, {"library_id": library_id}).fetchall()}
+            for name, size, sha256 in execute(_READ, {"library_id": library_id, "names": None if keys is None else _names(keys)}).fetchall()}
 
 
-def add(execute: _Execute, library_id: str, files: Mapping[StorageKey, LeftOut]) -> None:
+def add(execute: Execute, library_id: str, files: Mapping[StorageKey, LeftOut]) -> None:
     for key, file in files.items():
         execute(_ADD, {"library_id": library_id, "name": key.name, "byte_size": file.size, "sha256": file.sha256})
 
 
-def forget(execute: _Execute, library_id: str, keys: Iterable[StorageKey]) -> None:
-    execute(_FORGET, {"library_id": library_id,
-                      "names": [key.name for key in keys if key.namespace == NAMESPACE_ASSET_OBJECTS]})
+def forget(execute: Execute, library_id: str, keys: Iterable[StorageKey]) -> None:
+    execute(_FORGET, {"library_id": library_id, "names": _names(keys)})
