@@ -400,12 +400,11 @@ class RunnerArchitectureTests(unittest.TestCase):
                     continue
                 on_arm.add(path.name)
                 with self.subTest(workflow=path.name, job=name):
-                    processors = job.get("strategy", {}).get("matrix", {}).get("processor")
-                    if processors:
+                    if "matrix.processor" in job["runs-on"]:
                         # A job for each processor: every event runs both.
                         self.assertEqual(
                             {evaluate(job["runs-on"], event=event, processor=processor)
-                             for event in ("pull_request", "workflow_dispatch") for processor in processors},
+                             for event in ("pull_request", "workflow_dispatch") for processor in job["strategy"]["matrix"]["processor"]},
                             {"ubuntu-24.04", "ubuntu-24.04-arm"},
                         )
                         continue
