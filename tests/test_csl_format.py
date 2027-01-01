@@ -74,6 +74,8 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual((cited["type"], cited["recipient"], cited["archive"], cited["archive_collection"], cited["archive_location"]),
                          ("personal_communication", [{"family": "Horvat", "given": "Luka"}], "State Archive", "Harbour Office",
                           "Box 4, Fascicle 12"))
+        filmed = item(letter, [role("Recipient", "Luka", "Horvat")], video=True)
+        self.assertEqual(filmed["type"], "personal_communication")
         alone = item({"doc_type": "archival", "archive_folder": "7b"})
         self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
         self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))

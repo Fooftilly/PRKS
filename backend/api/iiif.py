@@ -147,7 +147,8 @@ def size(req: Request) -> Response:
         found = iiif_images.size(page.picture)
     except iiif_images.Unavailable:
         return _unavailable(req)
-    return json_response(req, 200, {"width": found.width, "height": found.height, "tile": found.tile, "levels": found.levels,
+    return json_response(req, 200, {"width": found.width, "height": found.height, "tile": found.tile, "tile_height": found.tile_height,
+                                    "scales": list(found.scales),
                                     "frames": 1, "place": "none", "has_copy": False})
 
 
