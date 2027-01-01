@@ -425,9 +425,14 @@ async function pageOpen() {
         assert.equal(crowded.title, 'Seen', 'too many links cost the links, not the card');
         assert.equal('linked_people' in crowded, false);
 
+        await globalThis.prksRecordWorkOpened({ id: 'W-6', title: 'Talk', duration_ms: 90000, picture_count: 4, copy_kind: 'paper' });
+        const { duration_ms, picture_count, copy_kind } = globalThis.prksEffectiveRecent([], await store.listOperations())
+            .find(item => item.id === 'W-6');
+        assert.deepEqual([duration_ms, picture_count, copy_kind], [90000, 4, 'paper'], 'the card says what the file is made of');
+
         globalThis.prksSync.store = { recordWorkOpened: async () => { throw new Error('quota'); } };
         assert.equal(await globalThis.prksRecordWorkOpened({ id: 'W-3' }), false, 'a failed write resolves');
-        assert.equal(woken, 4);
+        assert.equal(woken, 5);
     } finally {
         console.warn = warn;
         delete globalThis.prksSync;
