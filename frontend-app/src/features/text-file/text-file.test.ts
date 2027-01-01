@@ -130,6 +130,14 @@ describe('Markdown', () => {
     expect(parts.filter((part) => part.includes('Name'))).toHaveLength(1)
   })
 
+  it('names the headings in a quotation and a list too', async () => {
+    const book = await openText(blob('[Jump](#inside)\n\n> ## Inside\n>\n> <h2>HTML</h2>\n\n- # In a list\n\n# Last\n'), 'md')
+    expect(book.contents.map(({ id, label }) => [id, label])).toEqual([['inside', 'Inside'], ['in-a-list', 'In a list'], ['last', 'Last']])
+    const section = await openSection(book, 0)
+    expect([...section.shown.querySelectorAll('h1, h2')].map((one) => [one.id, one.textContent])).toEqual([['inside', 'Inside'], ['', 'HTML'], ['in-a-list', 'In a list'], ['last', 'Last']])
+    expect(section.links.get(section.shown.querySelector('a')!)).toMatchObject({ id: 'inside' })
+  })
+
   it('cuts a long text at headings, never in code, and keeps the addresses of its links', async () => {
     const code = `\`\`\`\n${'# no heading\n'.repeat(30)}\`\`\``
     const text = `# A\n${'word '.repeat(20)}\n${code}\n# B\nsee [port][p]\n\n[p]: https://example.org/port\n`

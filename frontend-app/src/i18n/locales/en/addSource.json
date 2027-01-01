@@ -109,6 +109,7 @@
   "library": {
     "from": "From a library",
     "fromHolder": "From {{holder}}",
+    "try": "Pages from a library (IIIF)",
     "asking": "Asking the library about this source…",
     "stored": "PRKS stores the list of the pages, and everything you write and mark on them. The pictures stay at the library, so looking at them needs a connection.",
     "mayKeep": "You can save single pages in PRKS later.",
