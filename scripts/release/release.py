@@ -4,15 +4,18 @@ Commands::
 
     release.py candidate --sha SHA --version VERSION   # the candidate may be released
     release.py gate --workflow WORKFLOW --sha SHA      # that gate passed on exactly SHA
-    release.py notes --version VERSION                 # release notes from CHANGELOG.md, on stdout
+    release.py notes --version VERSION --list DIGEST --image PROCESSOR=DIGEST ...
+                                                       # release notes from CHANGELOG.md, on stdout
     release.py oci                                     # digests of ./prks-image.oci.tar
+    release.py list --image PROCESSOR=DIGEST ...       # ./prks-image-PROCESSOR.oci.tar into one
+                                                       # ./prks-image-list.oci.tar; its digest
     release.py runnable --version V --source S --frontend DIR --output FILE
                                                        # source archive + the image's built frontend
     release.py check-runnable --version V --source S --frontend DIR --archive FILE
-    release.py published --version V --manifest DIGEST # ./ holds exactly the published files
+    release.py published --version V --list DIGEST     # ./ holds exactly the published files
     release.py environment --name release              # publishing needs a reviewer
 
-Each check prints why it failed and exits 1. ``candidate`` and ``oci`` write
+Each check prints why it failed and exits 1. ``candidate``, ``oci`` and ``list`` write
 their results to ``GITHUB_OUTPUT`` when it is set.
 """
 
@@ -46,6 +49,11 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 VERSION_FILE = "backend/version.py"
 IMAGE_ARCHIVE = "prks-image.oci.tar"
+#: Both images and the list (OCI index) that names them: the one file a publish pushes.
+LIST_ARCHIVE = "prks-image-list.oci.tar"
+#: The processors of a release. Each has an image, built and tested on a machine of its kind.
+PROCESSORS = ("amd64", "arm64")
+OCI_INDEX = "application/vnd.oci.image.index.v1+json"
 #: The ``frontend/`` directory copied out of the built image.
 IMAGE_FRONTEND = "image-frontend"
 CHANGELOG = "CHANGELOG.md"
@@ -120,20 +128,24 @@ def check_gate(client: Client, workflow: str, sha: str, *,
     return message
 
 
-def release_notes(version: str, *, root: Path = ROOT) -> str:
+def release_notes(version: str, index: str, images: dict[str, str], *, root: Path = ROOT) -> str:
     text = (root / CHANGELOG).read_text(encoding="utf-8")
     body = changelog_section(text, version)
     if body is None:
         raise ReleaseError(f"{CHANGELOG} has no section '## {version}'")
     repo = os.environ.get("GITHUB_REPOSITORY", "Fooftilly/PRKS")
     image = f"ghcr.io/{repo.lower()}"
+    rows = "".join(f"| {processor} | `{digest}` |\n" for processor, digest in images.items())
+    sboms = "".join(f"gh attestation verify {sbom_file(processor)} --repo {repo}\n" for processor in images)
     return (f"{body}\n\n## Install or upgrade\n\n"
-            f"The image is `{image}:{version}`. Pin it by the digest in `image-digest.txt`. "
+            f"The image is `{image}:{version}`. Pin it by the digest in `image-digest.txt`: it is the same for "
+            "every computer, and each one pulls the image for its processor. "
             "Follow [Install and upgrade a release](https://github.com/"
             f"{repo}/blob/v{version}/docs/releases.md) and back up each Library before an upgrade.\n\n"
+            f"| Image | Digest |\n| --- | --- |\n| every computer | `{index}` |\n{rows}\n"
             "## Verify\n\n"
             f"```sh\ngh attestation verify oci://{image}@<digest> --repo {repo}\n"
-            f"gh attestation verify prks-runtime.spdx.json --repo {repo}\n"
+            f"{sboms}"
             "sha256sum --check --strict SHA256SUMS\n```\n")
 
 
@@ -160,6 +172,100 @@ def oci_digests(archive: Path) -> dict[str, str]:
     return {"manifest": digest, "config": config}
 
 
+def image_archive(processor: str) -> str:
+    return f"prks-image-{processor}.oci.tar"
+
+
+def sbom_file(processor: str) -> str:
+    return f"prks-runtime-{processor}.spdx.json"
+
+
+def _tested_images(pairs: list[str]) -> dict[str, str]:
+    """``PROCESSOR=DIGEST`` arguments, one for each processor of a release."""
+    images: dict[str, str] = {}
+    for pair in pairs:
+        processor, _, digest = pair.partition("=")
+        images[processor] = digest
+    if sorted(images) != sorted(PROCESSORS) or len(pairs) != len(PROCESSORS):
+        raise ReleaseError(f"a release needs one tested image for each of {', '.join(PROCESSORS)}, not {pairs}")
+    for processor, digest in images.items():
+        if not DIGEST.fullmatch(digest):
+            raise ReleaseError(f"bad digest {digest!r} of the {processor} image")
+    return {processor: images[processor] for processor in PROCESSORS}
+
+
+def _add(tar: tarfile.TarFile, name: str, data: bytes) -> None:
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    tar.addfile(info, io.BytesIO(data))
+
+
+def _copy_image(archive: Path, processor: str, digest: str, output: tarfile.TarFile,
+                written: set[str]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Copy one image into ``output``, each blob checked against its digest; its entry in the list and its labels."""
+    with tarfile.open(archive) as tar:
+        def blob(name: str) -> bytes:
+            try:
+                member = tar.extractfile("blobs/sha256/" + name.removeprefix("sha256:"))
+            except KeyError:
+                member = None
+            if member is None or not DIGEST.fullmatch(name):
+                raise ReleaseError(f"{archive.name} lacks {name}")
+            data = member.read()
+            if "sha256:" + hashlib.sha256(data).hexdigest() != name:
+                raise ReleaseError(f"{archive.name}: the content of {name} changed")
+            if name not in written:
+                written.add(name)
+                _add(output, "blobs/sha256/" + name.removeprefix("sha256:"), data)
+            return data
+
+        raw = blob(digest)
+        manifest = json.loads(raw)
+        config = json.loads(blob(str(manifest["config"]["digest"])))
+        if (config.get("os"), config.get("architecture")) != ("linux", processor):
+            raise ReleaseError(f"{archive.name} holds an image for {config.get('os')}/{config.get('architecture')}, "
+                               f"not linux/{processor}")
+        for layer in manifest["layers"]:
+            blob(str(layer["digest"]))
+    platform = {key: config[key] for key in ("architecture", "os", "variant") if config.get(key)}
+    entry = {"mediaType": manifest["mediaType"], "digest": digest, "size": len(raw), "platform": platform}
+    labels = (config.get("config") or {}).get("Labels") or {}
+    return entry, {key: value for key, value in labels.items() if key.startswith("org.opencontainers.image.")}
+
+
+def make_list(folder: Path, images: dict[str, str]) -> str:
+    """Write ``LIST_ARCHIVE``: exactly the tested ``images`` and the list that names them. Returns the list's digest.
+
+    The same images give the same bytes.
+    """
+    output = folder / LIST_ARCHIVE
+    written: set[str] = set()
+    entries, labels = [], []
+    with tarfile.open(output, "w") as tar:
+        # skopeo creates a folder that has no entry as root's, which only root can do.
+        for name in ("blobs", "blobs/sha256"):
+            folder_entry = tarfile.TarInfo(name)
+            folder_entry.type, folder_entry.mode = tarfile.DIRTYPE, 0o755
+            tar.addfile(folder_entry)
+        for processor, digest in images.items():
+            archive = folder / image_archive(processor)
+            if oci_digests(archive)["manifest"] != digest:
+                raise ReleaseError(f"{archive.name} is not the tested {processor} image {digest}")
+            entry, image_labels = _copy_image(archive, processor, digest, tar, written)
+            entries.append(entry)
+            labels.append(image_labels)
+        if any(found != labels[0] for found in labels):
+            raise ReleaseError(f"the images come from different builds: {labels}")
+        index = json.dumps({"schemaVersion": 2, "mediaType": OCI_INDEX, "manifests": entries,
+                            "annotations": dict(sorted(labels[0].items()))}, separators=(",", ":")).encode()
+        digest = hashlib.sha256(index).hexdigest()
+        _add(tar, f"blobs/sha256/{digest}", index)
+        _add(tar, "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
+        _add(tar, "index.json", json.dumps({"schemaVersion": 2, "mediaType": OCI_INDEX, "manifests": [
+            {"mediaType": OCI_INDEX, "digest": f"sha256:{digest}", "size": len(index)}]}).encode())
+    return f"sha256:{digest}"
+
+
 def source_archive(version: str) -> str:
     return f"prks-{version}-source.tar.gz"
 
@@ -170,7 +276,8 @@ def runnable_archive(version: str) -> str:
 
 def published_files(version: str) -> tuple[str, ...]:
     """The files of a GitHub Release that ``SHA256SUMS`` covers."""
-    return (source_archive(version), runnable_archive(version), "image-digest.txt", "prks-runtime.spdx.json")
+    return (source_archive(version), runnable_archive(version), "image-digest.txt",
+            *(sbom_file(processor) for processor in PROCESSORS))
 
 
 def _frontend_files(frontend: Path) -> dict[str, Path]:
@@ -249,8 +356,8 @@ def check_runnable(version: str, source: Path, frontend: Path, archive: Path) ->
     return f"{archive.name} is {source.name} with the image's complete built frontend ({len(image)} entries)"
 
 
-def check_published(folder: Path, version: str, manifest: str) -> str:
-    """``folder`` holds exactly the published files, ``SHA256SUMS`` covers each, and the digest is ``manifest``."""
+def check_published(folder: Path, version: str, index: str) -> str:
+    """``folder`` holds exactly the published files, ``SHA256SUMS`` covers each, and the digest is that of the list ``index``."""
     if VERSION.fullmatch(version) is None:
         raise ReleaseError(f"version {version!r} is not X.Y.Z or X.Y.ZrcN")
     expected = set(published_files(version))
@@ -270,8 +377,8 @@ def check_published(folder: Path, version: str, manifest: str) -> str:
         if hashlib.sha256(files[name].read_bytes()).hexdigest() != digest:
             raise ReleaseError(f"{name} does not match SHA256SUMS")
     recorded = files["image-digest.txt"].read_text(encoding="utf-8").strip()
-    if recorded != manifest:
-        raise ReleaseError(f"image-digest.txt holds {recorded!r}, not the built image {manifest}")
+    if recorded != index:
+        raise ReleaseError(f"image-digest.txt holds {recorded!r}, not the list of the tested images {index}")
     return f"the release holds exactly the {len(expected)} files SHA256SUMS lists"
 
 
@@ -334,10 +441,13 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--sha", required=True)
     notes = commands.add_parser("notes")
     notes.add_argument("--version", required=True)
+    notes.add_argument("--list", required=True)
+    notes.add_argument("--image", action="append", default=[])
     commands.add_parser("oci")
+    commands.add_parser("list").add_argument("--image", action="append", default=[])
     published = commands.add_parser("published")
     published.add_argument("--version", required=True)
-    published.add_argument("--manifest", required=True)
+    published.add_argument("--list", required=True)
     environment = commands.add_parser("environment")
     environment.add_argument("--name", required=True)
     for command in ("runnable", "check-runnable"):
@@ -349,11 +459,13 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "gate":
             print(check_gate(_client(), args.workflow, args.sha))
         elif args.command == "notes":
-            sys.stdout.write(release_notes(args.version))
+            sys.stdout.write(release_notes(args.version, args.list, _tested_images(args.image)))
         elif args.command == "oci":
             _output(oci_digests(Path(IMAGE_ARCHIVE)))
+        elif args.command == "list":
+            _output({"list": make_list(Path.cwd(), _tested_images(args.image))})
         elif args.command == "published":
-            print(check_published(Path.cwd(), args.version, args.manifest))
+            print(check_published(Path.cwd(), args.version, args.list))
         elif args.command in ("runnable", "check-runnable"):
             work = Path.cwd()
             paths = (work / source_archive(args.version), work / IMAGE_FRONTEND, work / runnable_archive(args.version))
