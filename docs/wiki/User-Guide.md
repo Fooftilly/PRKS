@@ -218,7 +218,7 @@ Zoom with the wheel, with two fingers, or with plus and minus. **0** shows the w
 
 **Download the original** gives you the file as you added it, byte for byte. A photo can hold the place where it was taken, and the original keeps it. The "…" menu then says so, and **Download without the place** gives you a JPEG to share: it has the full size and none of the data of the camera.
 
-**Cite a letter or another archive document.** In **Edit metadata**, choose the document type **Archive document**. Fill in the date, the archive, the collection, the box and the folder. Link the sender as **Author** and the person who got the letter as **Recipient**. A number alone in Box and Folder is cited as "Box 4, Folder 12"; write "Carton 4" when the archive uses another word. Harvard and IEEE have no place for an archive and leave it out. APA cites a letter with no archive only in the text. In BibTeX the entry is `@misc` with `type = {Letter}`, and the archive is in `howpublished`. Search finds the archive and the collection.
+**Cite a letter or another archive document.** In **Edit metadata**, choose the document type **Archive document**. Fill in the date, the archive, the collection, the box and the folder. Link the sender as **Author** and the person who got the letter as **Recipient**. A number or a code alone in Box and Folder is cited as "Box 4, Folder B12"; write "Carton 4" when the archive uses another word. Harvard and IEEE have no place for an archive and leave it out. APA cites a letter with no archive only in the text. In BibTeX the entry is `@misc` with `type = {Letter}`, and the archive is in `howpublished`. Search finds the archive and the collection.
 
 PRKS shows the first picture of a TIFF with several. Pictures need a connection to the server.
 

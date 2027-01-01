@@ -1407,7 +1407,7 @@ async function prksFollowAnnotationLink(owner, place, target) {
         return;
     }
     const book = prksOpenBook(owner);
-    if (book && book.workId === found.workId) {
+    if (target !== 'background' && book && book.workId === found.workId) {
         void prksRevealWorkPdf(owner);
         book.showHighlight(id);
         return;
