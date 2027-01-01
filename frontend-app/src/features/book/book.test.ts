@@ -433,7 +433,7 @@ it.each([
     return read(book, section)
   })
   const box = mount(WorkBookPane, {
-    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null }, found: ['the'] }, attachTo: document.body,
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' }, found: ['the'] }, attachTo: document.body,
     global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T', generation: 1, setResource() {}, getResource: () => null } } },
   })
   const hits = () => box.findAll('[data-book-hit]').length

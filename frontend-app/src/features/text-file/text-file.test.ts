@@ -161,9 +161,30 @@ describe('Markdown', () => {
     const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
     expect(read.flatMap((part) => [...part.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent))))
       .toEqual(rows.map((_row, number) => [`ship ${number}`, String(number)]))
+    // What follows in the entry is no code.
+    expect(read.flatMap((part) => [...part.querySelectorAll('pre')])).toEqual([])
     const withNames = read.filter(({ body }) => body.textContent.includes('Name'))
     expect(withNames.length).toBeGreaterThan(2)
     expect(withNames).toEqual(read.filter(({ body }) => body.textContent.includes('ship ')))
+  })
+
+  it.each([
+    ['a table', '| Name | Tons |\n|---|---:|', (number: number) => `| ship ${number} | 1 |`],
+    ['code', '```', (number: number) => `line ${number}`, '```'],
+    ['paragraphs', 'First', (number: number) => `\nParagraph ${number} ${'word '.repeat(8)}`],
+    ['one line', 'First', (number: number) => `${number ? '' : 'word '.repeat(300)}`],
+  ])('shows what follows %s as text in a later part of a list entry', (_name, start, line, end = '') => {
+    for (const [first, next] of [['- ', '  '], ['100. ', '     '], ['> 100. ', '>      '], ['- 1. ', '     ']] as const) {
+      const entry = [start, ...Array.from({ length: 40 }, (_, number) => line(number)), end, '', 'After **it**', '', '```', 'kept', '```', '', '- within'].join('\n')
+      const { parts } = markdownParts(`${first}${entry.split('\n').join(`\n${next}`)}\n\nLast **words**\n\n    code`, 60, 200)
+      expect(parts.length).toBeGreaterThan(2)
+      const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
+      const all = (selector: string) => read.flatMap((part) => [...part.querySelectorAll(selector)].map((one) => one.textContent.trim()))
+      expect(all('strong'), first).toEqual(['it', 'words'])
+      expect(all('pre').filter((code) => !code.includes('line')), first).toEqual(['kept', 'code'])
+      expect(all('li').at(-1), first).toMatch(/within$/)
+      expect(read.map(({ body }) => body.textContent).join(''), first).not.toContain('```')
+    }
   })
 
   it.each(['> quoted', '- item', '<div>'])('does not name the columns in the lines after a table: %s', (next) => {
