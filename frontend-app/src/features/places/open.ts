@@ -188,9 +188,10 @@ export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'show
   const shown = filePanes(tabId).find((row) => row.workId === target.ownerId)
   if (!shown && target.place.kind === 'page') {
     const beside = filePanes(tabId).filter(({ owner, workId }) => !shownFile(String(owner.tabId), workId))
-      .map(({ owner }) => pictures.get(pane(owner)!)?.beside?.()).find((other) => other?.workId === target.ownerId)
-    if (beside) {
-      beside.show(target.place)
+      .map(({ owner }) => ({ owner, other: pictures.get(pane(owner)!)?.beside?.() })).find(({ other }) => other?.workId === target.ownerId)
+    if (beside?.other) {
+      revealFile(pane(beside.owner)?.closest('.work-workspace'))
+      beside.other.show(target.place)
       return 'shown'
     }
   }
