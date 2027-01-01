@@ -172,6 +172,16 @@ describe('noteUnder', () => {
       '![Chart][n2-Fig] [fig][n2-fig] [Fig][n2-Fig] [x](y) [fig](z) [[fig]] `[fig]` [other]\n\n[n2-fig]: /a.png\n\n    [fig]: code')
   })
 
+  it.each([
+    '[Site](https://example.org/?filter[year]=2026)', '![a](<x [year]> "in [year]")', '[a](/x?[year]=(1) \'[year]\') b', 'https://example.org/?[year]=1',
+    '<https://example.org/?[year]=1>', '<a title="[year]">x</a>', '[year](/[^1])',
+  ])('leaves addresses as they are: %j', (written) => {
+    const more = '\n\n[year]: /year?[year]=1 "[year]"\n[b]:\n/b[year]'
+    const under = more.replace('\n[year]:', '\n[n2-year]:').replace('[b]:', '[n2-b]:')
+    expect(noteUnder(`${written}${more}`, 2, 'n2')).toBe(`${written}${under}`)
+    expect(noteUnder(`[see https://example.org][year] ${written} [year]${more}`, 2, 'n2')).toBe(`[see https://example.org][n2-year] ${written} [year][n2-year]${under}`)
+  })
+
   it('finds the short names in lines that follow each other', () => {
     expect(noteUnder('[A] [B] [C]\n\n[A]: /a\n"Title"\n[B]:\n/b\n> [C]: /c\n\ntext\n[D]: d', 2, 'n2')).toBe(
       '[A][n2-A] [B][n2-B] [C][n2-C]\n\n[n2-A]: /a\n"Title"\n[n2-B]:\n/b\n> [n2-C]: /c\n\ntext\n[D]: d')

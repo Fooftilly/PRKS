@@ -34,13 +34,20 @@ const label = (text: string) => `**${oneLine(text)}**`
 /** What comes before the text of a line in quotes, lists and footnotes. */
 const BOXES = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]+\]:))*[ \t]*/
 const SPAN = '(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[^])*?(?<!`)\\1(?!`)'
-const FOOTNOTE = new RegExp(`${SPAN}|\\[\\^([^\\]\\s]+)\\]`, 'g')
+/** Code, tags, addresses and the titles after them: a sign in them names nothing. */
+const LITERAL = [
+  SPAN,
+  'https?://(?:[^\\s<>[\\]]|\\[[^\\s<>[\\]]*\\])*',
+  '(?:(?<=\\]\\()|(?<=\\]:)(?=\\s*[^\\s[]))\\s*(?:<[^<>\\n]*>|(?:[^\\s()<>]|\\([^\\s()<>]*\\))+)(?:\\s+(?:"[^"]*"|\'[^\']*\'))?',
+  '<[a-z/!][^<>]*>',
+].join('|')
+const FOOTNOTE = new RegExp(`${LITERAL}|\\[\\^([^\\]\\s]+)\\]`, 'gi')
 const LABEL = '\\[((?:\\\\[^]|[^\\[\\]\\\\^])(?:\\\\[^]|[^\\[\\]\\\\])*)\\]'
 const DEFINED = new RegExp(`^${LABEL}:`)
 /** The address or the title of a short name, on a line after the name. */
 const GOES_ON = /^(?:<[^<>]*>|[^\s<]\S*)?[ \t]*(?:"[^"]*"|'[^']*'|\([^()]*\))?[ \t]*$/
 /** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
-const NAMED = new RegExp(`${SPAN}|\\[\\[[^\\]]*\\]\\]|(?<!\\\\)${LABEL}(\\[\\]|:)?`, 'g')
+const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|(?<!\\\\)${LABEL}(\\[\\]|:)?`, 'gi')
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** The text of the heading that `line` underlines, with the boxes around it. */
