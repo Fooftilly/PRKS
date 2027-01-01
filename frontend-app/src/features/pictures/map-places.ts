@@ -1,4 +1,4 @@
-import type { PicturePage, PlaceElsewhere, PlaceLink } from '../../api/pictures'
+import { readPlacesOf, type PicturePage, type PictureRegion, type PlaceElsewhere, type PlaceLink } from '../../api/pictures'
 import { projectHref } from '../../routing/route-model'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -16,6 +16,25 @@ export function mapPlacesChanged(): void {
 export function mapPlacesMerged(): void {
   mapPlacesChanged()
   refreshOpenLinks()
+}
+
+/** The maps that show the same places as `regions`. A region names the first ones only: a promise when others must be asked for. */
+export function mapsOfSame(regions: readonly PictureRegion[]): Set<string> | Promise<Set<string>> {
+  const found = new Set<string>()
+  const take = (places: readonly PlaceElsewhere[]) => { for (const { work_id: id } of places) found.add(id) }
+  for (const { same } of regions) take(same)
+  const more = regions.filter(({ same, same_total: total }) => same.length < total)
+  if (!more.length) return found
+  return Promise.all(more.map(async ({ id, same, same_total: total }) => {
+    try {
+      for (let offset = same.length; offset < total;) {
+        const { places } = await readPlacesOf({ kind: 'place', id }, 100, offset)
+        if (!places.length) return
+        take(places)
+        offset += places.length
+      }
+    } catch { /* Those that it named are told. */ }
+  })).then(() => found)
 }
 
 const DELETED: Readonly<Record<string, PlaceLink['kind']>> = {

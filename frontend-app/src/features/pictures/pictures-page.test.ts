@@ -884,7 +884,7 @@ describe('places on a map', () => {
   })
 
   it('shows the links that a join brought when its answer got lost', async () => {
-    const other = { region_id: ID('B'), name: 'Place B', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
+    const other = { region_id: ID('B'), name: 'Place B', comment: '', work_id: 'W-B', title: 'The Bay', page: 2, number: 3 }
     const marked = vi.fn()
     vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
     const joined = () => page('A', { regions: [point('A', 0.2, 0.2, { revision: 2, same: [other], links: [{ kind: 'person', id: 'P-1', title: 'Ana' }] })] })
@@ -967,7 +967,7 @@ describe('places on a map', () => {
   })
 
   it('offers also the places that the server sends in a second part', async () => {
-    const place = (id: string) => ({ region_id: ID(id), name: `Place ${id}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 2 })
+    const place = (id: string) => ({ region_id: ID(id), name: `Place ${id}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 2, number: 3 })
     answer = ({ path, query }) => path === '/api/map-places' ? json({ places: query === 'offset=2' ? [place('D')] : [place('B'), place('C')], total: 3 }) : null
     const picker = picks('Place D')
     vi.stubGlobal('prksOpenResearchPicker', picker)
@@ -978,7 +978,7 @@ describe('places on a map', () => {
   })
 
   it('says that two places are the same one, the equal name first', async () => {
-    const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
+    const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2, number: 3 }
     const far = { ...other, region_id: ID('C'), name: 'Harbour', title: 'Old map' }
     answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other], total: 3 })
       : method === 'PUT' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { same: [other] })] })] }) : null)
@@ -987,7 +987,7 @@ describe('places on a map', () => {
     const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
     await press(pane, '[data-region]')
     await press(pane, '[data-place-same]')
-    expect(picker.mock.calls[0]![0].items().map(({ label, kind }) => [label, kind])).toEqual([['place a', 'The Bay'], ['Harbour', 'Old map']])
+    expect(picker.mock.calls[0]![0].items().map(({ label, kind }) => [label, kind])).toEqual([['place a', 'The Bay · page 2, place 3'], ['Harbour', 'Old map · page 2, place 3']])
     expect(written('/same')[0]!.body).toEqual({ region_id: ID('B') })
     const link = pane.get('[data-place-other]')
     expect([link.text(), link.attributes('href'), link.attributes('data-prks-place')]).toEqual(['Also on The Bay: place a', '#/works/W-B', `page=2&region=${ID('B')}`])
@@ -1042,6 +1042,19 @@ describe('places on a map', () => {
     await press(sea, '[data-place-unlink]')
     await vi.waitFor(() => { expect(bay.text()).toContain('Renamed') })
     expect(marked).toHaveBeenCalledWith('work', there.work_id, { refill: true })
+  })
+
+  it('tells a map that the place does not name among the first ones', async () => {
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
+    const there = (id: string) => ({ region_id: ID(id), name: 'place', comment: '', work_id: `W-${id}`, title: 'The Bay', page: 1, number: 1 })
+    const shared = { same: [there('B')], same_total: 2 }
+    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [there('C')], total: 2 })
+      : method === 'PUT' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2)] })] }) : null)
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2, shared)] })])
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-part]')
+    await vi.waitFor(() => { expect(marked.mock.calls.map(([, id]) => id)).toEqual(expect.arrayContaining(['W-B', 'W-C'])) })
   })
 
   it('shows a change of a place on another page of the same file', async () => {

@@ -81,6 +81,7 @@
     "same": "Same place on another map",
     "sameTitle": "Which place is the same as {{name}}?",
     "part": "Not the same place",
+    "where": "{{map}} · page {{page}}, place {{number}}",
     "alsoOn": "Also on {{map}}: {{place}}",
     "more_one": "Show {{count}} more map",
     "more_other": "Show {{count}} more maps",
