@@ -603,6 +603,13 @@ describe('saveNewFile', () => {
     expect(message.text).toBe('atlas.pdf was not created: The disk is full.')
     await saveNewFile(closed(() => Promise.reject(new TypeError('Failed to fetch'))).deps)
     expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
+    await saveNewFile(closed(() => Promise.reject(new DOMException('stopped', 'AbortError'))).deps)
+    expect(message.text).toBe('The upload of atlas.pdf was stopped. No file was created.')
+    await saveNewFile(closed((...sent) => {
+      sent[5]?.(2)
+      return Promise.reject(new DOMException('stopped', 'AbortError'))
+    }).deps)
+    expect(message.text).toBe('The upload of a picture was stopped, so atlas.pdf was not created. The pictures before it are in Files for Processing.')
   })
 
   it('ignores a second press while this opening is creating', async () => {

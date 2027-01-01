@@ -387,31 +387,31 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
               />
             </span>
           </label>
-          <div class="search-advanced__copy">
-            <PrksKindSelects v-model:format="format" v-model:type="docType" />
-            <label class="search-advanced__paper">
-              <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
-              {{ t('search.onPaper') }}
-            </label>
-            <label v-if="onPaper" class="tag-add-shell search-advanced__place">
-              <span class="tag-add-shell__field">
-                <PrksIcon class="tag-add-shell__icon" name="map-pin" />
-                <input
-                  id="search-place-input"
-                  v-model="place"
-                  type="search"
-                  enterkeyhint="search"
-                  class="tag-add-shell__input"
-                  :placeholder="t('search.placePlaceholder')"
-                  maxlength="200"
-                  autocomplete="off"
-                  :aria-label="t('search.placeLabel')"
-                  @keydown.enter="run($event)"
-                />
-              </span>
-            </label>
-          </div>
         </template>
+        <div class="search-advanced__copy">
+          <PrksKindSelects v-model:format="format" v-model:type="docType" />
+          <label v-if="!any" class="search-advanced__paper">
+            <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
+            {{ t('search.onPaper') }}
+          </label>
+          <label v-if="!any && onPaper" class="tag-add-shell search-advanced__place">
+            <span class="tag-add-shell__field">
+              <PrksIcon class="tag-add-shell__icon" name="map-pin" />
+              <input
+                id="search-place-input"
+                v-model="place"
+                type="search"
+                enterkeyhint="search"
+                class="tag-add-shell__input"
+                :placeholder="t('search.placePlaceholder')"
+                maxlength="200"
+                autocomplete="off"
+                :aria-label="t('search.placeLabel')"
+                @keydown.enter="run($event)"
+              />
+            </span>
+          </label>
+        </div>
         <PrksButton
           id="search-run-btn"
           class="search-advanced__submit"

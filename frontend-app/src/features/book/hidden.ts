@@ -7,9 +7,9 @@ export interface TextRange {
   readonly end: number
 }
 
-/** The parts of the text of a section that the styles of the book hide, in order. Only the browser knows which style wins. */
+/** The parts of the text of a section that the book hides, in order. Only the browser knows which style wins. */
 export async function hiddenParts(book: Book, number: number, source: Document): Promise<TextRange[]> {
-  if (!mayHide(await stylesOf(book, book.sections[number]!.name, source), source)) return []
+  if (!source.querySelector('[hidden]') && !mayHide(await stylesOf(book, book.sections[number]!.name, source), source)) return []
   const section = await openSection(book, number, false)
   const host = document.createElement('div')
   host.style.display = 'none'

@@ -121,6 +121,8 @@ export interface MessageParams {
   'addSource.large.stop': never
   'addSource.large.stopFile': { file: string | number }
   'addSource.large.stopped': never
+  'addSource.large.stoppedFile': { file: string | number }
+  'addSource.large.stoppedPages': { file: string | number }
   'addSource.large.tooLarge': { limit: string | number; size: string | number }
   'addSource.large.unknown': { file: string | number }
   'addSource.large.waiting': never
@@ -2555,6 +2557,7 @@ export interface MessageParams {
   'pictures.tour.stepGone': never
   'pictures.tour.stepOf': { count: string | number; step: string | number }
   'pictures.tour.stepTitle': never
+  'pictures.tour.stepUnclear': never
   'pictures.tour.steps': { count: number }
   'pictures.tour.takeView': never
   'pictures.tour.title': never

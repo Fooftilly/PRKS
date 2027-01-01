@@ -1,3 +1,5 @@
+import { crc32 } from '../../domain/crc32'
+
 /** EPUB files for tests. The entries are stored, not packed, unless `pack` packs them. */
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -8,13 +10,15 @@ export interface TestEntry {
   readonly method?: number
   /** The size that the archive names. */
   readonly size?: number
+  /** The bytes before they are packed, for their checksum. */
+  readonly whole?: Uint8Array
 }
 
 export function zipOf(entries: readonly TestEntry[]): Blob {
   const parts: Uint8Array<ArrayBuffer>[] = []
   const list: Uint8Array<ArrayBuffer>[] = []
   let at = 0
-  for (const { name, data, method = 0, size = data.length } of entries) {
+  for (const { name, data, method = 0, size = data.length, whole = data } of entries) {
     const called = bytes(name)
     const head = new DataView(new ArrayBuffer(30))
     head.setUint32(0, 0x04034b50, true)
@@ -22,6 +26,7 @@ export function zipOf(entries: readonly TestEntry[]): Blob {
     const row = new DataView(new ArrayBuffer(46))
     row.setUint32(0, 0x02014b50, true)
     row.setUint16(10, method, true)
+    row.setUint32(16, crc32(whole), true)
     row.setUint32(20, data.length, true)
     row.setUint32(24, size, true)
     row.setUint16(28, called.length, true)

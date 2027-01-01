@@ -255,11 +255,17 @@ async function goOn(): Promise<void> {
   reading.view.value?.scroller.focus({ preventScroll: true })
 }
 
+/** A place that somebody asked for while the book still opened. */
+let wanted: TextPlace | null = null
 async function showPlace(place: TextPlace): Promise<void> {
-  if (!book.value) return
+  if (!book.value) {
+    wanted = place
+    return
+  }
   if (!book.value.sections[place.section - 1]) sayPlaceGone(place, t('book.noPart'))
   else await reading.jump(placeOf(place))
 }
+watch(book, () => { if (wanted) void showPlace(wanted) })
 onMounted(async () => {
   if (!props.further) shownText(pane.value!, {
     place: () => {
@@ -272,7 +278,7 @@ onMounted(async () => {
   pane.value!.closest('.work-workspace')?.addEventListener('prks:work-pdf-reveal', closeSmall)
   await reading.open()
   if (props.place?.kind === 'text' && book.value && !book.value.sections[props.place.section - 1]) sayPlaceGone(props.place, t('book.noPart'))
-  if (!props.found?.length || !book.value) return
+  if (wanted || !props.found?.length || !book.value) return
   panel.value = 'search'
   await search.find(book.value, props.found)
   const [hit] = search.hits.value

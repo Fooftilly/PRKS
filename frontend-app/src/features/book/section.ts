@@ -6,7 +6,7 @@
  * attributes, so no markup of the book reaches the page. The parsed document
  * stays: a CFI counts its elements.
  */
-import { decoded, entryOf, isType, type Book, type Target } from './package'
+import { decoded, entryOf, isType, undeclared, type Book, type Target } from './package'
 
 const HTML = 'http://www.w3.org/1999/xhtml'
 const MATH = 'http://www.w3.org/1998/Math/MathML'
@@ -14,6 +14,8 @@ const SVG = 'http://www.w3.org/2000/svg'
 const XLINK = 'http://www.w3.org/1999/xlink'
 const MOST_TEXT = 32 * 1024 * 1024
 const MOST_PICTURE = 64 * 1024 * 1024
+/** So much all pictures of one section may take together. The ones after it stay places with their words. */
+export const MOST_PICTURES = 256 * 1024 * 1024
 /** A drawing of only these, none of them moved or cut, says nothing that its picture does not say. */
 const AROUND_PICTURE = new Set(['svg', 'g', 'title', 'desc', 'metadata', 'defs', 'image'])
 const CHANGES_PICTURE = ['transform', 'clip-path', 'mask', 'filter']
@@ -68,6 +70,8 @@ export interface Section {
   readonly pages: readonly SectionPage[]
   /** Where the element with this id stands in the text. */
   readonly places: ReadonlyMap<string, number>
+  /** What stands on the page for a text that the page does not show, such as the drawing of a formula. */
+  readonly drawings: ReadonlyMap<Text, Element>
   readonly links: WeakMap<Element, Target>
   /** The style sheets that the section names, as text. */
   readonly styles: readonly string[]
@@ -78,7 +82,7 @@ export interface Section {
 /** What one parsed section says, before anything is built for the page. */
 export async function readSection(book: Book, number: number): Promise<Document> {
   if (book.read) return book.read(number)
-  const text = decoded(await book.zip.bytes(book.sections[number]!.name, MOST_TEXT))
+  const text = undeclared(await book.zip.bytes(book.sections[number]!.name, MOST_TEXT))
   const read = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   // Old books hold HTML that is no XML.
   return read.querySelector('parsererror') ? new DOMParser().parseFromString(text, 'text/html') : read
@@ -142,33 +146,50 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
+  const drawings = new Map<Text, Element>()
   const urls: Promise<string>[] = []
+  const shared = new Map<string, Promise<string>>()
+  let room = MOST_PICTURES
+  let before: Promise<unknown> = Promise.resolve()
   let at = 0
   let broken = false
   let counted = true
   let closed = false
 
-  function picture(image: HTMLImageElement, bytes: Promise<BlobPart>, type: string): void {
-    const url = bytes.then((data) => {
-      const made = URL.createObjectURL(new Blob([data], { type }))
-      if (closed) URL.revokeObjectURL(made)
-      else image.src = made
-      return made
+  /** One picture after the other, so that only one of them is in memory twice. */
+  function read(entry: string): Promise<BlobPart> {
+    const size = book.zip.sizeOf(entry)
+    if (size > room) return Promise.reject(new Error('The pictures of the section are too large.'))
+    room -= size
+    const bytes = before.then(() => {
+      if (closed) throw new Error('The section is closed.')
+      return book.zip.bytes(entry, MOST_PICTURE)
     })
-    urls.push(url)
-    url.catch(() => image.classList.add('missing'))
+    before = bytes.catch(() => {})
+    return bytes
   }
-  function pictureFile(address: string | null): { bytes: () => Promise<BlobPart>; type: string } | null {
+  function addressFor(bytes: Promise<BlobPart>, type: string): Promise<string> {
+    const url = bytes.then((data) => URL.createObjectURL(new Blob([data], { type })))
+    urls.push(url)
+    return url
+  }
+  function picture(image: HTMLImageElement, url: Promise<string>): void {
+    url.then((made) => { if (!closed) image.src = made }, () => image.classList.add('missing'))
+  }
+  function pictureFile(address: string | null): { name: string; type: string } | null {
     const entry = address && pictures ? entryOf(name, address) : null
     const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
-    return entry && PICTURES.test(type) ? { bytes: () => book.zip.bytes(entry.name, MOST_PICTURE), type } : null
+    return entry && PICTURES.test(type) ? { name: entry.name, type } : null
   }
   function pictureOf(address: string | null, alt: string): HTMLElement {
     const image = document.createElement('img')
     image.alt = alt
     const file = pictureFile(address)
-    if (file) picture(image, file.bytes(), file.type)
-    else image.classList.add('missing')
+    if (file) {
+      const url = shared.get(file.name) ?? addressFor(read(file.name), file.type)
+      shared.set(file.name, url)
+      picture(image, url)
+    } else image.classList.add('missing')
     return image
   }
   /** The text of a drawing with its pictures in it, as a picture loads no other file. */
@@ -176,7 +197,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     const made = svg.cloneNode(true) as Element
     for (const one of made.getElementsByTagNameNS(SVG, 'image')) {
       const file = pictureFile(addressOf(one))
-      const data = file && await file.bytes().then((bytes) => dataAddress(new Blob([bytes], { type: file.type }))).catch(() => null)
+      const data = file && await read(file.name).then((bytes) => dataAddress(new Blob([bytes], { type: file.type }))).catch(() => null)
       one.removeAttributeNS(XLINK, 'href')
       if (data) one.setAttribute('href', data)
       else one.removeAttribute('href')
@@ -190,7 +211,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     if (inner.length === 1 && onlyAround(svg)) return pictureOf(addressOf(inner[0]!), alt)
     const image = document.createElement('img')
     image.alt = alt
-    if (pictures) picture(image, whole(svg), 'image/svg+xml')
+    if (pictures) picture(image, addressFor(whole(svg), 'image/svg+xml'))
     return image
   }
   function link(from: Element, to: HTMLAnchorElement): void {
@@ -252,7 +273,9 @@ export async function openSection(book: Book, number: number, pictures = true): 
     if (NOT_COUNTED.has(from) && counted) {
       to.lastElementChild?.setAttribute('aria-hidden', 'true')
       counted = false
+      const text = pieces.at(-1)?.shown
       element(from, to, block)
+      if (text && text.parentElement === to.lastElementChild?.previousElementSibling) drawings.set(text, to.lastElementChild!)
       counted = true
       return
     }
@@ -316,7 +339,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     return place === undefined ? [] : [{ label: page.label, at: place }]
   })
   return {
-    number, source, shown, pieces, places, links,
+    number, source, shown, pieces, places, links, drawings,
     text: pieces.map(({ source: { data } }) => data).join(''),
     pages: (listed.length ? listed : pages).sort((one, two) => one.at - two.at),
     styles: await stylesOf(book, name, source),
