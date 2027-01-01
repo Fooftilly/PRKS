@@ -140,10 +140,12 @@ it('keeps a typed name while the Details show another source, and warns before t
 })
 
 it('says what goes with a deleted file, and shows what another member changed first', async () => {
-  answer = () => json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: { changed: 5, files: [file(1), file(3)] } }, 409)
+  answer = () => json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: { changed: 5, files: [file(1, { passages: 1 }), file(3)] } }, 409)
   const passages = vi.fn()
   vi.stubGlobal('prksPassageSourceChanged', passages)
-  const wrapper = show([file(1, { highlights: 2 })])
+  const marks = ['prksMarkWorkBrowseDisplayChanged', 'prksMarkFoldersDomainChanged', 'prksMarkPeopleDomainChanged', 'prksMarkArgumentsDomainChanged']
+    .map((name) => { const mark = vi.fn(); vi.stubGlobal(name, mark); return mark })
+  const wrapper = show([file(1, { highlights: 2, passages: 1 })])
   await choose(wrapper, 'file 1.pdf', 'delete')
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('2 highlights') }))
   expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1&made=m0` })
@@ -153,6 +155,7 @@ it('says what goes with a deleted file, and shows what another member changed fi
   answer = () => json({ changed: 6, files: [file(3)] })
   await choose(wrapper, 'file 1.pdf', 'delete')
   expect(passages.mock.calls).toEqual([[work, id(1)]])
+  expect(marks.map((mark) => mark.mock.calls.length)).toEqual([1, 1, 1, 1])
 })
 
 it('puts a file in the place of the main one that the user saw', async () => {

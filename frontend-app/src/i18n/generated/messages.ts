@@ -2578,6 +2578,7 @@ export interface MessageParams {
   'pictures.place.title': never
   'pictures.place.unlink': { name: string | number; record: string | number }
   'pictures.place.unlinkTitle': never
+  'pictures.place.where': { map: string | number; number: string | number; page: string | number }
   'pictures.placeChecking': never
   'pictures.placeHeld': never
   'pictures.placeHeldInFile': never
