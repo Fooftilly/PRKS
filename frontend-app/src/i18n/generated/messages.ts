@@ -3267,6 +3267,7 @@ export interface MessageParams {
   'settings.diagnostics.recovery.heading': never
   'settings.diagnostics.recovery.hint': never
   'settings.diagnostics.title': never
+  'settings.export.bibtex.archive': never
   'settings.export.bibtex.fields': never
   'settings.export.bibtex.heading': never
   'settings.export.bibtex.hint': never
