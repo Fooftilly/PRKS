@@ -10,7 +10,8 @@ Modes:
   --artifacts       The built frontend: vendor versions and hashes, DEPENDENCY-MANIFEST,
                     the service worker revision and the Vue bundle.
 
-Optional:
+These ask PyPI:
+  --wheels         Every locked runtime package has a file for each processor of the image.
   --check-latest   Network freshness probe (never used by startup/tests/--repo).
 
 Normal startup, tests, --repo and --artifacts never contact external registries.
@@ -29,8 +30,9 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -1503,6 +1505,94 @@ def validate_runtime_lock(repo_root: Path | None = None) -> GateResult:
     return result
 
 
+#: The processors a release image runs on, as wheel file names call them.
+IMAGE_PROCESSORS = {"amd64": "x86_64", "arm64": "aarch64"}
+_PYPI_ATTEMPTS = 3
+_OTHER_SYSTEM_RE = re.compile(
+    r"""(?:sys_platform|platform_system|os_name)\s*==\s*['"](?:win32|cygwin|darwin|Windows|Darwin|nt)['"]"""
+)
+
+
+def wheel_fits(filename: str, python: tuple[int, int], machine: str) -> bool:
+    """Whether the Debian image on ``machine`` can install this file, by its name."""
+    parts = filename.removesuffix(".whl").split("-")
+    if not filename.endswith(".whl") or len(parts) < 5:
+        return False
+    pythons, abis, platforms = (part.split(".") for part in parts[-3:])
+    major, minor = python
+    own = f"cp{major}{minor}"
+
+    def up_to_ours(prefix: str) -> bool:
+        found = (re.fullmatch(rf"{prefix}{major}(\d+)", tag) for tag in pythons)
+        return any(match is not None and int(match.group(1)) <= minor for match in found)
+
+    if "abi3" in abis:
+        interpreter = up_to_ours("cp")
+    elif own in abis:
+        interpreter = own in pythons
+    else:
+        interpreter = "none" in abis and (own in pythons or f"py{major}" in pythons or up_to_ours("py"))
+    return interpreter and any(
+        tag == "any" or (tag.startswith(("manylinux", "linux_")) and tag.endswith(f"_{machine}")) for tag in platforms
+    )
+
+
+def pypi_files(name: str, version: str) -> dict[str, str]:
+    """The files of one release on PyPI: sha256 to file name."""
+    import urllib.request
+
+    for attempt in range(1, _PYPI_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return {file["digests"]["sha256"]: file["filename"] for file in data["urls"]}
+        except OSError:
+            if attempt == _PYPI_ATTEMPTS:
+                raise
+            time.sleep(attempt)
+    raise AssertionError("unreachable")
+
+
+def validate_runtime_wheels(
+    repo_root: Path | None = None, *, files: Callable[[str, str], Mapping[str, str]] = pypi_files
+) -> GateResult:
+    """Every locked package has a file for the image on each processor. Needs the network."""
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    result = GateResult(ok=True)
+    lock = root / RUNTIME_LOCK_FILE
+    try:
+        entries = parse_runtime_lock(lock.read_text(encoding="utf-8"))
+        python = dockerfile_python_base_version((root / "Dockerfile").read_text(encoding="utf-8"))
+    except (OSError, RequirementsPinError) as exc:
+        result.fail("runtime_lock_invalid", str(exc), str(lock))
+        return result
+    if python is None:
+        result.fail("runtime_wheels_python", "The Dockerfile names no Python version", str(root / "Dockerfile"))
+        return result
+    for name, (version, hashes, marker) in sorted(entries.items()):
+        if _OTHER_SYSTEM_RE.fullmatch(marker):
+            continue
+        try:
+            published = files(name, version)
+        except (OSError, KeyError, ValueError) as exc:
+            result.fail(
+                "runtime_wheels_unknown", f"PyPI did not say which files {name}=={version} has ({type(exc).__name__})",
+                str(lock),
+            )
+            continue
+        locked = [published[sha] for sha in hashes if sha in published]
+        missing = [processor for processor, machine in IMAGE_PROCESSORS.items()
+                   if not any(wheel_fits(filename, python, machine) for filename in locked)]
+        if missing:
+            result.fail(
+                "runtime_wheel_missing",
+                f"{name}=={version} has no wheel for Python {python[0]}.{python[1]} on Linux {' and '.join(missing)}, "
+                "and the image runs on both processors. Lock a version that has one.",
+                str(lock),
+            )
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Inventory coverage
 # ---------------------------------------------------------------------------
@@ -1841,6 +1931,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="The built frontend (run scripts/build_frontend.py first)",
     )
     mode.add_argument(
+        "--wheels",
+        action="store_true",
+        help="Every locked runtime package has a file for each processor of the image (asks PyPI)",
+    )
+    mode.add_argument(
         "--check-latest",
         action="store_true",
         help="Optional network freshness probe (not for startup/tests/--repo)",
@@ -1910,6 +2005,8 @@ def main(argv: list[str] | None = None) -> int:
         result = run_test_gate(repo_root=root)
     elif args.artifacts:
         result = run_artifact_gate(repo_root=root)
+    elif args.wheels:
+        result = validate_runtime_wheels(root)
     else:
         result = run_repo_gate(repo_root=root)
 

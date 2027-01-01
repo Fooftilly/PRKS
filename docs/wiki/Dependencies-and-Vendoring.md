@@ -105,6 +105,10 @@ PRKS supports one Python series at a time. CI does not test the old and the
 new series side by side. Support for two series at once is out of scope until
 a deployment needs it.
 
+Every package in `requirements-lock.txt` MUST have a wheel for Linux on amd64 and
+on arm64. `python scripts/dependency_gate.py --wheels` asks PyPI and names a
+package that lacks one.
+
 A Python version migration MUST change these pins in one pull request:
 
 - `python_min_version` in `dependency-inventory.json`;
