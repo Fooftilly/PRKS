@@ -27,7 +27,7 @@ on:
       - Nightly property fuzzing (advisory)
       - Mutation testing (advisory)
       - E2E coverage map (advisory)
-      - Advisory Dafny pilot
+      - Advisory Dafny proofs
       - Advisory Firefox and WebKit browser smoke
     # Scheduled runs are on master; without this every pull request run starts a skipped run.
     branches: [master]

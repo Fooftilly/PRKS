@@ -354,7 +354,7 @@ class ComparableTests(unittest.TestCase):
         meta = ci_timing.load_reference()[1]
         workers = ci_timing.reference_workers(meta)
         self.assertEqual(workers["e2e-gate.yml"], (("E2E", 3),))
-        self.assertNotIn("test-gate.yml", workers)
+        self.assertEqual(workers["test-gate.yml"], (("pg", 4), ("unit", 4)))
         self.assertEqual(workers["deployment-validation.yml"], ())
         width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
         shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))

@@ -1,4 +1,4 @@
-name: Runtime image SBOM and Grype pilot (advisory)
+name: Advisory runtime image SBOM and Grype scan
 
 # Run manually, weekly from master CI, and on actual runtime packaging inputs.
 # Source-only/backend/frontend edits do not trigger expensive container
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - ".github/workflows/runtime-sbom-pilot.yml"
+      - ".github/workflows/runtime-sbom.yml"
       - "Dockerfile"
       - "docker-entrypoint.sh"
       - "requirements.txt"
@@ -41,14 +41,14 @@ jobs:
       - name: Build a disposable local PRKS runtime image
         id: advisory-1
         continue-on-error: ${{ github.event_name == 'pull_request' }}
-        run: docker build --pull --tag prks-sbom-pilot:local --file Dockerfile .
+        run: docker build --pull --tag prks-sbom:local --file Dockerfile .
 
       - name: Record exact built image identity
         id: advisory-2
         if: ${{ steps.advisory-1.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         shell: bash
-        run: docker image inspect --format '{{.Id}}' prks-sbom-pilot:local > "$RUNNER_TEMP/prks-runtime-image-id.txt"
+        run: docker image inspect --format '{{.Id}}' prks-sbom:local > "$RUNNER_TEMP/prks-runtime-image-id.txt"
 
       - name: Export SPDX SBOM from built image
         id: advisory-3
@@ -56,7 +56,7 @@ jobs:
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: prks-sbom-pilot:local
+          image: prks-sbom:local
           syft-version: v1.42.3
           format: spdx-json
           output-file: ${{ runner.temp }}/prks-runtime.spdx.json
