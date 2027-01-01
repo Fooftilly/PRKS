@@ -222,6 +222,37 @@ describe('Markdown', () => {
     expect(code.map((part) => part.replace(/^```js\n|\n```(\nafter)?$/g, '')).join('\n')).toBe(lines.join('\n'))
   })
 
+  it.each([
+    ['a quotation', '> ', '> '],
+    ['a quotation in a quotation', '> > ', '> > '],
+    ['a list entry', '- ', '  '],
+    ['a numbered list entry', '1. ', '   '],
+    ['a quotation in a list entry', '- > ', '  > '],
+    ['a list entry in a quotation', '> - ', '>   '],
+    ['a further line of a deep list entry', '1. a\n   1. b\n\n      ', '      '],
+  ])('goes on with a block of code in %s', async (_name, first, next) => {
+    const code = Array.from({ length: 40 }, (_, number) => `# sample ${number}`)
+    const text = `${first}~~~txt\n${[...code, '~~~'].map((line) => next + line).join('\n')}\n\n# After\n\nwords\n`
+    const { parts, headings } = markdownParts(text, 50, 150)
+    expect(headings.map(({ label }) => label)).toEqual(['After'])
+    expect(parts.length).toBeGreaterThan(3)
+    const shownCode = parts.map((part) => {
+      const page = new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html')
+      return [...page.querySelectorAll('pre')].map((block) => block.textContent.replace(/\n$/, '')).join('\n')
+    })
+    expect(shownCode.filter(Boolean).join('\n')).toBe(code.join('\n'))
+    const quotes = (next.match(/>/g) ?? []).length
+    if (!/[-\d]/.test(first)) for (const part of parts.slice(0, -2)) expect(new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html').querySelectorAll('blockquote')).toHaveLength(quotes)
+  })
+
+  it('ends code with its quotation or list entry, and takes no code inside a line for a block', () => {
+    for (const start of ['> ```\n> code', '- ```\n  code', '```code``` in a line', '1. ```\n   code\n   ```']) {
+      const { parts, headings } = markdownParts(`${start}\n\n${'word '.repeat(20)}\n# One\n${'word '.repeat(20)}\n# Two\n`, 50)
+      expect(headings.map(({ label, part }) => [label, part])).toEqual([['One', 1], ['Two', 2]])
+      expect(parts).toHaveLength(3)
+    }
+  })
+
   it('gives the name to the heading of Markdown, not to an equal one of HTML before it', async () => {
     const { section } = await shown('<h1>Introduction</h1>\n\n# Introduction\n\ntext\n')
     expect(section.text.slice(section.places.get('introduction'))).toMatch(/^Introduction\s+text/)

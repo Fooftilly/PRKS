@@ -150,7 +150,9 @@ async function aNotesLinkUncoversTheBook() {
     const reveal = window.prksRevealWorkPdf;
     window.prksRevealWorkPdf = global.prksRevealWorkPdf = () => { led.push('reveal'); return null; };
     try {
-        await follow(world, 'late', () => ok({ locations: [{ work_id: 'W-1', page_index: 2 }] }));
+        const here = () => ok({ locations: [{ work_id: 'W-1', page_index: 2 }] });
+        await follow(world, 'late', here);
+        assert.deepEqual(await follow(world, 'late', here, 'background'), ['asked late', 'background #/works/W-1']);
     } finally {
         window.prksRevealWorkPdf = global.prksRevealWorkPdf = reveal;
     }
