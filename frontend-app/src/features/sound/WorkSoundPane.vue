@@ -10,7 +10,7 @@ import { readOnly } from '../library-role/role'
 import { hasTime, sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import { clock, type SourcePlace } from '../places/place'
 import { formatName } from './formats'
-import { measure, measuring, readUnasked } from './measure'
+import { lengthOf, measure, measuring, readUnasked } from './measure'
 import { play, player, RATES, savePlace, seek, setRate, skip, toggle } from './player'
 import type { WorkSound } from './recordings'
 import SoundMarks from './SoundMarks.vue'
@@ -39,7 +39,9 @@ let asked: TimePlace | null = null
 /** Where Play starts while the player holds another recording, or none. */
 const start = ref(stoppedAt())
 const time = computed(() => (held.value ? player.time : start.value))
-const length = computed(() => (recording.duration_ms ?? 0) / 1000 || (held.value ? player.length : 0))
+/** What the file itself says, while PRKS does not keep its length. */
+const told = ref(0)
+const length = computed(() => (recording.duration_ms ?? 0) / 1000 || (held.value && player.length) || told.value)
 watch(held, (now, before) => {
   if (!before || now) return
   asked = null
@@ -67,8 +69,9 @@ function playOrPause(): void {
   else playFrom(start.value)
 }
 function go(to: number): void {
-  const at = Math.max(0, length.value ? Math.min(to, length.value) : to)
-  if (held.value) return seek(at)
+  if (held.value) return seek(to)
+  if (!length.value) return
+  const at = Math.max(0, Math.min(to, length.value))
   start.value = at
   savePlace(assetId, at, length.value)
 }
@@ -98,6 +101,9 @@ async function read(): Promise<void> {
     cannotRead.value = !(await measure(props.sound, end.signal))
   } catch { /* The button stays, and the next opening tries again. */ }
 }
+watch(connected, async (now) => {
+  if (now && !length.value) told.value = await lengthOf(recording.url, end.signal)
+}, { immediate: true })
 watch([connected, readOnly], ([now, reader]) => {
   if (now && !reader && !reading.value && readUnasked(props.sound)) void read()
 }, { immediate: true })
@@ -124,11 +130,11 @@ onBeforeUnmount(() => end.abort())
         <PrksButton v-else size="sm" :disabled="!connected" @click="read">{{ t('sound.draw') }}</PrksButton>
       </p>
       <div class="work-sound__controls">
-        <PrksButton :aria-label="t('sound.back')" @click="held ? skip(-10) : go(start - 10)">{{ t('sound.backShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.back')" :disabled="!held && !length" @click="held ? skip(-10) : go(start - 10)">{{ t('sound.backShort') }}</PrksButton>
         <PrksButton class="work-sound__play" variant="primary" data-sound-play :aria-label="playing ? t('sound.pause') : t('sound.play')" :title="playing ? t('sound.pause') : t('sound.play')" @click="playOrPause">
           <PrksIcon :name="playing ? 'pause' : 'play'" size="nav" />
         </PrksButton>
-        <PrksButton :aria-label="t('sound.forward')" @click="held ? skip(10) : go(start + 10)">{{ t('sound.forwardShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.forward')" :disabled="!held && !length" @click="held ? skip(10) : go(start + 10)">{{ t('sound.forwardShort') }}</PrksButton>
         <select class="prks-select work-sound__speed" :aria-label="t('sound.speed')" :value="player.rate" @change="setRate(Number(($event.target as HTMLSelectElement).value))">
           <option v-for="rate in RATES" :key="rate" :value="rate">{{ t('sound.rate', { rate: formatters().number(rate) }) }}</option>
         </select>

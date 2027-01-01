@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.processing import items
+from backend.domain.processing import items, uploads
 from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import StorageBackend
 
@@ -216,6 +216,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     ``WORK_HAS_FILE`` when it has a file or a video, and with
     ``PROCESSING_ITEM_IMPORTED`` for an item that went to another Work.
 
+    A sound is never the PDF of an outside source: ``PROCESSING_NOT_A_PDF``.
+
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
     and the filing's own orders. Refused with ``NOT_FOUND``,
@@ -250,6 +252,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    if chosen.saved_from is not None and row["media_format"] is not None:
+        raise items.Refused(uploads.NOT_A_PDF, items.item(scope, item_id))
     if row["saved_from"] is None and chosen.saved_from is not None:
         row = {**row, "saved_from": asdict(chosen.saved_from)}
     if chosen.work_id is not None:

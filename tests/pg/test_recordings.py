@@ -116,6 +116,15 @@ class MeasureTests(RecordingTests):
         self.ok(self.measure(3_012_500))
         self.assertEqual((self.recording()["duration_ms"], self.recording()["bars"]), (3_012_500, [0, 12, 255]))
 
+    def test_the_same_measure_again_changes_nothing(self) -> None:
+        self.ok(self.measure(3_012_000, [0, 12, 255]))
+        before = self.shown()
+        for bars in ([0, 12, 255], None):
+            self.assertEqual(self.ok(self.measure(3_012_000, bars))["changed"], before["recording"]["changed"])
+        self.assertEqual(self.shown(), before)
+        self.ok(self.measure(3_012_000, [1]))
+        self.assertEqual(self.recording()["bars"], [1])
+
     def test_a_measure_that_cannot_be_is_refused(self) -> None:
         for duration, bars in ((0, None), (-1, None), (1.5, None), ("9", None), (True, None), (None, None), (2**31, None),
                                (9, []), (9, [256]), (9, [-1]), (9, [1.5]), (9, "abc"), (9, [0] * (recordings.BARS_MAX + 1))):
@@ -215,6 +224,16 @@ class MarkTests(RecordingTests):
             with self.assertRaises(recordings.NoSuchRecording):
                 run()
         self.assertEqual((self.recording()["marks"], self.recording()["duration_ms"]), ([mark], None))
+        self.ok(self.measure(9, [7]))
+
+        def read(ctx: RequestContext) -> Any:
+            core = {"media_format": "mp3", "primary_asset_id": self.asset, "content_sha256": "0" * 64, "byte_size": 1}
+            found = library_command(self.db, ctx, Capability.EDIT_LIBRARY, lambda scope: recordings.of_work(scope, core))
+            return [require(found)[name] for name in ("bars", "duration_ms", "marks", "changed")]
+
+        self.assertEqual(read(other), [None, None, [], 0])
+        session = require(sessions.resolve_session(self.db, self.cookies["prks_session"]))
+        self.assertEqual(read(RequestContext.for_session(session, epoch=self.library_epoch()))[:3], [[7], 9, [mark]])
 
     def test_the_backup_overview_counts_only_the_recordings_of_its_library(self) -> None:
         self.ok(self.measure(9))

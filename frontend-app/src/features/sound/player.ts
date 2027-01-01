@@ -43,7 +43,8 @@ export function savePlace(assetId: string, seconds: number, length: number): voi
 }
 
 function keepPlace(): void {
-  if (!state.sound || state.problem) return
+  // Until the browser knows the file, the time can be one that the file does not have.
+  if (!state.sound || state.problem || element().readyState < HTMLMediaElement.HAVE_METADATA) return
   savedAt = Date.now()
   savePlace(state.sound.assetId, state.time, state.length)
 }
