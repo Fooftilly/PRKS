@@ -3,11 +3,12 @@ import { computed } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { t } from '../../i18n'
-import { clock } from '../places/place'
+import { clock, placeFragment } from '../places/place'
 import { player, stop, toggle } from './player'
 import { soundOffScreen } from './visible'
 
 const times = computed(() => [clock(player.time), player.length ? clock(player.length) : ''].filter(Boolean).join(' / '))
+const place = computed(() => (soundOffScreen.value?.further ? placeFragment({ kind: 'file', file: soundOffScreen.value.assetId }) : undefined))
 </script>
 
 <template>
@@ -15,7 +16,7 @@ const times = computed(() => [clock(player.time), player.length ? clock(player.l
     <PrksIconButton variant="ghost" :label="player.playing ? t('sound.pause') : t('sound.play')" @click="toggle">
       <PrksIcon :name="player.playing ? 'pause' : 'play'" size="nav" />
     </PrksIconButton>
-    <a class="now-playing__title" dir="auto" :href="`#/works/${encodeURIComponent(soundOffScreen.workId)}`">{{ soundOffScreen.title }}</a>
+    <a class="now-playing__title" dir="auto" :href="`#/works/${encodeURIComponent(soundOffScreen.workId)}`" :data-prks-place="place">{{ soundOffScreen.title }}</a>
     <span class="now-playing__times">{{ times }}</span>
     <span v-if="player.problem" class="prks-status prks-status--danger" role="alert">{{ t(player.problem === 'offline' ? 'sound.offline' : 'sound.unplayable') }}</span>
     <PrksIconButton variant="ghost" :label="t('sound.stop')" @click="stop">

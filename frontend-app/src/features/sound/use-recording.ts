@@ -8,6 +8,7 @@ export interface RecordingPane {
   readonly workId: string
   readonly title: string
   readonly sound: WorkSound
+  readonly further?: boolean
   /** Where a followed link starts the recording. */
   readonly place?: SourcePlace | null
 }
@@ -45,7 +46,7 @@ export function useRecording(props: RecordingPane, pane: Ref<HTMLElement | null>
       start.value = at
       return
     }
-    play({ workId: props.workId, assetId, title: props.title, url: recording.url, ...(video?.screen.value && { screen: video.screen.value }) }, at)
+    play({ workId: props.workId, assetId, title: props.title, url: recording.url, further: props.further, ...(video?.screen.value && { screen: video.screen.value }) }, at)
   }
   function playOrPause(): void {
     if (held.value) toggle()
