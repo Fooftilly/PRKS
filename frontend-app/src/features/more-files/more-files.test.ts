@@ -99,6 +99,25 @@ it('gives a file another name', async () => {
   expect(wrapper.find('form').exists()).toBe(false)
 })
 
+it('keeps what was typed while the name was saved', async () => {
+  let end: () => void = () => {}
+  answer = (() => new Promise<Response>((resolve) => { end = () => resolve(json({ changed: 2, files: [file(1, { name: 'Supplement' })] })) })) as never
+  const wrapper = show([file(1)])
+  await choose(wrapper, 'file 1.pdf', 'rename')
+  const field = wrapper.get<HTMLInputElement>('input.prks-input')
+  await field.setValue('Supplement')
+  await wrapper.get('form').trigger('submit')
+  await field.setValue('Supplement B')
+  end()
+  await flushPromises()
+  expect(wrapper.get<HTMLInputElement>('input.prks-input').element.value).toBe('Supplement B')
+  answer = () => json({ changed: 3, files: [file(1, { name: 'Supplement B' })] })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(requests[1]!.body).toEqual({ name: 'Supplement B', changed: 2 })
+  expect(wrapper.find('form').exists()).toBe(false)
+})
+
 it('says what goes with a deleted file, and shows what another member changed first', async () => {
   answer = () => json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: { changed: 5, files: [file(1), file(3)] } }, 409)
   const passages = vi.fn()
