@@ -196,6 +196,21 @@ it('asks before a mark that is being typed goes with its file', async () => {
   delete window.prksConfirmUnsavedRouteLeave
 })
 
+it('takes no edits in the panes that close when their file becomes the main one', async () => {
+  const files = [file(1, { name: 'a.txt', kind: 'file' }), file(2, { name: 'b.txt', kind: 'file' })]
+  const pane = (tabId: string, at: number) => mount(FilePane, { props: { workId: work, file: files[at]!, title: 'Letters' }, global: { provide: { [detailEditOwnerKey as symbol]: { tabId } } } })
+  const [own, same, other] = [pane('T1', 1), pane('T2', 0), pane('T2', 1)]
+  const closed = () => [own, same, other].map((one) => one.attributes('inert') !== undefined)
+  const card = show(files)
+  let refuse = (_error: unknown) => {}
+  vi.stubGlobal('fetch', () => new Promise((_resolve, reject) => { refuse = reject }))
+  await choose(card, 'a.txt', 'main')
+  expect(closed()).toEqual([true, true, false])
+  refuse(new TypeError('offline'))
+  await flushPromises()
+  expect(closed()).toEqual([false, false, false])
+})
+
 it('stops the video that a further file covers', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   answer = () => json({}, 404)
