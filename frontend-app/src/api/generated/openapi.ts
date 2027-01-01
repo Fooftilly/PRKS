@@ -17871,7 +17871,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nothing of this generation is left. */
+            /** @description Nothing of this generation is left, or with ``busy`` another request works on the upload, so the parts stay. Nobody continues them, and they go by themselves after 24 hours. */
             200: {
                 headers: {
                     [name: string]: unknown;

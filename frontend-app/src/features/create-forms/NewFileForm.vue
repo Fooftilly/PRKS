@@ -594,6 +594,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   state.reset()
   resetFields()
   source.value?.reset()
+  noRoom.value = ''
   filled = {}
   ownIdentifiers = {}
   identifier.value?.set('')
