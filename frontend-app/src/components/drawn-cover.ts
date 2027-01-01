@@ -59,7 +59,7 @@ function on(ground: 0 | 255, colour: string, part: number): string {
 
 export function drawnCover(title: string, type: string | null | undefined): DrawnCover {
   const meta = window.prksDocTypeMeta?.(type)
-  const seed = seedOf(`${meta?.value ?? 'misc'}|${title}`)
+  const seed = seedOf(title)
   return {
     paper: on(255, meta?.color ?? '#78716c', 0.18),
     ink: on(0, meta?.border ?? '#44403c', 0.8),
