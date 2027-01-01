@@ -383,3 +383,19 @@ describe('Markdown', () => {
     expect(text).toContain('[^cite-x1]: Ana Čolić, *Shores & Tides* (Press, 1999).')
   })
 })
+
+describe('a document of several texts', () => {
+  const both = (...texts: string[]) => checkNote({
+    title: 'Project', style: '', parts: texts.map((text, at) => ({ text, link: () => (at ? { text: '', work: 'W-1', page: 'x–xi' } : { text: '', work: 'W-1', pageIndex: 11, lastPageIndex: 12 }) })),
+  }, signal)
+
+  it('reads each text alone and cites for all of them, with the pages of each', async () => {
+    await saveNote(await both('<!-- open\n\n[[x]]', 'Second [[x]]\n\n| a |'), { format: 'md', style: 'apa', bibliography: true }, signal)
+    const first = await saved.at(-1)!.blob.text()
+    expect(first).toContain('Second (Čolić, 1999, pp. x–xi)')
+    expect(first.match(/# Bibliography/g)).toHaveLength(1)
+    await saveNote(await both('One [[x]].', 'Two [[x]].'), { format: 'docx', style: 'apa', bibliography: true }, signal)
+    const text = paragraphs(part(new TextDecoder().decode(await saved.at(-1)!.blob.arrayBuffer()), 'word/document.xml'))
+    expect(text.slice(1, 4)).toEqual(['One (Čolić, 1999, pp. xii–xiii).', 'Two (Čolić, 1999, pp. x–xi).', 'Bibliography'])
+  })
+})

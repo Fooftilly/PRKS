@@ -14,17 +14,35 @@ export interface NoteLink {
   readonly file?: string
   /** The page in the PDF, from 0. */
   readonly pageIndex?: number
+  /** The last page of a place that goes over several. */
+  readonly lastPageIndex?: number
+  /** The printed page or pages, when the PDF that PRKS has now cannot tell them. */
+  readonly page?: string
   /** A moment in a video or a recording, such as 12:34. */
   readonly time?: string
 }
 
-export interface NoteSource {
-  readonly title: string
-  /** The citation style that the file names, or ''. */
-  readonly style: string
+export interface NotePart {
   readonly text: string
   link(inner: string): NoteLink
 }
+
+interface SourceFacts {
+  readonly title: string
+  /** The citation style that the file names, or ''. */
+  readonly style: string
+}
+
+export type NoteSource = SourceFacts & NotePart
+
+/** One document of several texts. Each is read alone, so that a mistake in one does not change the next. */
+export interface PartedSource extends SourceFacts {
+  readonly parts: readonly NotePart[]
+}
+
+export type DocumentSource = NoteSource | PartedSource
+
+export const partsOf = (source: DocumentSource): readonly NotePart[] => ('parts' in source ? source.parts : [source])
 
 export interface ReadNote {
   /** The note with a word that nobody can guess in the place of each link. The descriptions of `blocks` have it too. */
@@ -39,13 +57,24 @@ export interface ReadNote {
  * quote that PRKS made from a highlight: all of it is a citation, which the style of the document replaces. */
 const LINK = /(?<=^>[ \t]*)\(\[\[(pdf:[^\]|\n]+@W-[\w-]+)\|([^\]|\n]+)\]\]\)(?=[ \t]*$(?!\n>))|(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\3(?!`)|\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[^])+)\]\]/gm
 
-export function readNote(source: NoteSource): ReadNote {
-  const text = source.text.replace(/\r\n?/g, '\n')
-  const lines = text.split('\n')
-  const code = codeLines((at) => lines[at], lines.length - 1)
+export function readNote(source: DocumentSource): ReadNote {
   const secret = `prks${Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('')}`
   const word = new RegExp(`${secret}y(\\d+)y`, 'g')
   const links: NoteLink[] = []
+  const pictures = new Set<string>()
+  const read = partsOf(source).map((part) => readPart(part, secret, word, links))
+  const blocks = read.flatMap((part) => part.blocks)
+  mapInlines(blocks, (inline) => {
+    if (inline.kind === 'picture') pictures.add(inline.src)
+    return [inline]
+  })
+  return { marked: read.map((part) => part.marked).join('\n\n'), word, links, blocks, pictures: [...pictures] }
+}
+
+function readPart(source: NotePart, secret: string, word: RegExp, links: NoteLink[]): { marked: string, blocks: Block[] } {
+  const text = source.text.replace(/\r\n?/g, '\n')
+  const lines = text.split('\n')
+  const code = codeLines((at) => lines[at], lines.length - 1)
   let line = 0
   let from = 0
   const marked = text.replace(LINK, (
@@ -58,14 +87,9 @@ export function readNote(source: NoteSource): ReadNote {
     return `${secret}y${links.push(source.link(inner.replace(/\s+/g, ' ').trim())) - 1}y`
   })
   const html = window.prksRenderNoteMarkdown?.(marked) ?? ''
-  const pictures = new Set<string>()
   const blocks = readNoteHtml(html, (part, marks, href) => part.split(word).flatMap((piece, at): Inline[] => {
     if (at % 2) return [{ kind: 'reference', at: Number(piece), marks }]
     return piece ? [{ ...plain(piece, marks), ...(href ? { href } : {}) }] : []
   }))
-  mapInlines(blocks, (inline) => {
-    if (inline.kind === 'picture') pictures.add(inline.src)
-    return [inline]
-  })
-  return { marked, word, links, blocks, pictures: [...pictures] }
+  return { marked, blocks }
 }

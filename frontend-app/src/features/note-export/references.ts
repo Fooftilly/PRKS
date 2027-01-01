@@ -23,6 +23,8 @@ export interface References {
 interface Place {
   readonly work: string
   readonly pageIndex?: number
+  readonly lastPageIndex?: number
+  readonly page?: string
   readonly time?: string
 }
 
@@ -71,8 +73,8 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const open = new Map(links.flatMap((link) => (link.annotation && !link.work ? [[placeKey(link), link] as const] : [])))
   const found = await readEach(open.keys(), signal, (key) => placeOfAnnotation(open.get(key)!.annotation!, open.get(key)!.file, signal))
   const places = links.map((link): Place | null => {
-    const { work, pageIndex, time } = link
-    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
+    const { work, pageIndex, lastPageIndex, page, time } = link
+    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(lastPageIndex == null ? {} : { lastPageIndex }), ...(page ? { page } : {}), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
   })
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
   const items = new Map<string, CslItem>()
@@ -88,10 +90,14 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const counted = new Set<string>()
   const targets = places.map((place): Target | null => {
     if (!place || !items.has(place.work)) return null
+    if (place.page) return { work: place.work, page: place.page }
     if (place.pageIndex == null) return { work: place.work, ...(place.time ? { time: place.time } : {}) }
-    const label = labels.get(place.work)?.[place.pageIndex]?.trim()
-    if (!label) counted.add(place.work)
-    return { work: place.work, page: label || String(place.pageIndex + 1) }
+    const printed = [...new Set([place.pageIndex, place.lastPageIndex ?? place.pageIndex])].map((index) => {
+      const label = labels.get(place.work)?.[index]?.trim()
+      if (!label) counted.add(place.work)
+      return label || String(index + 1)
+    })
+    return { work: place.work, page: [...new Set(printed)].join('–') }
   })
   return { targets, items, incomplete: incompleteItems([...items.values()]), countedPages: [...counted].map((id) => items.get(id)!.title ?? '') }
 }

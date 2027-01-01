@@ -2670,6 +2670,7 @@ export interface MessageParams {
   'projects.detail.state': never
   'projects.detail.title': never
   'projects.detail.unavailable': never
+  'projects.document.above': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.draft': never
   'projects.edit.keepOnSave': never
