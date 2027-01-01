@@ -69,7 +69,10 @@ DEPLOYMENT_FILES = frozenset({
     "scripts/ci/test_postgres_compose.sh",
     "scripts/ci/test_proxy_compose.sh",
     "scripts/release/upgrade_check.sh",
+    "tests/browser/assets/minimal.pdf",
+    "tests/restricted_probe_child.py",
     "tests/software_authenticator.py",
+    "tests/test_restricted_process.py",
 })
 DEPLOYMENT_DIRS = ("docker/",)
 _UNBOUNDED = frozenset("*?[$")

@@ -1,10 +1,12 @@
 name: Release
 
-# Builds a release candidate once, tests those exact files, and publishes the
-# same bytes only after the maintainer approves (docs/releases.md). A manual
-# run checks master's head against every gate; with publish unset it stops
-# before publishing. A pull request that changes the release path rehearses
-# build, test, SBOM and notes, and never publishes.
+# Builds the image of a release candidate once for each processor, each on a
+# machine of its kind, tests those exact files, and publishes the same bytes
+# under one tag only after the maintainer approves (docs/releases.md). When one
+# processor fails, nothing is published. A manual run checks master's head
+# against every gate; with publish unset it stops before publishing. A pull
+# request that changes the release path rehearses build, test, SBOM, list and
+# notes, and never publishes.
 on:
   workflow_dispatch:
     inputs:
@@ -142,108 +144,146 @@ jobs:
         run: python3 scripts/release/release.py gate --workflow "$WORKFLOW" --sha "$SHA"
 
   build:
-    name: Build the release files once
+    name: Build the image once (${{ matrix.processor }})
     needs: candidate
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.processor == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [amd64, arm64]
+    # Each leg sets only the outputs that carry its processor's name.
     outputs:
-      manifest: ${{ steps.digest.outputs.manifest }}
-      config: ${{ steps.digest.outputs.config }}
-      sums: ${{ steps.sums.outputs.sums }}
+      manifest-amd64: ${{ steps.digest.outputs.manifest-amd64 }}
+      manifest-arm64: ${{ steps.digest.outputs.manifest-arm64 }}
+      config-amd64: ${{ steps.digest.outputs.config-amd64 }}
+      config-arm64: ${{ steps.digest.outputs.config-arm64 }}
+      sums-amd64: ${{ steps.digest.outputs.sums-amd64 }}
+      sums-arm64: ${{ steps.digest.outputs.sums-arm64 }}
+      sums-files: ${{ steps.files.outputs.sums-files }}
     steps:
       - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Build the image, the source archive and the runnable archive
+      - name: Build the image
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
           VERSION: ${{ needs.candidate.outputs.version }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
-          REHEARSAL: ${{ needs.candidate.outputs.rehearsal }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/release"
-          mkdir -p "$out"
+          mkdir -p "$RUNNER_TEMP/release"
           docker build --pull --tag "$IMAGE:$VERSION" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$SHA" \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.licenses=AGPL-3.0-only" .
-          docker save --output "$out/prks-image.oci.tar" "$IMAGE:$VERSION"
+          docker save --output "$RUNNER_TEMP/release/prks-image.oci.tar" "$IMAGE:$VERSION"
+
+      - name: Record the image digests and the checksum
+        id: digest
+        env:
+          PROCESSOR: ${{ matrix.processor }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          digests="$(GITHUB_OUTPUT='' python3 "$GITHUB_WORKSPACE/scripts/release/release.py" oci)"
+          sha256sum -- prks-image.oci.tar > SHA256SUMS
+          {
+            sed -n "s/^manifest=/manifest-$PROCESSOR=/p; s/^config=/config-$PROCESSOR=/p" <<< "$digests"
+            echo "sums-$PROCESSOR=$(sha256sum SHA256SUMS | cut -d' ' -f1)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Keep the image for the later jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prks-release-image-${{ matrix.processor }}
+          path: ${{ runner.temp }}/release/
+          retention-days: ${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}
+          if-no-files-found: error
+
+      # Made once. The test jobs compare the frontend of each image with it.
+      - name: Make the source archive and the runnable archive
+        id: files
+        if: matrix.processor == 'amd64'
+        env:
+          SHA: ${{ needs.candidate.outputs.sha }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/files"
+          mkdir -p "$out"
           git archive --format=tar.gz --prefix="prks-$VERSION/" --output "$out/prks-$VERSION-source.tar.gz" "$SHA"
           # The runnable archive carries the image's own built frontend, so it needs no Node.
           cid="$(docker create "$IMAGE:$VERSION")"
           docker cp "$cid:/app/frontend" "$out/image-frontend"
           docker rm "$cid"
-          (cd "$out" && python3 "$GITHUB_WORKSPACE/scripts/release/release.py" runnable --version "$VERSION")
-          rm -rf "$out/image-frontend"
-          if ! python3 scripts/release/release.py notes --version "$VERSION" > "$out/release-notes.md"; then
-            [[ "$REHEARSAL" == "true" ]] || exit 1
-            echo "Rehearsal: CHANGELOG.md has no section for $VERSION." > "$out/release-notes.md"
-          fi
-
-      - name: Record the image digests
-        id: digest
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/release"
-          digests="$(python3 "$GITHUB_WORKSPACE/scripts/release/release.py" oci)"
-          sed -n 's/^manifest=//p' <<< "$digests" > image-digest.txt
-
-      - name: Record the checksums
-        id: sums
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/release"
+          cd "$out"
+          python3 "$GITHUB_WORKSPACE/scripts/release/release.py" runnable --version "$VERSION"
+          rm -rf image-frontend
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           cat SHA256SUMS
-          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sums-files=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - name: Keep the release files for the later jobs
+      - name: Keep the archives for the later jobs
+        if: matrix.processor == 'amd64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: prks-release
-          path: ${{ runner.temp }}/release/
+          name: prks-release-files
+          path: ${{ runner.temp }}/files/
           retention-days: ${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}
           if-no-files-found: error
 
   test:
-    name: Test the built image and export its SBOM
+    name: Test the built image and export its SBOM (${{ matrix.processor }})
     needs: [candidate, build]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.processor == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
       packages: read # pull the previous release for the upgrade check
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [amd64, arm64]
+    env:
+      MANIFEST: ${{ needs.build.outputs[format('manifest-{0}', matrix.processor)] }}
+      CONFIG: ${{ needs.build.outputs[format('config-{0}', matrix.processor)] }}
+      VERSION: ${{ needs.candidate.outputs.version }}
+      PROCESSOR: ${{ matrix.processor }}
     steps:
       - name: Checkout the candidate's test scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Download the release files
+      - name: Download the image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: prks-release
+          name: prks-release-image-${{ matrix.processor }}
           path: ${{ runner.temp }}/release
+
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release-files
+          path: ${{ runner.temp }}/files
 
       - name: Verify they are the files the build made
         env:
-          SUMS: ${{ needs.build.outputs.sums }}
+          SUMS: ${{ needs.build.outputs[format('sums-{0}', matrix.processor)] }}
+          SUMS_FILES: ${{ needs.build.outputs.sums-files }}
         run: |
           bash scripts/release/verify_files.sh "$RUNNER_TEMP/release" "$SUMS"
+          bash scripts/release/verify_files.sh "$RUNNER_TEMP/files" "$SUMS_FILES"
           mkdir -p "$RUNNER_TEMP/sbom"
 
       - name: Load the image and check its identity
-        env:
-          VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
-          CONFIG: ${{ needs.build.outputs.config }}
         run: |
           set -euo pipefail
           docker load --input "$RUNNER_TEMP/release/prks-image.oci.tar"
@@ -253,12 +293,11 @@ jobs:
           docker run --rm --entrypoint sh "$IMAGE:$VERSION" -c '! command -v node && ! command -v npm'
           docker tag "$IMAGE:$VERSION" prks:latest
 
+      # On both processors, so both images hold the frontend of the one archive.
       - name: Check the runnable archive against the tested image
-        env:
-          VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/files"
           cid="$(docker create "$IMAGE:$VERSION")"
           docker cp "$cid:/app/frontend" image-frontend
           docker rm "$cid"
@@ -266,8 +305,6 @@ jobs:
           rm -rf image-frontend
 
       - name: Start, set up, back up and restore
-        env:
-          VERSION: ${{ needs.candidate.outputs.version }}
         run: bash scripts/ci/runtime_smoke.sh "$IMAGE:$VERSION"
 
       - name: Run the Compose stack through its acceptance checks
@@ -283,9 +320,6 @@ jobs:
       - name: Upgrade from the latest published release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
-          CONFIG: ${{ needs.build.outputs.config }}
         run: |
           set -euo pipefail
           previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
@@ -299,6 +333,12 @@ jobs:
           [[ "$new" == "$MANIFEST" || "$new" == "$CONFIG" ]] || { echo "::error::$new is not the built image."; exit 1; }
           old="$IMAGE:${previous#v}"
           printf '%s' "$GH_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          # A release without a list has one image, for amd64.
+          processors="$(docker manifest inspect "$old" | jq -r '[.manifests[]?.platform.architecture] | join(" ")')"
+          if [[ " ${processors:-amd64} " != *" $PROCESSOR "* ]]; then
+            echo "::notice::$old has no image for $PROCESSOR: the upgrade check has nothing to start from."
+            exit 0
+          fi
           docker pull "$old"
           bash scripts/release/upgrade_check.sh "$old" "$new"
 
@@ -319,42 +359,137 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/sbom"
           python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
+          mv prks-runtime.spdx.json "prks-runtime-$PROCESSOR.spdx.json"
 
       - name: Keep the SBOM for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: prks-release-sbom
-          path: ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+          name: prks-release-sbom-${{ matrix.processor }}
+          path: ${{ runner.temp }}/sbom/prks-runtime-${{ matrix.processor }}.spdx.json
           retention-days: ${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}
           if-no-files-found: error
 
   grype:
     # Advisory: nothing needs this job, so a scanner failure cannot block or
     # skip a release (SECURITY.md, Vulnerability Triage).
-    name: Grype scan of the SBOM (advisory)
+    name: Grype scan of the SBOM (advisory, ${{ matrix.processor }})
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [amd64, arm64]
     steps:
       - name: Download the SBOM
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: prks-release-sbom
+          name: prks-release-sbom-${{ matrix.processor }}
           path: ${{ runner.temp }}/sbom
 
       - name: Scan the SBOM with Grype (advisory vulnerabilities)
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          sbom: ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+          sbom: ${{ runner.temp }}/sbom/prks-runtime-${{ matrix.processor }}.spdx.json
           grype-version: v0.121.0
           fail-build: false
           output-format: table
 
+  list:
+    # Runs only when both images passed. It makes the one file that a publish pushes.
+    name: Combine the tested images under one list
+    needs: [candidate, build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the amd64 image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release-image-amd64
+          path: ${{ runner.temp }}/amd64
+
+      - name: Download the arm64 image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release-image-arm64
+          path: ${{ runner.temp }}/arm64
+
+      - name: Verify they are the files the build made
+        env:
+          SUMS_AMD64: ${{ needs.build.outputs.sums-amd64 }}
+          SUMS_ARM64: ${{ needs.build.outputs.sums-arm64 }}
+        run: |
+          bash scripts/release/verify_files.sh "$RUNNER_TEMP/amd64" "$SUMS_AMD64"
+          bash scripts/release/verify_files.sh "$RUNNER_TEMP/arm64" "$SUMS_ARM64"
+
+      - name: Make the list, its digest file and the release notes
+        id: list
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+          REHEARSAL: ${{ needs.candidate.outputs.rehearsal }}
+          AMD64: ${{ needs.build.outputs.manifest-amd64 }}
+          ARM64: ${{ needs.build.outputs.manifest-arm64 }}
+        run: |
+          set -euo pipefail
+          release="$GITHUB_WORKSPACE/scripts/release/release.py"
+          images=(--image "amd64=$AMD64" --image "arm64=$ARM64")
+          mkdir "$RUNNER_TEMP/list"
+          cd "$RUNNER_TEMP/list"
+          mv "$RUNNER_TEMP/amd64/prks-image.oci.tar" prks-image-amd64.oci.tar
+          mv "$RUNNER_TEMP/arm64/prks-image.oci.tar" prks-image-arm64.oci.tar
+          python3 "$release" list "${images[@]}"
+          rm prks-image-amd64.oci.tar prks-image-arm64.oci.tar
+          list="$(sed -n 's/^list=//p' "$GITHUB_OUTPUT")"
+          echo "$list" > image-digest.txt
+          if ! python3 "$release" notes --version "$VERSION" --list "$list" "${images[@]}" > release-notes.md; then
+            [[ "$REHEARSAL" == "true" ]] || exit 1
+            echo "Rehearsal: CHANGELOG.md has no section for $VERSION." > release-notes.md
+          fi
+
+      # The command of the publish job, into a folder: every digest must survive it.
+      - name: Rehearse the push
+        env:
+          LIST: ${{ steps.list.outputs.list }}
+        run: |
+          set -euo pipefail
+          skopeo copy --preserve-digests --all \
+            "oci-archive:$RUNNER_TEMP/list/prks-image-list.oci.tar" "dir:$RUNNER_TEMP/pushed"
+          pushed="sha256:$(sha256sum < "$RUNNER_TEMP/pushed/manifest.json" | cut -d' ' -f1)"
+          [[ "$pushed" == "$LIST" ]] || { echo "::error::skopeo writes $pushed, not $LIST."; exit 1; }
+
+      - name: Record the checksums
+        id: sums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/list"
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the list for publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prks-release-list
+          path: ${{ runner.temp }}/list/
+          retention-days: ${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}
+          if-no-files-found: error
+
   approval:
     name: Publishing needs the maintainer
-    needs: [candidate, gates, build, test]
+    needs: [candidate, gates, build, test, list]
     if: github.event_name == 'workflow_dispatch' && inputs.publish && needs.candidate.outputs.rehearsal == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -379,7 +514,7 @@ jobs:
 
   publish:
     name: Publish the tested files
-    needs: [candidate, build, test, approval]
+    needs: [candidate, build, test, list, approval]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -387,82 +522,120 @@ jobs:
       sums: ${{ steps.published.outputs.sums }}
     permissions:
       contents: write # create the tag and the GitHub Release
-      packages: write # push the image to GHCR
+      packages: write # push the images to GHCR
       id-token: write # sign the provenance attestations
       attestations: write # store them
     steps:
-      - name: Download the release files
+      - name: Download the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: prks-release
-          path: ${{ runner.temp }}/release
+          name: prks-release-files
+          path: ${{ runner.temp }}/files
 
-      - name: Download the SBOM
+      - name: Download both images and their list
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: prks-release-sbom
+          name: prks-release-list
+          path: ${{ runner.temp }}/list
+
+      - name: Download the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: prks-release-sbom-*
+          merge-multiple: true
           path: ${{ runner.temp }}/sbom
 
       - name: Verify they are the files the build made
         env:
-          SUMS: ${{ needs.build.outputs.sums }}
+          SUMS_FILES: ${{ needs.build.outputs.sums-files }}
+          SUMS_LIST: ${{ needs.list.outputs.sums }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/release"
-          [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]] || { echo "::error::SHA256SUMS changed."; exit 1; }
-          sha256sum --check --strict SHA256SUMS
+          check() {
+            cd "$RUNNER_TEMP/$1"
+            [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$2" ]] || { echo "::error::$1/SHA256SUMS changed."; exit 1; }
+            sha256sum --check --strict SHA256SUMS
+          }
+          check files "$SUMS_FILES"
+          check list "$SUMS_LIST"
 
-      - name: Push the tested image by its digest
+      # skopeo sends both images by digest and then the list, which alone gets the tag.
+      - name: Push the tested images by their digests and the list under the tag
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
+          LIST: ${{ needs.list.outputs.list }}
+          AMD64: ${{ needs.build.outputs.manifest-amd64 }}
+          ARM64: ${{ needs.build.outputs.manifest-arm64 }}
         run: |
           set -euo pipefail
+          archive="oci-archive:$RUNNER_TEMP/list/prks-image-list.oci.tar"
+          named="$(skopeo inspect --raw "$archive" | jq -r '[.manifests[] | .platform.architecture + "=" + .digest] | join(" ")')"
+          [[ "$named" == "amd64=$AMD64 arm64=$ARM64" ]] || { echo "::error::The list names $named, not the tested images."; exit 1; }
           printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           if skopeo inspect --raw "docker://$IMAGE:$VERSION" > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/inspect.log"; then
             existing="sha256:$(sha256sum < "$RUNNER_TEMP/existing.json" | cut -d' ' -f1)"
-            [[ "$existing" == "$MANIFEST" ]] || { echo "::error::$IMAGE:$VERSION exists as $existing; a version is published once."; exit 1; }
+            [[ "$existing" == "$LIST" ]] || { echo "::error::$IMAGE:$VERSION exists as $existing; a version is published once."; exit 1; }
           elif ! grep -qiE 'manifest unknown|name unknown' "$RUNNER_TEMP/inspect.log"; then
             cat "$RUNNER_TEMP/inspect.log"
             echo "::error::Cannot tell whether $IMAGE:$VERSION exists."
             exit 1
           fi
-          skopeo copy --preserve-digests --retry-times 3 \
-            "oci-archive:$RUNNER_TEMP/release/prks-image.oci.tar" "docker://$IMAGE:$VERSION"
-          pushed="sha256:$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)"
-          [[ "$pushed" == "$MANIFEST" ]] || { echo "::error::Registry holds $pushed, not $MANIFEST."; exit 1; }
+          skopeo copy --preserve-digests --all --retry-times 3 "$archive" "docker://$IMAGE:$VERSION"
+          holds() {
+            pushed="sha256:$(skopeo inspect --raw "docker://$IMAGE$1" | sha256sum | cut -d' ' -f1)"
+            [[ "$pushed" == "$2" ]] || { echo "::error::Registry holds $pushed, not $2."; exit 1; }
+          }
+          holds "@$AMD64" "$AMD64"
+          holds "@$ARM64" "$ARM64"
+          holds ":$VERSION" "$LIST"
 
-      - name: Attest the image's build provenance
+      - name: Attest the build provenance of the list
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ needs.build.outputs.manifest }}
+          subject-digest: ${{ needs.list.outputs.list }}
+          push-to-registry: true
+
+      - name: Attest the build provenance of the amd64 image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.build.outputs.manifest-amd64 }}
+          push-to-registry: true
+
+      - name: Attest the build provenance of the arm64 image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.build.outputs.manifest-arm64 }}
           push-to-registry: true
 
       - name: Attest the release files' build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            ${{ runner.temp }}/release/prks-*-source.tar.gz
-            ${{ runner.temp }}/release/prks-${{ needs.candidate.outputs.version }}.tar.gz
-            ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+            ${{ runner.temp }}/files/prks-*-source.tar.gz
+            ${{ runner.temp }}/files/prks-${{ needs.candidate.outputs.version }}.tar.gz
+            ${{ runner.temp }}/sbom/prks-runtime-amd64.spdx.json
+            ${{ runner.temp }}/sbom/prks-runtime-arm64.spdx.json
 
       - name: Write the checksums of the published files
         id: published
         env:
           VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
+          LIST: ${{ needs.list.outputs.list }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/published"
           mkdir "$out"
-          cp "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/release/prks-$VERSION.tar.gz" \
-            "$RUNNER_TEMP/release/image-digest.txt" \
-            "$RUNNER_TEMP/sbom/prks-runtime.spdx.json" "$out/"
+          cp "$RUNNER_TEMP/files/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/files/prks-$VERSION.tar.gz" \
+            "$RUNNER_TEMP/list/image-digest.txt" \
+            "$RUNNER_TEMP/sbom/prks-runtime-amd64.spdx.json" "$RUNNER_TEMP/sbom/prks-runtime-arm64.spdx.json" "$out/"
           cd "$out"
-          [[ "$(cat image-digest.txt)" == "$MANIFEST" ]] || { echo "::error::image-digest.txt is not $MANIFEST."; exit 1; }
-          sha256sum -- "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS
+          [[ "$(cat image-digest.txt)" == "$LIST" ]] || { echo "::error::image-digest.txt is not $LIST."; exit 1; }
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           cat SHA256SUMS
           echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
@@ -472,52 +645,59 @@ jobs:
           SHA: ${{ needs.candidate.outputs.sha }}
           TAG: ${{ needs.candidate.outputs.tag }}
           PRERELEASE: ${{ needs.candidate.outputs.prerelease }}
-          VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/published"
-          flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file "$RUNNER_TEMP/release/release-notes.md")
+          flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file "$RUNNER_TEMP/list/release-notes.md")
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
-            "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" -- *
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   verify:
-    name: Verify the published release
-    needs: [candidate, build, publish]
-    runs-on: ubuntu-24.04
+    name: Verify the published release (${{ matrix.processor }})
+    needs: [candidate, build, list, publish]
+    runs-on: ${{ matrix.processor == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: read
       attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [amd64, arm64]
     steps:
       - name: Checkout the candidate's test scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify the image, its provenance and a fresh start
+      # A user pins the list, and the computer picks the image for its processor.
+      - name: Verify the list, the image, their provenance and a fresh start
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
+          LIST: ${{ needs.list.outputs.list }}
+          MANIFEST: ${{ needs.build.outputs[format('manifest-{0}', matrix.processor)] }}
+          PROCESSOR: ${{ matrix.processor }}
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          gh attestation verify "oci://$IMAGE@$LIST" --repo "$GITHUB_REPOSITORY"
           gh attestation verify "oci://$IMAGE@$MANIFEST" --repo "$GITHUB_REPOSITORY"
-          docker pull "$IMAGE@$MANIFEST"
-          [[ "$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE@$MANIFEST")" == "$IMAGE@$MANIFEST" ]]
-          bash scripts/ci/runtime_smoke.sh "$IMAGE@$MANIFEST"
+          docker pull "$IMAGE@$LIST"
+          [[ "$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE@$LIST")" == "$IMAGE@$LIST" ]]
+          [[ "$(docker image inspect --format '{{.Architecture}}' "$IMAGE@$LIST")" == "$PROCESSOR" ]]
+          bash scripts/ci/runtime_smoke.sh "$IMAGE@$LIST"
 
       - name: Verify the release files and their provenance
+        if: matrix.processor == 'amd64'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.candidate.outputs.tag }}
           SUMS: ${{ needs.publish.outputs.sums }}
           SHA: ${{ needs.candidate.outputs.sha }}
           VERSION: ${{ needs.candidate.outputs.version }}
-          MANIFEST: ${{ needs.build.outputs.manifest }}
+          LIST: ${{ needs.list.outputs.list }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/published"
@@ -525,8 +705,8 @@ jobs:
           cd "$dir"
           [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]] || { echo "::error::SHA256SUMS changed."; exit 1; }
           sha256sum --check --strict SHA256SUMS
-          python3 "$GITHUB_WORKSPACE/scripts/release/release.py" published --version "$VERSION" --manifest "$MANIFEST"
-          gh attestation verify prks-runtime.spdx.json --repo "$GITHUB_REPOSITORY"
-          gh attestation verify "prks-$VERSION-source.tar.gz" --repo "$GITHUB_REPOSITORY"
-          gh attestation verify "prks-$VERSION.tar.gz" --repo "$GITHUB_REPOSITORY"
+          python3 "$GITHUB_WORKSPACE/scripts/release/release.py" published --version "$VERSION" --list "$LIST"
+          for file in prks-runtime-amd64.spdx.json prks-runtime-arm64.spdx.json "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz"; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SHA" ]]

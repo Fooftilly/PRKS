@@ -5,10 +5,11 @@ name: Deployment validation
 # the base commit's scripts/ci/deploy_scope.py and fails closed: any doubt
 # runs both jobs. "Deployment validation gate" is the one required check and
 # reports success only after both jobs pass, or after both skip on a verified
-# irrelevant change. A relevant change waits for the label full-e2e: until
-# then both jobs skip and the required check stays missing. A change of the
-# image Python series also upgrades a Library from the base image. Master runs
-# both nightly from master-ci.yml.
+# irrelevant change. Each job runs on a machine of each processor that the image
+# supports, never through emulation. A relevant change waits for the label
+# full-e2e: until then both jobs skip and the required check stays missing. A
+# change of the image Python series also upgrades a Library from the base
+# image. Master runs both nightly from master-ci.yml.
 on:
   pull_request:
     branches:
@@ -137,7 +138,7 @@ jobs:
         run: echo "This run skips the deployment jobs."
 
   runtime:
-    name: Docker runtime startup and API smoke
+    name: Docker runtime startup and API smoke (${{ matrix.processor }})
     needs: [scope, review-gate]
     if: >-
       !cancelled() &&
@@ -145,13 +146,21 @@ jobs:
       needs.scope.outputs.run == 'true' &&
       needs.scope.outputs.held != 'true' &&
       needs.review-gate.outputs.defer != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.processor == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [amd64, arm64]
     steps:
       - name: Checkout exact code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Require a file of every locked package for each processor
+        if: matrix.processor == 'amd64'
+        run: python3 scripts/dependency_gate.py --wheels
 
       - name: Build production runtime image
         shell: bash
@@ -162,6 +171,14 @@ jobs:
       - name: Start production image and validate application API
         shell: bash
         run: bash scripts/ci/runtime_smoke.sh prks-ci-runtime-smoke:latest
+
+      # Landlock and the system call filter have rules for each processor. These
+      # tests fail, never skip, where the child cannot be confined.
+      - name: Test the restricted child process inside the image
+        shell: bash
+        run: >-
+          docker run --rm --volume "$PWD/tests:/app/tests:ro" --entrypoint python prks-ci-runtime-smoke:latest
+          -B -m unittest -v tests.test_restricted_process.ConfinementTests tests.test_restricted_process.FailClosedTests
 
       # A Python migration must keep the Libraries of the image it replaces.
       # As in the scope job, the base commit's classifier decides; any doubt,
@@ -191,7 +208,7 @@ jobs:
           bash scripts/release/upgrade_check.sh "${expect[@]}" prks-ci-base:latest prks-ci-runtime-smoke:latest
 
   compose:
-    name: PostgreSQL Compose acceptance (${{ matrix.part }})
+    name: PostgreSQL Compose acceptance (${{ matrix.part }}, ${{ matrix.processor }})
     needs: [scope, review-gate]
     if: >-
       !cancelled() &&
@@ -199,12 +216,13 @@ jobs:
       needs.scope.outputs.run == 'true' &&
       needs.scope.outputs.held != 'true' &&
       needs.review-gate.outputs.defer != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.processor == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         part: [restarts, credentials]
+        processor: [amd64, arm64]
     steps:
       - name: Checkout exact commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
