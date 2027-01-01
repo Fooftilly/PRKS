@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
@@ -348,8 +349,25 @@ function transcribe(): void {
 
 const list = ref<InstanceType<typeof PageTours> | null>(null)
 const body = ref<HTMLElement | null>(null)
-/** The panel stood over a part of a narrow pane before the tour began. */
+/** A running tour took the place of the open panel in a narrow pane. */
 let hidPanel = false
+const narrow = ref(false)
+const isNarrow = (): boolean => !!body.value && getComputedStyle(body.value).flexDirection === 'column'
+useResizeObserver(body, () => { narrow.value = isNarrow() })
+function hidePanel(): void {
+  if (!panel.value) return
+  panel.value = false
+  hidPanel = true
+}
+function bringPanelBack(): void {
+  if (hidPanel) panel.value = true
+  hidPanel = false
+}
+watch(narrow, (now) => {
+  if (!tours.running.value) return
+  if (now) hidePanel()
+  else bringPanelBack()
+})
 let drawnRun: typeof tours.running.value = null
 const viewNow = (): TourView | null => (matrix.value && stage.value
   ? { asset_id: current.value, box: viewBox(matrix.value, { width: stage.value.clientWidth, height: stage.value.clientHeight }) } : null)
@@ -383,10 +401,7 @@ function startTour(tour: PictureTour): void {
     return
   }
   marking.cancel()
-  if (panel.value && body.value && getComputedStyle(body.value).flexDirection === 'column') {
-    panel.value = false
-    hidPanel = true
-  }
+  if (isNarrow()) hidePanel()
   run.value += 1
   tours.running.value = { tour: tour.id, at: 0 }
   // The picture has its new size then.
@@ -410,8 +425,7 @@ function endTour(): void {
   if (!now) return
   tours.running.value = null
   dropView()
-  if (hidPanel) panel.value = true
-  hidPanel = false
+  bringPanelBack()
 }
 function endHere(): void {
   const id = tours.now.value?.tour.id
