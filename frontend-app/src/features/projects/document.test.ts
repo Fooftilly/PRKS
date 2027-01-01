@@ -196,6 +196,12 @@ describe('noteUnder', () => {
     expect(noteUnder(`[see https://example.org][year] ${written} [year]${more}`, 2, 'n2')).toBe(`[see https://example.org][n2-year] ${written} [year][n2-year]${under}`)
   })
 
+  it('leaves formulas as they are, and reads a heading after one', () => {
+    const formulas = '$[a] + x[^1]$ $$[a]$$\n\n$$\n# [a]\n=\n[^1]\n$$\n'
+    expect(noteUnder(`${formulas}Text\n===\n\n$$ open\n\n# A\n\n[a]: /a\n\n[^1]: n`, 1, 'n2')).toBe(
+      `${formulas}## Text\n\n$$ open\n\n## A\n\n[n2-a]: /a\n\n[^n2-1]: n`)
+  })
+
   it('finds the short names in lines that follow each other', () => {
     expect(noteUnder('[A] [B] [C]\n\n[A]: /a\n"Title"\n[B]:\n/b\n> [C]: /c\n\ntext\n[D]: d', 2, 'n2')).toBe(
       '[A][n2-A] [B][n2-B] [C][n2-C]\n\n[n2-A]: /a\n"Title"\n[n2-B]:\n/b\n> [n2-C]: /c\n\ntext\n[D]: d')

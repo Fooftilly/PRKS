@@ -2,6 +2,7 @@ import { prksApiRequest } from '../../api/http'
 import type { ProjectDetail, ProjectLink } from '../../api/projects'
 import { t } from '../../i18n'
 import { codeLines, noteLines } from '../../note-markdown/code-blocks'
+import { INLINE_FORMULA, LONG_FORMULA } from '../../note-markdown/formulas'
 import { escapeMarkdown } from '../note-export/markdown'
 import type { NoteLink, NotePart, PartedSource } from '../note-export/source'
 import { readNoteText, type NoteText } from '../notes/records'
@@ -35,10 +36,12 @@ const label = (text: string) => `**${oneLine(text)}**`
 /** What comes before the text of a line in quotes, lists and footnotes. */
 const BOXES = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]+\]:))*[ \t]*/
 const SPAN = '(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[^])*?(?<!`)\\1(?!`)'
-/** Escaped signs, code, tags, addresses and the titles after them: a sign in them names nothing. */
+/** Escaped signs, code, formulas, tags, addresses and the titles after them: a sign in them names nothing. */
 const LITERAL = [
   /\\[^\n]/.source,
   SPAN,
+  LONG_FORMULA,
+  INLINE_FORMULA,
   /https?:\/\/(?:[^\s<>[\]]|\[[^\s<>[\]]*\])*/.source,
   /(?:(?<=\]\()|(?<=^[ \t>*+\-\d.)]*\[(?:\\[^]|[^[\]\\])*\]:)(?=\s*[^\s[]))\s*(?:<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?/.source,
   /<[a-z/!][^<>]*>/.source,
@@ -54,6 +57,20 @@ const GOES_ON = new RegExp(`^(?:${TARGET}|${TITLE}[ \\t]*$)`)
 /** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
 const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|\\[\\^[^\\]\\s]+\\]|${LABEL}(\\[\\]|:)?`, 'gim')
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+const LONG = new RegExp(`^${LONG_FORMULA}[ \\t]*$`, 'm')
+
+/** The lines of the formulas that have their lines for themselves. */
+function formulaLines(lines: readonly string[], code: readonly boolean[]): Set<number> {
+  const inside = new Set<number>()
+  lines.forEach((line, at) => {
+    const rest = line.slice(BOXES.exec(line)![0].length)
+    if (inside.has(at) || code[at] || !rest.startsWith('$$')) return
+    const found = LONG.exec([rest, ...lines.slice(at + 1)].join('\n'))
+    if (found?.index === 0) found[0].split('\n').forEach((_line, after) => inside.add(at + after))
+  })
+  return inside
+}
 
 /** The text of the heading that `line` underlines, with the boxes around it. */
 function underlined(paragraph: readonly string[], line: string): [boxes: string, words: string] | null {
@@ -79,7 +96,13 @@ export function noteUnder(text: string, level: number, name: string): string {
   let paragraph = 0
   /** Whether all lines of the paragraph so far give addresses for short names. */
   let defining = false
+  const formula = formulaLines(lines, code)
   lines.forEach((line, at) => {
+    if (formula.has(at)) {
+      paragraph = out.push(line)
+      defining = false
+      return
+    }
     const boxes = code[at] ? '' : BOXES.exec(line)![0]
     const rest = line.slice(boxes.length)
     for (const [, id] of boxes.matchAll(/\[\^([^\]\s]+)\]:/g)) footnotes.add(id!)
