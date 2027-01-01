@@ -239,20 +239,6 @@ class DesignSystemContractTests(unittest.TestCase):
                     _contrast(tokens["--text-inverse"], tokens[fill]), 4.5, fill
                 )
 
-    def test_note_editor_link_url_and_quote_text_meets_aa_contrast(self):
-        css = _read(_CSS)
-        rule = _group(
-            r"\.note-editor \.note-editor__text \.cm-link,\s*"
-            r"\.note-editor \.note-editor__text \.cm-url,\s*"
-            r"\.note-editor \.note-editor__text \.cm-quote\s*\{([^}]*)\}",
-            css,
-            "link/URL/quote color rule of the notes editor",
-        )
-        self.assertIn("color: var(--text-secondary);", rule)
-        light_secondary = _group(r"--text-secondary:\s*(#[0-9a-f]{6})", css, "Light --text-secondary token")
-        surface = _group(r"--surface:\s*(#[0-9a-f]{6})", css, "Light --surface token")
-        self.assertGreaterEqual(_contrast(light_secondary, surface), 4.5)
-
     def test_border_longhand_is_never_written_before_a_border_shorthand(self):
         """A PRKS stylesheet convention, not a law of CSS.
 

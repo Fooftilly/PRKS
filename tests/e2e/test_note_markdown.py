@@ -168,6 +168,31 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
 
+    def test_links_and_quotes_of_the_source_can_be_read_in_both_themes(self):
+        _server, page = self.start("See [words](https://example.org)\n\n> A quote")
+        for theme in ("light", "dark"):
+            page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+            for part in (".cm-link", ".cm-url", ".cm-quote"):
+                with self.subTest(theme=theme, part=part):
+                    self.assertGreaterEqual(page.locator(f".cm-line {part}").first.evaluate(CONTRAST), 4.5)
+
+    def test_a_paste_changes_nothing_under_the_preview(self):
+        _server, page = self.start("one")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.focus()")
+        page.keyboard.press("Meta+P" if MAC else "Control+P")
+        page.locator(PREVIEW).wait_for()
+        paste = """() => {
+            const data = new DataTransfer();
+            data.setData('text/html', '<b>bold</b>');
+            data.setData('text/plain', 'bold');
+            document.querySelector('.cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        }"""
+        page.evaluate(paste)
+        self.assertEqual(page.evaluate(VALUE), "one")
+        page.keyboard.press("Meta+P" if MAC else "Control+P")
+        page.evaluate(paste)
+        self.assertIn("**bold**", page.evaluate(VALUE))
+
     def test_an_input_method_writes_a_word_once_and_undo_takes_it_back(self):
         _server, page = self.start("- one")
         page.evaluate("""() => {

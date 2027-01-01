@@ -143,7 +143,7 @@ function takeBlock(text: NoteText, { first, last, fences }: CodeBlock): void {
 }
 
 const ITEM = /^(\s*)(>[> ]*|[*+-] \[[xX ]\]\s|[*+-]\s|(\d+)([.)])(?=\s))(\s*)/
-const EMPTY_ITEM = /^(\s*)(>[> ]*|[*+-] \[[xX ]\]|[*+-]|(\d+)[.)])(\s*)$/
+const EMPTY_ITEM = /^\s*(?:>[> ]*|[*+-] \[[xX ]\]|[*+-]|\d+[.)])$/
 
 /** Enter in a list or a quote starts the next item. In an empty item it ends the list. False: no item stands here. */
 export function continueList(text: NoteText): boolean {
@@ -152,7 +152,7 @@ export function continueList(text: NoteText): boolean {
   const item = ITEM.exec(line)
   if (!item || text.getSelection() || !line.slice(0, caret.ch).trim() || text.formatsAt(caret).has('code')) return false
   text.operation(() => {
-    if (EMPTY_ITEM.test(line)) {
+    if (EMPTY_ITEM.test(line.trimEnd())) {
       replaceLine(text, caret.line, '')
       text.replaceSelection('\n', 'type')
       return

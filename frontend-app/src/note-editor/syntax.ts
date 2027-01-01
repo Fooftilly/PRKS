@@ -4,6 +4,9 @@ import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewU
 import { GFM, parser as commonmark, type MarkdownConfig } from '@lezer/markdown'
 import type { MarkedFormat, NoteFormat } from './types'
 
+/** For each text that is read: how far a closing bracket was looked for, and where the first one stands. */
+const closings = new WeakMap<object, { from: number; at: number }>()
+
 /** `[[…]]` names a record. Without this, Markdown reads its inner brackets as a link of its own. */
 const wikiLink: MarkdownConfig = {
   defineNodes: ['WikiLink'],
@@ -12,8 +15,16 @@ const wikiLink: MarkdownConfig = {
     before: 'Link',
     parse(cx, next, pos) {
       if (next !== 91 || cx.char(pos + 1) !== 91) return -1
-      const end = /^\[\[[^\]\n]+\]\]/.exec(cx.slice(pos, cx.end))
-      return end ? cx.addElement(cx.elt('WikiLink', pos, pos + end[0].length)) : -1
+      const from = pos + 2
+      let closing = closings.get(cx)
+      if (!closing || from < closing.from || from > closing.at) {
+        let at = from
+        while (at < cx.end && cx.char(at) !== 93) at += 1
+        closings.set(cx, closing = { from, at })
+      }
+      const { at } = closing
+      if (at === from || cx.char(at) !== 93 || cx.char(at + 1) !== 93 || cx.slice(from, at).includes('\n')) return -1
+      return cx.addElement(cx.elt('WikiLink', pos, at + 2))
     },
   }],
 }

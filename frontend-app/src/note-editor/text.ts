@@ -28,7 +28,8 @@ interface Added { id: number; from: number; to: number; look: Decoration }
 const addMark = StateEffect.define<Added>({
   map: (added, changes) => ({ ...added, from: changes.mapPos(added.from), to: changes.mapPos(added.to) }),
 })
-const dropMark = StateEffect.define<number>()
+/** One mark, or all of them. */
+const dropMark = StateEffect.define<number | null>()
 
 const markField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -36,7 +37,7 @@ const markField = StateField.define<DecorationSet>({
     let next = marks.map(transaction.changes)
     for (const effect of transaction.effects) {
       if (effect.is(addMark)) next = next.update({ add: [effect.value.look.range(effect.value.from, effect.value.to)] })
-      if (effect.is(dropMark)) next = next.update({ filter: (_from, _to, { spec }) => spec.markId !== effect.value })
+      if (effect.is(dropMark)) next = next.update({ filter: (_from, _to, { spec }) => effect.value !== null && spec.markId !== effect.value })
     }
     return next
   },
@@ -85,10 +86,15 @@ export class EditorText implements NoteText {
 
   private keepOwn(transaction: Transaction): void {
     const { changes } = transaction
-    const places = this.own.map(({ from, to }) => ({ from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) }))
-    if (transaction.annotation(Transaction.addToHistory) !== false) {
-      changes.iterChangedRanges((_fromA, _toA, from, to) => { places.push({ from, to }) })
-    }
+    const here = transaction.annotation(Transaction.addToHistory) !== false
+    let places = this.own.map(({ from, to }) => ({ from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) }))
+    changes.iterChangedRanges((_fromA, _toA, from, to) => {
+      if (here) places.push({ from, to })
+      // Foreign words inside of the own ones are not own.
+      else if (from < to) places = places.flatMap((place) => from >= place.to || to <= place.from ? [place] : [
+        ...(place.from < from ? [{ from: place.from, to: from }] : []), ...(to < place.to ? [{ from: to, to: place.to }] : []),
+      ])
+    })
     places.sort((a, b) => a.from - b.from)
     this.own = []
     for (const place of places) {
@@ -150,6 +156,8 @@ export class EditorText implements NoteText {
   }
 
   setValue(text: string): void {
+    // A place in the old text means nothing in the new one.
+    this.view.dispatch({ effects: dropMark.of(null) })
     this.change(0, this.state.doc.length, text, 'set', 0)
     this.view.scrollDOM.scrollTop = 0
   }
@@ -392,7 +400,7 @@ export class EditorText implements NoteText {
     this.settle()
     const caret = this.view.coordsAtPos(this.view.state.selection.main.head)
     const box = this.view.scrollDOM.getBoundingClientRect()
-    return !!caret && caret.bottom > box.top && caret.top < box.bottom
+    return !!caret && caret.top >= box.top && caret.bottom <= box.bottom
   }
 
   topLine(): TopLine {

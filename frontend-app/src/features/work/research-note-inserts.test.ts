@@ -47,6 +47,7 @@ beforeAll(() => {
   for (const source of [researchLinksSource, ownerResourceSource, tabContextSource, noteSaveSource, syncReconcileSource, noteStateSource, workNotesStateSource, worksSource]) page.eval(source)
 })
 
+const open: ReturnType<typeof openNoteEditor>[] = []
 beforeEach(() => {
   vi.stubGlobal('prksIcon', () => '')
   vi.stubGlobal('prksRefreshIcons', () => {})
@@ -61,13 +62,16 @@ beforeEach(() => {
 afterEach(() => {
   page.prksCloseResearchPicker()
   page.prksDestroyAllTabContexts()
+  open.splice(0).forEach((made) => made.destroy())
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
 
 /** An editor with its caret at the end of the text. */
 function editor(text: string): Editor {
-  const cm = openNoteEditor(text).codemirror
+  const made = openNoteEditor(text)
+  open.push(made)
+  const cm = made.codemirror
   cm.setCursor(cm.posFromIndex(text.length))
   return cm
 }

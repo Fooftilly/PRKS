@@ -105,6 +105,15 @@ describe('Undo', () => {
     codemirror.undo()
     expect(codemirror.getValue()).toBe('Theirs')
   })
+
+  it('goes on when another window takes its own words back', () => {
+    const { codemirror } = start('')
+    codemirror.replaceRange('ab', { line: 0, ch: 0 })
+    codemirror.applyForeign([{ from: 1, to: 1, text: 'X' }])
+    codemirror.applyForeign([{ from: 1, to: 2, text: '' }])
+    codemirror.undo()
+    expect(codemirror.getValue()).toBe('')
+  })
 })
 
 describe('marks', () => {
@@ -117,6 +126,14 @@ describe('marks', () => {
     expect(mark.find()).toEqual({ line: 0, ch: 3 })
     mark.clear()
     expect(mark.find()).toBeUndefined()
+  })
+
+  it('loses all of them when another note takes the place', () => {
+    const { codemirror } = start('text')
+    const first = codemirror.setBookmark({ line: 0, ch: 0 }, document.createElement('b'))
+    const last = codemirror.markText({ line: 0, ch: 0 }, { line: 0, ch: 2 })
+    codemirror.setValue('a recovered draft')
+    expect([first.find(), last.find(), document.querySelector('.cm-line b')]).toEqual([undefined, undefined, null])
   })
 
   it('moves marked text, and loses it with its text', () => {

@@ -65,8 +65,10 @@ function pasteKey(event: KeyboardEvent) {
 function paste(event: ClipboardEvent) {
   const plain = plainPaste
   plainPaste = false
-  const cm = props.currentEditor()?.codemirror
-  if (plain || !cm || !(event.target instanceof Element) || !event.target.closest('.cm-content')) return
+  const editor = props.currentEditor()
+  const cm = editor?.codemirror
+  // The preview covers the text.
+  if (plain || !cm || editor.isPreviewActive() || !(event.target instanceof Element) || !event.target.closest('.cm-content')) return
   const pictures = cm.isReadOnly() ? [] : picturesIn(event.clipboardData)
   if (!pictures.length && !pasteIntoNote(cm, event.clipboardData)) return
   event.preventDefault()

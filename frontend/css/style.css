@@ -16999,7 +16999,8 @@ a.prks-project-link__title:focus-visible {
 
 .note-editor .note-editor__text .cm-editor {
     flex: 1;
-    min-height: 120px;
+    /* One line stays in the lowest pane. */
+    min-height: 2.5em;
 }
 
 /* The caret shows the focus. */
@@ -17254,11 +17255,6 @@ a.prks-project-link__title:focus-visible {
 .document-view--work .work-notes-pane[data-notes-keyboard] :is(.work-annotation-sync-status__conflict, .editor-recovery-notice__row),
 .document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice:not(:has([data-prks-role="editor-recovery-unprotected"])) {
     display: none;
-}
-
-/* Above the keyboard the text must shrink to the frame. */
-.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .note-editor__text .cm-editor {
-    min-height: 0;
 }
 
 @media (any-pointer: coarse) {

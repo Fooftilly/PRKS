@@ -245,6 +245,21 @@ def remove_outputs(root: Path, rels: tuple[str, ...]) -> None:
             path.unlink()
 
 
+def remove_former_outputs(root: Path, record: object) -> None:
+    """Delete what the last build of an island wrote, by its record in the stamp."""
+    files = record.get("files") if isinstance(record, dict) else None
+    frontend = (root / "frontend").resolve()
+    for rel in files if isinstance(files, dict) else ():
+        path = root / rel
+        if not path.resolve().is_relative_to(frontend):
+            continue
+        path.unlink(missing_ok=True)
+        folder = path.parent
+        while folder.resolve() != frontend and folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+            folder = folder.parent
+
+
 def run_island_build(root: Path, island: Island, npm: str) -> None:
     prefix = str(root / island.directory)
     install = [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", prefix]
@@ -353,6 +368,8 @@ def build(root: Path, islands: tuple[Island, ...], npm: str, node: str, *, clean
         if current:
             print(f"up to date: {island.name}", flush=True)
             continue
+        # The artifact gate refuses files of a package that the island no longer brings.
+        remove_former_outputs(root, record)
         # A failed build leaves the island out of the stamp, so a check fails.
         records.pop(island.name, None)
         stamp["final"] = {}
