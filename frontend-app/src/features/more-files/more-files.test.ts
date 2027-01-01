@@ -237,6 +237,17 @@ it('reads the main file again after another member replaced it, so that the next
     { asset_id: id(1), instead_of: id(99), changed: 1 }, { asset_id: id(1), instead_of: id(98), changed: 5 }])
 })
 
+it('goes on in a further recording where the member stopped on another device', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const open = vi.fn((_id: string, left: unknown) => left)
+  vi.stubGlobal('prksReadingPlaces', { open, save: vi.fn() })
+  const recording = { url: '/x', format: 'mp3', content_type: 'audio/mpeg', byte_size: 9, duration_ms: 600_000, bars: null, transcripts: [], changed: 0, left_out: false, cover: null, marks: [] }
+  const talk = file(7, { name: 'talk.mp3', kind: 'sound', recording, reading_place: { page: 121, read_at: '2027-01-01T10:00:00.000000Z' } } as never)
+  const pane = mount(FilePane, { attachTo: document.body, props: { workId: work, file: talk, title: 'Letters' } })
+  expect(open).toHaveBeenCalledWith(id(7), talk.reading_place)
+  expect(pane.text()).toContain('2:00')
+})
+
 it('asks before a mark that is being typed goes with its file', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const leave = vi.fn(async () => false)

@@ -24,7 +24,7 @@ from backend.domain.objects.content_url import asset_content_url
 from backend.domain.passages import passages
 from backend.domain.research import arguments
 from backend.domain.search import text as search_text
-from backend.domain.works import metadata, recordings, revisions, source_rules
+from backend.domain.works import metadata, reading_places, recordings, revisions, source_rules
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 if TYPE_CHECKING:
@@ -112,6 +112,9 @@ ON CONFLICT (asset_id) DO NOTHING
 """
 
 
+_RECORDING_KINDS = (media_files.SOUND_KIND, media_files.VIDEO_KIND)
+
+
 class Invalid(ValueError):
     """A name that no file can have."""
 
@@ -147,7 +150,8 @@ def state(scope: LibraryScope, work_id: str) -> dict[str, Any]:
         "passages": int(row["passages"]),
         "made": row["made"],
         "may_be_main": row["kind"] in _MAIN_KINDS,
-        "recording": recordings.measures(scope, row) if row["kind"] in (media_files.SOUND_KIND, media_files.VIDEO_KIND) else None,
+        "recording": recordings.measures(scope, row) if row["kind"] in _RECORDING_KINDS else None,
+        "reading_place": reading_places.place_of(scope, row["id"]) if row["kind"] in _RECORDING_KINDS else None,
     } for row in scope.execute(_FILES_SQL, {"work_id": work_id}).fetchall()]}
 
 
