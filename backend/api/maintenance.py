@@ -105,7 +105,8 @@ def _lookup_reason(exc: BaseException) -> str:
 # -- backup -----------------------------------------------------------------------------
 
 
-INCOMPLETE_BACKUP: Final = "This backup is not complete: the server does not have the files of some recordings."
+INCOMPLETE_BACKUP: Final = "This backup is not complete: the server does not have the files of some recordings or videos."
+WITHOUT_RECORDINGS: Final = "This backup is without recordings and videos."
 
 
 def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]], None], *,
@@ -144,9 +145,10 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
             if not run:
                 break
             token = uuid.UUID(run).hex
-            absent = 0 if without_recordings else int(progress.get("left_out_files") or 0)
+            absent = int(progress.get("left_out_files") or 0)
+            why = WITHOUT_RECORDINGS if without_recordings else INCOMPLETE_BACKUP
             write_line({"phase": "ready", "percent": 100, "token": token,
-                        "warnings": [f"{INCOMPLETE_BACKUP} Files: {absent}."] if absent else []})
+                        "warnings": [f"{why} Files: {absent}."] if absent else []})
             return
         if state not in ("queued", "running"):
             break
