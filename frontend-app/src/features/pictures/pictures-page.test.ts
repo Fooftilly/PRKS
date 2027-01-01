@@ -1,6 +1,6 @@
 import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import type { PicturePage, PictureRegion, PicturesFrom } from '../../api/pictures'
 import { assessDetailEditLeave, detailEditOwnerKey, type EditOwner } from '../detail-edit-leave'
 import { prksQueryClient } from '../../query/client'
@@ -1212,6 +1212,25 @@ describe('the transcription', () => {
     expect(asked.some(({ path }) => path.endsWith('/transcriptions'))).toBe(false)
   })
 
+  it('says that a text was not saved when its page is open again', async () => {
+    const pane = await open([page('A'), page('B')])
+    await press(pane, '[data-write]')
+    await field(pane).setValue('Dear Sir')
+    let lose: () => void = () => {}
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((_resolve, reject) => { lose = () => reject(new TypeError('offline')) }) as never : null)
+    await pane.get('.page-text form').trigger('submit')
+    await press(pane, '[data-page="B"]')
+    lose()
+    await flushPromises()
+    expect(pane.find('.page-text [role="alert"]').exists()).toBe(false)
+    await press(pane, '[data-page="A"]')
+    expect(pane.get('.page-text [role="alert"]').text()).toContain('could not save the text')
+    answer = ({ path }) => (path.endsWith('/transcription') ? json({ pages: [page('A', { transcription_revision: 1 }), page('B')] }) : null)
+    await pane.get('.page-text form').trigger('submit')
+    await flushPromises()
+    expect(pane.find('.page-text [role="alert"]').exists()).toBe(false)
+  })
+
   it('shows another text that came first, and lets the user choose', async () => {
     const pane = await open([page('A')])
     await press(pane, '[data-write]')
@@ -1398,6 +1417,16 @@ describe('the transcription', () => {
     await vi.waitFor(() => expect(now(pane)).toBe('P130'))
     expect(pane.get('[data-transcription] mark').text()).toBe('list')
     expect(hunts.map((asked) => [asked[0], asked.length])).toEqual([['P0', 100], ['P60', 100], ['P120', 100]])
+  })
+
+  it('scrolls to the place where the words of a phrase stand together', async () => {
+    const shown: string[] = []
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { shown.push(this.textContent) }
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'The first edition.\n\nThe first list', 1]) : null)
+    await open([page('A', { transcription_revision: 1 })], { found: ['first list'] })
+    await vi.waitFor(() => expect(shown).toContain('first list'))
+    expect(shown).not.toContain('first')
   })
 
   it('offers Retry when the page that the search found did not come', async () => {
