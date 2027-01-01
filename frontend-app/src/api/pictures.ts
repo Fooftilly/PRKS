@@ -143,9 +143,9 @@ export async function readMapPlaces(): Promise<MapPlace[]> {
     if (!places.length || offset >= total) return [...all.values()]
   }
 }
-/** The first places that lead to a record, and how many there are. */
-export async function readPlacesOf({ kind, id }: PlaceTarget, limit: number, signal?: AbortSignal): Promise<MapPlaces> {
-  return await prksApiRequest('/api/map-places', { query: { kind, id, limit: String(limit) }, signal }) as MapPlaces
+/** At most `limit` places that lead to a record, behind the first `offset`, and how many there are. */
+export async function readPlacesOf({ kind, id }: PlaceTarget, limit: number, offset: number, signal?: AbortSignal): Promise<MapPlaces> {
+  return await prksApiRequest('/api/map-places', { query: { kind, id, limit: String(limit), offset: String(offset) }, signal }) as MapPlaces
 }
 
 /** `revision` is 0 for the first text of a page. */

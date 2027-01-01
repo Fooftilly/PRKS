@@ -25,7 +25,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import text as search_text
 from backend.domain.search.refresh import refresh_work_search
 from backend.domain.settings.highlight_meanings import COLORS
-from backend.domain.works import metadata, revisions
+from backend.domain.works import map_places, metadata, revisions
 from backend.domain.works.pictures import Invalid, NoSuchPictures, pages_of
 
 REGION_PREFIX = "RG"
@@ -195,6 +195,8 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
             count = scope.execute(_COUNT_SQL, values).fetchone()
             if count is not None and count["n"] >= REGIONS_MAX:
                 raise TooManyRegions
+        if now is not None and now["name"] and (now["name"], now["comment"]) != (name, wanted["comment"]):
+            map_places.tell_peers(scope, region_id)
         if scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone() is None:
             # Another picture has a region with this id.
             raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
@@ -218,6 +220,8 @@ def delete_region(db: Database, ctx: RequestContext, asset_id: str, region_id: s
             return pages_of(scope, held["manifestation_id"], [asset_id])
         if now["revision"] != revision:
             raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
+        if now["name"]:
+            map_places.tell_peers(scope, region_id)
         scope.execute(_DELETE_SQL, values)
         refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)

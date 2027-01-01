@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import uuid
 from typing import Any, Optional
+from unittest import mock
 
+from backend.db.database import Isolation
 from backend.domain.entity_ids import generate
+from backend.domain.works import map_places
 from tests.pg.test_picture_regions import RegionsTestCase
 
 POINT = {"shape": "point", "points": [0.25, 0.75]}
@@ -133,6 +136,7 @@ class MapPlaceTests(RegionsTestCase):
         for query in ("", f"kind=person&id={self.person}&"):
             rest = self.ok(self.get(f"/api/map-places?{query}limit=2&offset=2"))
             self.assertEqual(([one["name"] for one in rest["places"]], rest["total"]), (["Cellar"], 3))
+            self.assertEqual(self.ok(self.get(f"/api/map-places?{query}limit=2&offset=3")), {"places": [], "total": 3})
         for refused in ("limit=0", "limit=2001", "limit=x", "offset=-1", "offset=x"):
             self.assertEqual(self.get(f"/api/map-places?{refused}").status, 400)
 
@@ -156,6 +160,74 @@ class MapPlaceTests(RegionsTestCase):
         self.merge("works", "target_work_id", self.letter, copy)
         for region in (tower, bay):
             self.assertEqual(self.links(self.work, region["id"]), [("work", "Letter, copy"), ("person", "Luka Horvat II")])
+
+    def test_a_merge_makes_the_map_newer(self) -> None:
+        tower = self.place(self.first)
+        pairs = (("persons", "person", "target_person_id", self.person, self.made("persons", first_name="Luka", last_name="Horvat II")),
+                 ("works", "work", "target_work_id", self.letter, self.titled("Letter, copy", (90, 0, 90))))
+        for what, kind, name, source, target in pairs:
+            self.ok(self.link(self.first, tower["id"], kind, source))
+            page = self.pages(self.work)[0]
+            self.merge(what, name, source, target)
+            self.assertEqual(self.delete(self.first, tower["id"], self.one([page], tower["id"])["revision"]).status, 409, kind)
+            self.assertGreater(self.pages(self.work)[0]["changed"], page["changed"], kind)
+
+    def test_a_change_of_a_place_makes_its_other_maps_newer(self) -> None:
+        here, there = self.place(self.first), self.place(self.there, "Zollturm")
+        self.ok(self.same(self.first, here["id"], there["id"]))
+        shown = lambda: self.one(self.pages(self.work), here["id"])["revision"]
+        other = lambda: self.pages(self.other)[0]["changed"]
+        for change in (lambda: self.put(self.first, here["id"], shown(), name="Salt House", **POINT),
+                       lambda: self.put(self.first, here["id"], shown(), name="Salt House", comment="Burnt", **POINT),
+                       lambda: self.delete(self.first, here["id"], shown())):
+            before = other()
+            self.ok(change())
+            self.assertGreater(other(), before)
+
+    def test_a_link_that_is_there_changes_nothing_also_past_the_limit(self) -> None:
+        tower = self.place(self.first)
+        for target in (self.person, self.made("persons", first_name="Ana", last_name="Horvat")):
+            self.ok(self.link(self.first, tower["id"], "person", target))
+        with mock.patch.object(map_places, "LINKS_MAX", 1):
+            self.ok(self.link(self.first, tower["id"], "person", self.person))
+            self.assertEqual(self.link(self.first, tower["id"], "work", self.letter).status, 409)
+
+    def test_a_request_that_does_not_say_which_place_is_the_same_is_refused(self) -> None:
+        here, there = self.place(self.first), self.place(self.there, "Zollturm")
+        self.ok(self.same(self.first, here["id"], there["id"]))
+        self.assertEqual(self.send("PUT", f"/api/assets/{self.first}/regions/{here['id']}/same", {}).status, 400)
+        self.assertEqual(len(self.one(self.pages(self.work), here["id"])["same"]), 1)
+
+    def test_every_writer_of_links_runs_serializable(self) -> None:
+        seen: list[Any] = []
+        real = map_places.library_command
+
+        def traced(*args: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs.get("isolation"))
+            return real(*args, **kwargs)
+
+        here, there = self.place(self.first), self.place(self.there, "Zollturm")
+        with mock.patch.object(map_places, "library_command", traced):
+            self.ok(self.link(self.first, here["id"], "person", self.person))
+            self.ok(self.same(self.first, here["id"], there["id"]))
+            self.ok(self.link(self.first, here["id"], "person", self.person, "DELETE"))
+        self.assertEqual(seen, [Isolation.SERIALIZABLE] * 3)
+
+    def test_a_search_survives_more_words_on_a_map_than_a_search_document_holds(self) -> None:
+        self.place(self.first, "Quarantine Quay")
+        self.sql("UPDATE prks.manifestations SET abstract = 'About lazarets' WHERE work_id = %s", (self.work,))
+        self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment)"
+                 " SELECT library_id, 'RG-' || lpad(upper(to_hex(n)), 32, '0'), asset_id, 1000 + n, 'rect', '[0,0,1,1]', color,"
+                 " (SELECT left(string_agg(md5(n || '-' || i), ' '), 5000) FROM generate_series(1, 160) i)"
+                 " FROM prks.picture_regions, generate_series(1, 300) n")
+        self.mark(self.second, comment="The pages are read for the search again.")
+        self.assertEqual([self.found("lazarets"), self.found("quarantine")], [[(self.work, ["abstract"])], [(self.work, ["place"])]])
+
+    def test_a_search_tells_which_of_several_places_it_names(self) -> None:
+        self.place(self.first, "Z tower")
+        named = self.place(self.second, "A tower")
+        (row,) = self.ok(self.get("/api/search?q=tower"))
+        self.assertEqual([(one["text"], one["region_id"]) for one in row["matches"]], [("A tower", named["id"])])
 
     def test_a_place_after_many_long_comments_is_found(self) -> None:
         for number in range(11):

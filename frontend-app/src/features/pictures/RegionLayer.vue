@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import type { PictureRegion } from '../../api/pictures'
 import { REGION_INKS } from './region-colors'
-import type { Pin } from './pins'
+import { hangs, type Pin } from './pins'
 import { onScreen, pointsOf, screenBox, type Matrix, type RegionShape } from './region-shape'
 
 const props = defineProps<{
@@ -39,14 +39,15 @@ const pinPath = (width: number) => {
   const tip = Math.min(7, side)
   return ['M0 0L', -tip, '-9H', -side, 'A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side, '-9H', tip, 'Z'].join(' ')
 }
-const marks = computed(() => props.pins.map(({ at, label, width, regions }) => ({
-  id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`,
+const marks = computed(() => props.pins.map(({ at, label, width, down, regions }) => ({
+  id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`, turned: down ? 'scale(1 -1)' : undefined, middle: down ? 21 : -21,
   many: regions.length > 1, ids: regions.map(({ id }) => id).join(' '), ink: regions.length > 1 ? undefined : REGION_INKS[regions[0].color],
 })))
 const draftPin = computed(() => {
   if (props.draft?.shape !== 'point') return null
   const { x, y } = onScreen(props.matrix, pointsOf(props.draft)[0]!)
-  return { x, y }
+  const down = hangs({ x, y })
+  return { x, y, turned: down ? 'scale(1 -1)' : undefined, middle: down ? 21 : -21 }
 })
 </script>
 
@@ -66,12 +67,12 @@ const draftPin = computed(() => {
       v-for="one in marks" :key="`pin-${one.id}`" :transform="one.place" class="region-layer__pin" :data-map-pin="one.ids"
       :class="{ 'region-layer__pin--many': one.many, 'region-layer__pin--selected': one.id === selected }"
     >
-      <path :d="one.path" :fill="one.ink" />
-      <text dy="0.36em" y="-21">{{ one.label }}</text>
+      <path :d="one.path" :fill="one.ink" :transform="one.turned" />
+      <text dy="0.36em" :y="one.middle">{{ one.label }}</text>
     </g>
     <g v-if="draftPin" :transform="`translate(${draftPin.x} ${draftPin.y})`" class="region-layer__pin" data-region-draft>
-      <path :d="pinPath(24)" :fill="REGION_INKS[draftColor]" />
-      <circle cy="-21" r="4" />
+      <path :d="pinPath(24)" :fill="REGION_INKS[draftColor]" :transform="draftPin.turned" />
+      <circle :cy="draftPin.middle" r="4" />
     </g>
     <g v-else-if="draft" :transform="place" data-region-draft>
       <polygon class="region-layer__edge" :points="path(draft)" />
