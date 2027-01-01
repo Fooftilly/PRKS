@@ -286,6 +286,18 @@ describe('keys', () => {
     expect(value()).toBe(next)
   })
 
+  it.each([
+    ['1. a\n2. b\n3. c', '1. a\n2. \n3. b\n4. c'],
+    ['1. a\n10. b\n11. c', '1. a\n2. \n10. b\n11. c'],
+    ['1. a\n2. b\n10. c', '1. a\n2. \n3. b\n10. c'],
+    ['1. a\n1. b', '1. a\n2. \n3. b'],
+  ])('counts on behind a new item in %j, and keeps a number that is higher', (before, after) => {
+    const { codemirror } = start(before)
+    codemirror.setCursor({ line: 0, ch: 99 })
+    press('Enter')
+    expect(codemirror.getValue()).toBe(after)
+  })
+
   it('gives the keys of its owner the editor', () => {
     const own = vi.fn()
     const editor = start('', { keys: { 'Shift-Alt-ArrowRight': own } })
@@ -374,5 +386,11 @@ describe('suggestions', () => {
     expect(row.textContent).toBe('Kelp, Person')
     press('Enter')
     expect(pick).toHaveBeenCalledWith({ from: { line: 0, ch: 2 }, to: { line: 0, ch: 3 } })
+  })
+
+  it('leaves Ctrl+Space to the browser and the input method', () => {
+    const { codemirror } = start('word', { suggest: () => null })
+    codemirror.focus()
+    expect(press(' ', { ctrlKey: true, code: 'Space', keyCode: 32 }).defaultPrevented).toBe(false)
   })
 })
