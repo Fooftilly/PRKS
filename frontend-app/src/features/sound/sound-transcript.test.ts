@@ -193,6 +193,16 @@ describe('the transcript of a recording', () => {
     expect(texts(await show({ found: ['art history'] }))).toEqual(['A course in art-history'])
   })
 
+  it('stays at the first match when the recording opens at a later one', async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.cue ?? 0) * 500, 100, 100)
+    })
+    const scrolled = async (found?: string[]) => (await show({ time: 5.2, found })).get('.sound-transcript__list').element.scrollTop
+    expect(await scrolled(['says'])).toBe(0)
+    expect(await scrolled()).toBeGreaterThan(0)
+    spy.mockRestore()
+  })
+
   it('keeps each file that was not saved until it is sent again or discarded', async () => {
     const page = await show()
     const waiting = () => page.findAll('[data-transcript-unsaved] span').map((one) => one.text())

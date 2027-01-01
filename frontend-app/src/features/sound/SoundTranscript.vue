@@ -153,7 +153,7 @@ function showRow(at: number): void {
 // The list follows the sound until the user scrolls the present part out of sight.
 watch(now, (at, before) => {
   const row = rowOf(before)
-  if (before < 0 || (row && inView(row))) void nextTick(() => showRow(at))
+  if ((before < 0 && !search.value) || (row && inView(row))) void nextTick(() => showRow(at))
 })
 watch([read, search], () => {
   if (!search.value) void nextTick(() => showRow(now.value))
