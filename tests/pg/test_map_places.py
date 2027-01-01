@@ -309,6 +309,12 @@ class MapPlaceTests(RegionsTestCase):
         self.place(self.second, "Quarantine Quay")
         self.assertEqual([work for work, _ in self.found("quarantine")], [self.work])
 
+    def test_a_comment_that_is_found_comes_whole(self) -> None:
+        comment = "Ships wait. " * 40 + "Quarantine is written last."
+        self.mark(self.second, comment=comment)
+        (row,) = self.ok(self.get("/api/search?q=quarantine"))
+        self.assertEqual([(one["field"], one["text"]) for one in row["matches"]], [("region", comment)])
+
     def test_places_and_comments_are_found(self) -> None:
         tower = self.place(self.first, comment="Where the lists were kept.")
         mark = self.mark(self.second, comment="A cross in the margin")
