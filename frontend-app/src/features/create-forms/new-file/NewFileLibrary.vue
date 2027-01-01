@@ -9,7 +9,7 @@ import { useNewFileState } from './state'
 const emit = defineEmits<{ again: [] }>()
 const state = useNewFileState()
 const source = computed(() => (typeof state.library.value === 'object' ? state.library.value : null))
-const PROBLEMS = { missing: 'addSource.library.missing', several: 'addSource.library.several', silent: 'addSource.library.silent' } as const
+const PROBLEMS = { missing: 'addSource.library.missing', several: 'addSource.library.several', tooMany: 'addSource.library.tooMany', silent: 'addSource.library.silent' } as const
 const problem = computed(() => {
   const found = state.library.value
   return typeof found === 'string' && found !== 'asking' ? found : null

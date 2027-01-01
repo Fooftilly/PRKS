@@ -81,6 +81,7 @@
     "same": "Same place on another map",
     "sameTitle": "Which place is the same as {{name}}?",
     "part": "Not the same place",
+    "where": "{{map}} · page {{page}}, place {{number}}",
     "alsoOn": "Also on {{map}}: {{place}}",
     "more_one": "Show {{count}} more map",
     "more_other": "Show {{count}} more maps",
@@ -170,6 +171,7 @@
     "addPages": "Add the pages",
     "adding": "Asking the library…",
     "several": "This address lists several sources. Open one of them at the library and paste its address.",
+    "tooMany": "This source has more than 2,000 pages, and PRKS cannot show so many.",
     "noManifest": "There is no list of pages (IIIF manifest) that PRKS can read at this address."
   },
   "tour": {

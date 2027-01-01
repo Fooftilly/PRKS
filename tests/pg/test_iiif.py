@@ -13,6 +13,7 @@ from PIL import Image
 
 from backend.domain.objects import lifecycle, malware_scan
 from backend.domain.search import text as search_text
+from backend.media import picture_cache
 from backend.domain.works import iiif_sources, pictures
 from tests.iiif_library import HOST, MANIFEST, Library, library, manifest3
 from tests.pg.facade_context import provision_actor
@@ -247,6 +248,16 @@ class IiifTests(ServerApiTestCase):
                 refused = self.send("PUT", f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file")
             self.assertEqual(self.refused(refused, 422)["code"], "MALWARE_DETECTED")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
+
+    def test_the_bytes_of_a_page_that_was_not_kept_are_cleaned_up(self) -> None:
+        with library():
+            _work, answer = self.add()
+            path = f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file"
+            with mock.patch.object(picture_cache, "publish_derived_cache_file", side_effect=OSError("full")):
+                self.assertEqual(self.send("PUT", path).status, 500)
+            self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
+            self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 1)
+            self.ok(self.send("PUT", path))
 
     def test_the_library_is_asked_for_words(self) -> None:
         with library() as other:

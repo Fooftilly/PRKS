@@ -393,6 +393,8 @@ describe('a source at a library', () => {
     expect(several.wrapper.get('[data-library-problem]').text()).toContain('several sources')
     const none = await chooseItem(url, json({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }, 422))
     expect(none.wrapper.get('[data-library-problem]').text()).toContain('no list of pages')
+    const long = await chooseItem(url, json({ error: 'No', code: 'IIIF_TOO_MANY_PAGES' }, 422))
+    expect(long.wrapper.get('[data-library-problem]').text()).toContain('more than 2,000 pages')
     let answer = json({ error: 'No', code: 'IIIF_UNAVAILABLE' }, 502)
     const { state, wrapper } = await chooseItem(url, () => answer())
     expect(state.library.value).toBe('silent')

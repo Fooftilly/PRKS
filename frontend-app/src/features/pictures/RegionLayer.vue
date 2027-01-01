@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import type { PictureRegion } from '../../api/pictures'
 import { REGION_INKS } from './region-colors'
-import { hangs, type Pin } from './pins'
+import { hangs, MIDDLE, type Pin } from './pins'
 import { onScreen, pointsOf, screenBox, type Matrix, type RegionShape } from './region-shape'
 
 const props = defineProps<{
@@ -40,14 +40,14 @@ const pinPath = (width: number) => {
   return ['M0 0L', -tip, '-9H', -side, 'A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side, '-9H', tip, 'Z'].join(' ')
 }
 const marks = computed(() => props.pins.map(({ at, label, width, down, regions }) => ({
-  id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`, turned: down ? 'scale(1 -1)' : undefined, middle: down ? 21 : -21,
+  id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`, turned: down ? 'scale(1 -1)' : undefined, middle: down ? MIDDLE : -MIDDLE,
   many: regions.length > 1, ids: regions.map(({ id }) => id).join(' '), ink: regions.length > 1 ? undefined : REGION_INKS[regions[0].color],
 })))
 const draftPin = computed(() => {
   if (props.draft?.shape !== 'point') return null
   const { x, y } = onScreen(props.matrix, pointsOf(props.draft)[0]!)
   const down = hangs({ x, y })
-  return { x, y, turned: down ? 'scale(1 -1)' : undefined, middle: down ? 21 : -21 }
+  return { x, y, turned: down ? 'scale(1 -1)' : undefined, middle: down ? MIDDLE : -MIDDLE }
 })
 </script>
 

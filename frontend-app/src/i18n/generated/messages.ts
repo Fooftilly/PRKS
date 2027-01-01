@@ -165,6 +165,7 @@ export interface MessageParams {
   'addSource.library.several': never
   'addSource.library.silent': never
   'addSource.library.stored': never
+  'addSource.library.tooMany': never
   'addSource.library.try': never
   'addSource.missing': never
   'addSource.notRead': never
@@ -2604,6 +2605,7 @@ export interface MessageParams {
   'pictures.library.silent': never
   'pictures.library.stored': { count: number; stored: string | number }
   'pictures.library.terms': never
+  'pictures.library.tooMany': never
   'pictures.library.words': never
   'pictures.mark': never
   'pictures.menu': never
@@ -2654,6 +2656,7 @@ export interface MessageParams {
   'pictures.place.title': never
   'pictures.place.unlink': { name: string | number; record: string | number }
   'pictures.place.unlinkTitle': never
+  'pictures.place.where': { map: string | number; number: string | number; page: string | number }
   'pictures.placeChecking': never
   'pictures.placeHeld': never
   'pictures.placeHeldInFile': never
