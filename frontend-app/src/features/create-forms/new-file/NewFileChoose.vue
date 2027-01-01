@@ -146,6 +146,12 @@ function onPaste(event: ClipboardEvent): void {
   if (['video', 'archive', 'library'].includes(readTypedSource(text)?.kind ?? '')) look()
 }
 
+/** Not every address of a IIIF manifest looks like one. */
+function asLibrary(url: string): void {
+  stop()
+  emit('library', url)
+}
+
 function reset(): void {
   picks += 1
   forget()
@@ -206,7 +212,10 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
       <div role="status">
         <PrksInlineMessage v-if="link" data-unknown-address>{{ t('addSource.unknownAddress', { host: link.host }) }}</PrksInlineMessage>
       </div>
-      <PrksButton v-if="link" class="new-file-choose__entry" data-entry-with-link @click="withoutFile('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
+      <div v-if="link" class="new-file-choose__offers">
+        <PrksButton class="new-file-choose__entry" data-entry-with-link @click="withoutFile('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
+        <PrksButton class="new-file-choose__entry" variant="ghost" icon="landmark" data-address-as-library @click="asLibrary(link.url)">{{ t('addSource.library.try') }}</PrksButton>
+      </div>
     </div>
 
     <ul class="new-file-choose__kinds" :aria-label="t('addSource.canAdd')">
@@ -288,7 +297,7 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
   border: 1px solid var(--border);
 }
 .new-file-choose__kinds :deep(svg) { color: var(--accent-text); }
-.new-file-choose__entry { align-self: flex-start; justify-self: start; }
+.new-file-choose__offers { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .new-file-choose__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 
 @media (max-width: 900px), (any-pointer: coarse) {

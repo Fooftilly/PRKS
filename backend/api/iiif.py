@@ -59,10 +59,10 @@ def _not_found(req: Request) -> Response:
 def _preview(page: iiif_manifest.Page) -> Optional[str]:
     picture = iiif_images.Picture(page.image, page.version, page.width, page.height, page.small)
     try:
-        found, media_format = iiif_images.small(picture, 0)
+        found = iiif_images.small(picture, 0)
     except iiif_images.Unavailable:
         return None
-    return f"data:{_TYPES[media_format]};base64,{base64.b64encode(found).decode('ascii')}"
+    return f"data:{_TYPES[found.format]};base64,{base64.b64encode(found.data).decode('ascii')}"
 
 
 def describe(req: Request) -> Response:
@@ -190,14 +190,15 @@ def small_page(req: Request, asset_id: str, turn: int) -> Optional[Response]:
         except OSError:
             continue
     try:
-        found, media_format = iiif_images.small(page.picture, turn)
+        found = iiif_images.small(page.picture, turn)
     except iiif_images.Unavailable:
         return None
-    try:
-        publish_derived_cache_bytes(root, f"{stem}.{media_format}", found)
-    except OSError as failed:
-        LOGGER.warning("iiif_small_cache_failed error_type=%s", safe_error_type(failed))
-    return image_answer(found, _TYPES[media_format])
+    if not found.original:
+        try:
+            publish_derived_cache_bytes(root, f"{stem}.{found.format}", found.data)
+        except OSError as failed:
+            LOGGER.warning("iiif_small_cache_failed error_type=%s", safe_error_type(failed))
+    return image_answer(found.data, _TYPES[found.format])
 
 
 def keep(req: Request) -> Response:

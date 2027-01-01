@@ -1940,7 +1940,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 code: 'ACKNOWLEDGED',
                                 changed: true,
                             };
-                            if (result.main_file !== false && !await window.prksOfflineReconcilePdfAnnotation(ack)) {
+                            // No order of the operation: the refusal told a newer state than the one that it was made on.
+                            if (result.main_file !== false && !await window.prksOfflineReconcilePdfAnnotation(ack, { payload: op.payload })) {
                                 throw new Error('reconcile failed');
                             }
                             window.prksAdoptServerPdfAnnotation(runtime, ack);
