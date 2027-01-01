@@ -171,11 +171,11 @@ describe('a marked text', () => {
     section.shown.remove()
   })
 
-  it('keeps the size and the place of a picture in a line', async () => {
-    const { section } = await sectionOf('<p>so <img src="../images/map.png" alt="x" style="width: 1em; vertical-align: middle"/> holds</p>')
+  it('keeps the size and the margin of a picture in a line', async () => {
+    const { section } = await sectionOf('<p>so <img src="../images/map.png" alt="x" style="width: 1em; margin-left: 2em"/> holds</p>')
     applyInlineStyles(section.shown)
-    const { width, verticalAlign } = section.shown.querySelector('img')!.style
-    expect([width, verticalAlign]).toEqual(['1em', 'middle'])
+    const { width, marginLeft } = section.shown.querySelector('img')!.style
+    expect([width, marginLeft]).toEqual(['1em', '2em'])
   })
 
   it('leaves out what a style of the book hides by its id', async () => {
