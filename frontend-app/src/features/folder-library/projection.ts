@@ -19,6 +19,11 @@ function asNullableId(value: unknown): string | null {
   return String(value)
 }
 
+function asCounts(value: unknown): FolderRow['status_counts'] {
+  if (!value || typeof value !== 'object') return undefined
+  return Object.values(value).every((count) => Number.isSafeInteger(count) && count >= 0) ? value as FolderRow['status_counts'] : undefined
+}
+
 /** Narrow an already-effective folder row. */
 export function acceptFolderRow(value: unknown): FolderRow | null {
   if (!value || typeof value !== 'object') return null
@@ -31,7 +36,7 @@ export function acceptFolderRow(value: unknown): FolderRow | null {
     parent_id: asNullableId(row.parent_id),
     work_count: Number(row.work_count) || 0,
     child_count: Number(row.child_count) || 0,
-    status_counts: (row.status_counts ?? undefined) as FolderRow['status_counts'],
+    status_counts: asCounts(row.status_counts),
     ...lookOf(row),
   }
 }
