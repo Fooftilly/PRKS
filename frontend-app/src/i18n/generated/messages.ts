@@ -1870,6 +1870,7 @@ export interface MessageParams {
   'moreFiles.passages': { count: number }
   'moreFiles.pictureKeys': never
   'moreFiles.rename': never
+  'moreFiles.renamed': { name: string | number }
   'moreFiles.stay': { what: string | number }
   'moreFiles.table.bar': never
   'moreFiles.table.column': { number: string | number }

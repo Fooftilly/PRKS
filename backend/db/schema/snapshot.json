@@ -6291,7 +6291,7 @@
         {
           "name": "page",
           "not_null": true,
-          "type": "integer"
+          "type": "bigint"
         },
         {
           "name": "read_at",
