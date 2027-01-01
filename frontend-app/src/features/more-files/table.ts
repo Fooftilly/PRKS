@@ -68,7 +68,13 @@ function separatorOf(text: string): Separator {
   let best: Separator = ','
   let most = 0
   for (const separator of SEPARATORS) {
-    const rows = parseRows(text.slice(0, 200_000), separator, 50)
+    let rows: string[][]
+    try {
+      rows = parseRows(text.slice(0, 200_000), separator, 50)
+    } catch {
+      // Too many fields for a table: a text with many of these signs, or the whole read says so.
+      continue
+    }
     const wide = rows[0]?.length ?? 0
     const same = rows.filter((row) => row.length === wide).length / (rows.length || 1)
     const score = wide > 1 ? same * 100 + Math.min(wide, 50) / 50 : 0
