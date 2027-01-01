@@ -11,7 +11,7 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 enableAutoUnmount(afterEach)
 
 /** A viewer whose picture is 100 by 200 pixels and stands where the test says. */
-interface FakeView { on: PictureViewEvents; follow: Mock<(matrix: Matrix) => void>; open: Mock; move: Mock; show: Mock }
+interface FakeView { on: PictureViewEvents; follow: Mock<(matrix: Matrix) => void>; open: Mock; move: Mock; show: Mock; turn: Mock; zoomBy: Mock }
 let views: FakeView[] = []
 function fakeView(on: PictureViewEvents) {
   const view = {
@@ -52,7 +52,7 @@ async function open(second = { workId: 'W-2', title: 'Plan of 1841', pages: [pag
   const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { workId: 'W-1', title: 'Chart of 1786', pages: [page('A')], page: 'A' }, second } })
   await flushPromises()
   views[0]!.on.placed(at(1))
-  views[1]!.on.placed(at(3, 7, 7))
+  views[1]?.on.placed(at(3, 7, 7))
   await flushPromises()
   return pane
 }
@@ -124,6 +124,30 @@ describe('two pictures that are compared', () => {
     await side(pane, 0).trigger('keydown', { key: 'Escape' })
     await side(pane, 0).trigger('keydown', { key: 'Escape' })
     expect(pane.emitted('close')).toHaveLength(1)
+  })
+
+  it('stand upright again when another page ends the alignment', async () => {
+    const pages = [page('A'), page('B')]
+    const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { workId: 'W-1', title: 'Chart', pages, page: 'A' }, second: { workId: 'W-2', title: 'Plan', pages: [page('X')], page: 'X' } } })
+    await flushPromises()
+    const [first, second] = views as [FakeView, FakeView]
+    first.on.placed(at(1))
+    second.on.placed(at(1))
+    await press(pane, '[data-compare-next]')
+    expect(second.turn).not.toHaveBeenCalled()
+    first.on.placed(at(1))
+    second.on.placed({ a: 0, b: 100, c: -200, d: 0, e: 200, f: 0 })
+    await press(pane, '[data-compare-previous]')
+    expect(second.turn.mock.calls).toEqual([[0]])
+  })
+
+  it('zoom with the buttons also when the first one does not come', async () => {
+    down = '/A/'
+    const pane = await open()
+    const [only] = views as [FakeView]
+    only.on.zoomed(0.5)
+    await press(pane, '[data-compare-in]')
+    expect([views.length, only.zoomBy.mock.calls, pane.get('[data-compare-zoom]').text()]).toEqual([1, [[1.4]], '50%'])
   })
 
   it('show the line where the user puts it', async () => {

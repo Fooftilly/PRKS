@@ -5,7 +5,7 @@
  */
 import { pictureTileUrl, type PageTurn, type ShownPicture } from '../../api/pictures'
 import { animationsReduced } from '../../motion'
-import { inPicture, type Box, type Matrix, type Point } from './region-shape'
+import { inPicture, screenBox, type Box, type Matrix, type Point } from './region-shape'
 
 interface Viewport {
   getZoom(current?: boolean): number
@@ -131,21 +131,25 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
   let matrix: Matrix | null = null
   /** The viewport is that of the picture, not of the one before. */
   let opened = false
+  const matrixOf = (port: Viewport): Matrix => {
+    const [start, right, down] = [at(port, 0, 0), at(port, 1, 0), at(port, 0, 1)]
+    return { a: right.x - start.x, b: right.y - start.y, c: down.x - start.x, d: down.y - start.y, e: start.x, f: start.y }
+  }
   const place = () => {
     const port = viewer.viewport
     if (!port || !opened) return
-    const [start, right, down] = [at(port, 0, 0), at(port, 1, 0), at(port, 0, 1)]
-    const next = { a: right.x - start.x, b: right.y - start.y, c: down.x - start.x, d: down.y - start.y, e: start.x, f: start.y }
+    const next = matrixOf(port)
     if (matrix && (Object.keys(next) as (keyof Matrix)[]).every((name) => next[name] === matrix![name])) return
     matrix = next
     on.placed(next)
   }
   /** Moves and zooms, where `zoom` tells the factor from how wide and high the part is on the screen now. */
-  const go = ({ left, top, right, bottom }: Box, zoom: (wide: number, high: number) => number, still = false) => {
+  const go = (box: Box, zoom: (wide: number, high: number) => number, still = false) => {
     const viewport = viewer.viewport
     if (!viewport) return
-    const [from, to] = [at(viewport, left, top), at(viewport, right, bottom)]
-    const factor = zoom(Math.abs(from.x - to.x), Math.abs(from.y - to.y))
+    const { left, top, right, bottom } = box
+    const now = screenBox(matrixOf(viewport), { shape: 'rect', points: [left, top, right, bottom] })
+    const factor = zoom(now.right - now.left, now.bottom - now.top)
     viewport.panTo(viewport.imageToViewportCoordinates(new osd.Point((left + right) / 2 * shown.width, (top + bottom) / 2 * shown.height)), still)
     viewport.zoomTo(viewport.getZoom(true) * factor, undefined, still)
     viewport.applyConstraints(still)
