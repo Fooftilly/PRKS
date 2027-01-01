@@ -160,6 +160,9 @@ export function registerPins(target: Window): () => void {
   let waiting = new Set<string>()
   const waits = (what: 'CREATE' | 'DELETE', { type, id }: PinPlace) => waiting.has(`${what}_${PLACES[type].record}:${id}`)
 
+  /** The record has a change on this device that the server did not get. */
+  const edited = ({ id }: PinPlace) => [...waiting].some((op) => op.endsWith(`:${id}`))
+
   /** False: the queue could not be read, so a record can wait without our knowledge. */
   async function readQueue(): Promise<boolean> {
     type Operation = { operation: string, entity_id?: string, status?: string, held_for?: string }
@@ -211,7 +214,12 @@ export function registerPins(target: Window): () => void {
       // `changed_at` does not tell that a record was deleted or renamed, so only a new answer can.
       again = true
       if (sent.length) write({ ...now, pins: allApplied(now.pins, sent) })
-    } else if (answer.changed_at >= now.changedAt) write({ pins: answer.pins, changedAt: answer.changed_at })
+    } else if (answer.changed_at >= now.changedAt) {
+      write({
+        pins: answer.pins.map((pin) => edited(pin) ? now.pins.find((row) => samePin(row, pin)) ?? pin : pin),
+        changedAt: answer.changed_at,
+      })
+    }
     dropChanges(sent)
   }
 

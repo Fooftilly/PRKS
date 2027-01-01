@@ -344,6 +344,20 @@ describe('the pin beside a title', () => {
     expect([icon().attributes('data-prks-color'), icon().find('.lucide-telescope').exists()]).toEqual([undefined, true])
   })
 
+  it('keeps a new look over the answer of a server that did not get it yet', async () => {
+    queue = [{ operation: 'SET_FOLDER_FIELD', entity_id: 'F-1', status: 'pending' }]
+    const wrapper = mount(PinButton, { props: { type: 'folder', id: 'F-1', title: 'Ports', record: { color: 'green', symbol: '' } } })
+    goOnline('online')
+    await settled()
+    expect(pinned.value[0]).toEqual({ ...place('folder', 'F-1', 'Ports'), color: 'green' })
+    queue = []
+    server = { ...server, pins: [{ ...place('folder', 'F-1', 'Ports'), color: 'blue' }, place('work', 'W-1')] }
+    tellSync({ acknowledged: true, op: { entity_id: 'F-1' } })
+    await settled()
+    expect(pinned.value[0]!.color).toBe('blue')
+    wrapper.unmount()
+  })
+
   it('draws no color or symbol that PRKS does not have', async () => {
     const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
     const held = JSON.parse(localStorage.getItem(name)!)
