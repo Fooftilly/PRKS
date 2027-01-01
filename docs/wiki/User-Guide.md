@@ -203,6 +203,8 @@ The **Aa** button above a note sets the font, the size and the line width of the
 
 **Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A Markdown file holds the pictures that you pasted. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
+**Save as a document** at the top of a Research Project puts the whole Project into one file. Each question is a heading. Its files, quotes and answers stand below it, and a linked Note follows with its whole text. One bibliography at the end holds all files that the Project and its Notes cite.
+
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. A Note prints its title and its whole text. To print the PDF, download it first.
 
 ## Recordings

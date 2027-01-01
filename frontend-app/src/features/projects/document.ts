@@ -42,7 +42,7 @@ export function noteUnder(text: string, level: number, name: string): string {
     if (underline && !/^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])/.test(out[paragraph]!)) {
       const words = out.splice(paragraph).map((part) => part.trim()).join(' ')
       out.push(`${deeper(underline[0] === '=' ? 1 : 2)} ${words}`)
-    } else out.push(code[at] ? line : line.replace(/^( {0,3})(#{1,6})(?=[ \t]|$)/, (_all, space: string, signs: string) => space + deeper(signs.length)))
+    } else out.push(code[at] ? line : line.replace(/^((?: {0,3}> ?)* {0,3})(#{1,6})(?=[ \t]|$)/, (_all, space: string, signs: string) => space + deeper(signs.length)))
   })
   if (code[lines.length + 1]) {
     let inside = lines.length

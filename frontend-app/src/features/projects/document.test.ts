@@ -105,6 +105,7 @@ describe('noteUnder', () => {
     ['- a\n---', '- a\n---'],
     ['text\n\n---', 'text\n\n---'],
     ['#tag', '#tag'],
+    ['> # A', '> ### A'],
   ])('puts the headings below the one of the note: %j', (from, to) => {
     expect(noteUnder(from, 2, 'n1')).toBe(to)
   })
