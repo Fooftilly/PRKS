@@ -58,6 +58,32 @@ class FakeClient:
         raise AssertionError(path)
 
 
+def _jobs() -> dict[str, Any]:
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+
+def run_step(job: str, name: str, tools: dict[str, str], folder: Path, *, cwd: Path | None = None,
+             **env: str) -> tuple[int, list[str]]:
+    """Run one step of the workflow. ``tools`` are stand-ins; each call they get is one line of the answer."""
+    step = next(s for s in _jobs()[job]["steps"] if s["name"] == name)
+    bin_dir = folder / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for tool, script in tools.items():
+        path = bin_dir / tool
+        path.write_text(f'#!/bin/bash\necho "{tool} $*" >> "$CALLS"\n{script}\n', encoding="utf-8")
+        path.chmod(0o755)
+    calls = folder / "calls"
+    calls.write_text("", encoding="utf-8")
+    values = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", CALLS=str(calls), RUNNER_TEMP=str(folder),
+                  GITHUB_WORKSPACE=str(ROOT), GITHUB_OUTPUT=str(folder / "output"), GITHUB_REPOSITORY="o/r",
+                  GITHUB_ACTOR="a", GH_TOKEN="t", IMAGE="ghcr.io/o/r")
+    values.update({key: value for key, value in step.get("env", {}).items() if "${{" not in value})
+    values.update(env)
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=cwd or folder, env=values,
+                          capture_output=True, text=True, check=False)
+    return done.returncode, calls.read_text(encoding="utf-8").splitlines()
+
+
 class ChangelogTests(unittest.TestCase):
     text = "# Changelog\n\n## Unreleased\n\n- next\n\n## 1.0.0 - 2026-12-31\n\n- first\n- second\n\n## 0.9.0\n\n"
 
@@ -445,6 +471,32 @@ class RunnableArchiveTests(unittest.TestCase):
             self.assertTrue(self.archive.is_file())
             self.assertEqual(release.main(["check-runnable", "--version", "1.0.0"]), 0)
 
+    def _docker(self) -> dict[str, str]:
+        return {"docker": 'case "$1" in create) echo cid ;; cp) [[ "$2" == cid:/app/frontend ]]; cp -r "$FRONTEND" "$3" ;; esac'}
+
+    def test_the_workflow_makes_the_archive_from_the_built_image_and_compares_each_image_with_it(self):
+        env = {"VERSION": "1.0.0", "SHA": "HEAD", "FRONTEND": str(self.frontend)}
+        code, _ = run_step("build", "Make the source archive and the runnable archive", self._docker(), self.tmp,
+                           cwd=self.tmp / "tree", **env)
+        self.assertEqual(code, 0)
+        files = self.tmp / "files"
+        made = {path.name: path.read_bytes() for path in files.iterdir()}
+        self.assertEqual(set(made), {"prks-1.0.0-source.tar.gz", "prks-1.0.0.tar.gz", "SHA256SUMS"})
+        with tarfile.open(files / "prks-1.0.0.tar.gz") as tar:
+            shell = tar.extractfile("prks-1.0.0/frontend/index.html")
+            assert shell is not None
+            self.assertEqual(shell.read(), b"built shell")
+        sums = (self.tmp / "output").read_text(encoding="utf-8").strip().removeprefix("sums-files=")
+        verified = ["bash", str(ROOT / "scripts/release/verify_files.sh"), str(files)]
+        self.assertEqual(subprocess.run([*verified, sums], capture_output=True, check=False).returncode, 0)
+        check = "Check the runnable archive against the tested image"
+        self.assertEqual(run_step("test", check, self._docker(), self.tmp, cwd=self.tmp, **env)[0], 0)
+        self.assertEqual({path.name: path.read_bytes() for path in files.iterdir()}, made)
+        (self.frontend / "sw.js").write_text("the worker of another processor", encoding="utf-8")
+        self.assertNotEqual(run_step("test", check, self._docker(), self.tmp, cwd=self.tmp, **env)[0], 0)
+        # Without a condition, so the image of each processor is compared with the one archive.
+        self.assertNotIn("if", next(s for s in _jobs()["test"]["steps"] if s["name"] == check))
+
     def test_the_archive_is_the_source_with_the_image_frontend(self):
         self._make()
         with tarfile.open(self.archive) as tar:
@@ -574,12 +626,6 @@ class WorkflowTests(unittest.TestCase):
         builds = [(name, s) for name, job in self.jobs.items() for s in job["steps"]
                   if "docker build" in s.get("run", "")]
         self.assertEqual([name for name, _ in builds], ["build"])
-        published = [s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", "")]
-        self.assertEqual(len(published), 1)
-        self.assertIn("--preserve-digests", published[0])
-        self.assertIn("--all", published[0])
-        for check in ('holds "@$AMD64" "$AMD64"', 'holds "@$ARM64" "$ARM64"', 'holds ":$VERSION" "$LIST"'):
-            self.assertIn(check, published[0])
 
     def test_both_processors_run_on_their_own_machines(self):
         machines = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
@@ -592,61 +638,105 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotIn("continue-on-error", job)
         self.assertNotRegex(WORKFLOW.read_text(encoding="utf-8"), r"qemu|docker build[^\n]*--platform")
 
-    def test_the_list_is_made_from_both_tested_images_and_publishing_pushes_it(self):
+    def test_the_list_is_made_from_both_tested_images(self):
         self.assertEqual(self._needs("list"), {"candidate", "build", "test"})
         self.assertNotIn("if", self.jobs["list"])
         outputs = self.jobs["build"]["outputs"]
         for processor in release.PROCESSORS:
             for kind in ("manifest", "config", "sums"):
                 self.assertEqual(outputs[f"{kind}-{processor}"], f"${{{{ steps.digest.outputs.{kind}-{processor} }}}}")
-        rehearsed = next(s["run"] for s in self.jobs["list"]["steps"] if s["name"] == "Rehearse the push")
-        self.assertIn("skopeo copy --preserve-digests --all", rehearsed)
-        push = next(s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
-        self.assertLess(push.index('[[ "$named" == "amd64=$AMD64 arm64=$ARM64" ]]'), push.index("skopeo login"))
 
-    def _push(self, *, named: str, existing: str) -> tuple[int, str]:
-        """Run the push step with a registry that holds ``existing`` under the tag."""
-        step = next(s for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
+    def _push(self, *, named: str = "", existing: str = "", refusal: str = "manifest unknown",
+              spoiled: str = "") -> tuple[int, list[str]]:
+        """Run the push step. The registry holds ``existing`` under the tag, and stores ``spoiled`` with other content."""
+        content = {"amd64": "image a", "arm64": "image b"}
+        digests = {name: _sha(text.encode()) for name, text in content.items()}
+        index = json.dumps({"manifests": [{"digest": digest, "platform": {"architecture": name}}
+                                          for name, digest in digests.items()]})
+        stored = {f"@{digests['amd64']}": content["amd64"], f"@{digests['arm64']}": content["arm64"], ":1.0.0": index}
         with tempfile.TemporaryDirectory() as tmp:
-            skopeo = Path(tmp) / "skopeo"
-            skopeo.write_text(
-                "#!/bin/sh\n"
-                'echo "$1" >> "$CALLS"\n'
-                'case "$*" in\n'
-                "  login*) cat > /dev/null ;;\n"
-                '  *oci-archive:*list.oci.tar) printf %s "$NAMED" ;;\n'
-                '  inspect*) [ -n "$EXISTING" ] || { echo "manifest unknown" >&2; exit 1; }; printf %s "$EXISTING" ;;\n'
-                "esac\n", encoding="utf-8")
-            skopeo.chmod(0o755)
-            calls = Path(tmp) / "calls"
-            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", CALLS=str(calls), NAMED=named, EXISTING=existing,
-                       RUNNER_TEMP=tmp, IMAGE="ghcr.io/fooftilly/prks", VERSION="1.0.0", LIST="sha256:list",
-                       AMD64="sha256:a", ARM64="sha256:b", GH_TOKEN="t", GITHUB_ACTOR="a")
-            code = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, check=False).returncode
-            return code, calls.read_text(encoding="utf-8")
+            held, pushed = Path(tmp) / "held", Path(tmp) / "pushed"
+            held.mkdir()
+            pushed.mkdir()
+            for name, text in stored.items():
+                (pushed / name).write_text("spoiled" if name.startswith(spoiled or "none") else text, encoding="utf-8")
+            if existing:
+                (held / ":1.0.0").write_text(index if existing == "same" else existing, encoding="utf-8")
+            return run_step("publish", "Push the tested images by their digests and the list under the tag", {
+                "skopeo": 'last="${@: -1}"\n'
+                          'case "$1 $last" in login*) cat > /dev/null ;; inspect*oci-archive:*) printf %s "$NAMED" ;;\n'
+                          'copy*) cp "$RUNNER_TEMP"/pushed/* "$RUNNER_TEMP/held/" ;;\n'
+                          'inspect*) file="$RUNNER_TEMP/held/${last#docker://ghcr.io/o/r}"\n'
+                          '[[ -e "$file" ]] || { echo "$REFUSAL" >&2; exit 1; }; cat "$file" ;; esac'},
+                Path(tmp), NAMED=named or index, REFUSAL=refusal, VERSION="1.0.0", LIST=_sha(index.encode()),
+                AMD64=digests["amd64"], ARM64=digests["arm64"])
+
+    def test_the_tested_list_is_pushed_once_and_checked_in_the_registry(self):
+        for existing in ("", "same"):
+            with self.subTest(existing=existing):
+                code, calls = self._push(existing=existing)
+                self.assertEqual(code, 0)
+                copies = [call for call in calls if call.startswith("skopeo copy")]
+                self.assertEqual(len(copies), 1)
+                self.assertIn("--preserve-digests --all", copies[0])
+        for spoiled in (":1.0.0", "@" + _sha(b"image a"), "@" + _sha(b"image b")):
+            with self.subTest(spoiled=spoiled):
+                self.assertNotEqual(self._push(spoiled=spoiled)[0], 0)
 
     def test_another_image_or_an_existing_version_is_never_pushed(self):
-        entries = lambda arm: json.dumps({"manifests": [  # noqa: E731
-            {"digest": "sha256:a", "platform": {"architecture": "amd64"}},
-            {"digest": arm, "platform": {"architecture": "arm64"}}]})
-        for named, existing in ((entries("sha256:other"), ""), (entries("sha256:b"), "another list")):
-            with self.subTest(named=named, existing=existing):
-                code, calls = self._push(named=named, existing=existing)
+        other = json.dumps({"manifests": [{"digest": _sha(b"image a"), "platform": {"architecture": "amd64"}},
+                                          {"digest": _sha(b"other"), "platform": {"architecture": "arm64"}}]})
+        for change in ({"named": other}, {"existing": "another list"}, {"refusal": "denied"}):
+            with self.subTest(change):
+                code, calls = self._push(**change)
                 self.assertNotEqual(code, 0)
-                self.assertNotIn("copy", calls)
-        self.assertIn("copy", self._push(named=entries("sha256:b"), existing="")[1])
+                self.assertFalse([call for call in calls if call.startswith("skopeo copy")])
 
-    def test_tests_run_on_the_loaded_artifact(self):
-        runs = "\n".join(s.get("run", "") for s in self.jobs["test"]["steps"])
-        for command in ('docker load --input "$RUNNER_TEMP/release/prks-image.oci.tar"',
-                        'bash scripts/ci/runtime_smoke.sh "$IMAGE:$VERSION"',
-                        "bash scripts/ci/test_postgres_compose.sh",
-                        "bash scripts/release/upgrade_check.sh",
-                        "! command -v node && ! command -v npm"):
-            with self.subTest(command=command):
-                self.assertIn(command, runs)
-        env = [s.get("env", {}) for s in self.jobs["test"]["steps"]]
-        self.assertIn({"PRKS_COMPOSE_SKIP_BUILD": "1"}, env)
+    def test_the_rehearsal_refuses_a_push_that_changes_the_list(self):
+        for written, passes in (("the list", True), ("another list", False)):
+            with self.subTest(written), tempfile.TemporaryDirectory() as tmp:
+                code, _ = run_step("list", "Rehearse the push", {
+                    "skopeo": 'to="${@: -1}"; mkdir "${to#dir:}"; printf %s "$WRITTEN" > "${to#dir:}/manifest.json"'},
+                    Path(tmp), WRITTEN=written, LIST=_sha(b"the list"))
+                self.assertEqual(code == 0, passes)
+
+    def _load_image(self, loaded: str, *commands: str) -> tuple[int, list[str]]:
+        """Run the load step; the image has the id ``loaded`` and holds ``commands``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            inside = Path(tmp) / "inside"
+            inside.mkdir()
+            for command in commands:
+                (inside / command).write_text("#!/bin/sh\n", encoding="utf-8")
+                (inside / command).chmod(0o755)
+            return run_step("test", "Load the image and check its identity", {
+                "docker": 'case "$1" in image) echo "$LOADED" ;; '
+                          'run) PATH="$RUNNER_TEMP/inside" /bin/sh -c "${@: -1}" ;; esac'},
+                Path(tmp), LOADED=loaded, MANIFEST="sha256:manifest", CONFIG="sha256:config", VERSION="1.0.0")
+
+    def test_only_the_built_image_without_node_is_tested(self):
+        for loaded in ("sha256:manifest", "sha256:config"):
+            code, calls = self._load_image(loaded)
+            self.assertEqual(code, 0)
+            self.assertRegex(calls[0], r"docker load --input \S+/release/prks-image\.oci\.tar\Z")
+            self.assertEqual(calls[-1], "docker tag ghcr.io/o/r:1.0.0 prks:latest")
+        for case in (("sha256:other",), ("sha256:config", "node"), ("sha256:config", "npm")):
+            with self.subTest(case):
+                code, calls = self._load_image(*case)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("docker tag ghcr.io/o/r:1.0.0 prks:latest", calls)
+
+    def test_the_acceptance_scripts_get_the_loaded_image_and_build_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / "scripts/ci"
+            scripts.mkdir(parents=True)
+            for name in ("runtime_smoke", "test_postgres_compose", "test_proxy_compose"):
+                (scripts / f"{name}.sh").write_text(
+                    f'echo "{name} $* ${{PRKS_COMPOSE_SKIP_BUILD:-}}" >> "$CALLS"\n', encoding="utf-8")
+            for step, call in {"Start, set up, back up and restore": "runtime_smoke ghcr.io/o/r:1.0.0 ",
+                               "Run the Compose stack through its acceptance checks": "test_postgres_compose  1",
+                               "Check the image behind the documented Caddy proxy": "test_proxy_compose  1"}.items():
+                with self.subTest(step):
+                    self.assertEqual(run_step("test", step, {}, Path(tmp), VERSION="1.0.0"), (0, [call]))
 
     def _upgrade(self, processor: str, manifest: str) -> subprocess.CompletedProcess[str]:
         """Run the upgrade step; the published version 1.0.0 has ``manifest``."""
@@ -716,30 +806,12 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(upload["with"]["retention-days"],
                                  "${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}")
 
-    def _step(self, job: str, name: str, tools: dict[str, str], folder: Path, **env: str) -> tuple[int, list[str]]:
-        """Run one step in ``folder``. ``tools`` are stand-ins; each call they get is one line of the answer."""
-        step = next(s for s in self.jobs[job]["steps"] if s["name"] == name)
-        bin_dir = folder / "bin"
-        bin_dir.mkdir(exist_ok=True)
-        for tool, script in tools.items():
-            path = bin_dir / tool
-            path.write_text(f'#!/bin/bash\necho "{tool} $*" >> "$CALLS"\n{script}\n', encoding="utf-8")
-            path.chmod(0o755)
-        calls = folder / "calls"
-        calls.write_text("", encoding="utf-8")
-        values = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", CALLS=str(calls), RUNNER_TEMP=str(folder),
-                      GITHUB_WORKSPACE=str(ROOT), GITHUB_OUTPUT=str(folder / "output"), GITHUB_REPOSITORY="o/r",
-                      GITHUB_ACTOR="a", GH_TOKEN="t", IMAGE="ghcr.io/o/r", **env)
-        done = subprocess.run(["bash", "-c", step["run"]], cwd=folder, env=values, capture_output=True, text=True,
-                              check=False)
-        return done.returncode, calls.read_text(encoding="utf-8").splitlines()
-
     def _verify_image(self, *, architecture: str = "arm64", unsigned: str = "none") -> tuple[int, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
             smoke = Path(tmp) / "scripts/ci/runtime_smoke.sh"
             smoke.parent.mkdir(parents=True)
             smoke.write_text('echo "smoke $1" >> "$CALLS"\n', encoding="utf-8")
-            return self._step("verify", "Verify the list, the image, their provenance and a fresh start", {
+            return run_step("verify", "Verify the list, the image, their provenance and a fresh start", {
                 "docker": 'case "$*" in login*) cat > /dev/null ;; *RepoDigests*) echo "ghcr.io/o/r@sha256:list" ;; '
                           '*Architecture*) echo "$ARCHITECTURE" ;; esac',
                 "gh": '[[ "$*" != *"$UNSIGNED"* ]]'}, Path(tmp), LIST="sha256:list", MANIFEST="sha256:arm",
@@ -771,13 +843,13 @@ class WorkflowTests(unittest.TestCase):
                 (folder / part).mkdir()
                 for name in files:
                     (folder / part / name).write_text(index if name == "image-digest.txt" else name, encoding="utf-8")
-            code, _ = self._step("publish", "Write the checksums of the published files", {}, folder,
+            code, _ = run_step("publish", "Write the checksums of the published files", {}, folder,
                                  VERSION="1.0.0", LIST=index)
             self.assertEqual(code, 0)
             sums = (folder / "output").read_text(encoding="utf-8").strip().removeprefix("sums=")
             uploaded = folder / "uploaded"
             uploaded.mkdir()
-            code, _ = self._step("publish", "Create the tag and the GitHub Release with the tested files", {
+            code, _ = run_step("publish", "Create the tag and the GitHub Release with the tested files", {
                 "gh": 'if [[ "$2" == create ]]; then while [[ "$1" != -- ]]; do shift; done; shift; '
                       'cp -- "$@" "$RUNNER_TEMP/uploaded/"; fi'},
                 folder, SHA=HEAD, TAG="v1.0.0", PRERELEASE="false")
@@ -786,7 +858,7 @@ class WorkflowTests(unittest.TestCase):
 
             def verify(unsigned: str = "none", commit: str = HEAD) -> tuple[int, list[str]]:
                 shutil.rmtree(folder / "published")
-                return self._step("verify", "Verify the release files and their provenance", {
+                return run_step("verify", "Verify the release files and their provenance", {
                     "gh": 'case "$1" in release) cp -r "$RUNNER_TEMP/uploaded" "$RUNNER_TEMP/published" ;; '
                           'attestation) [[ "$3" != "$UNSIGNED" ]] ;; api) echo "$COMMIT" ;; esac'},
                     folder, TAG="v1.0.0", SUMS=sums, SHA=HEAD, VERSION="1.0.0", LIST=index, UNSIGNED=unsigned,
@@ -809,24 +881,6 @@ class WorkflowTests(unittest.TestCase):
     def test_verify_reads_the_checksums_of_the_publish_job(self):
         self.assertEqual(self.jobs["verify"]["steps"][-1]["env"]["SUMS"], "${{ needs.publish.outputs.sums }}")
 
-    def test_the_runnable_archive_comes_from_the_built_image_and_is_checked_on_the_tested_one(self):
-        steps = self.jobs["build"]["steps"]
-        build = next(i for i, s in enumerate(steps) if "docker build" in s.get("run", ""))
-        make = next(i for i, s in enumerate(steps) if "runnable --version" in s.get("run", ""))
-        self.assertLess(build, make)
-        self.assertEqual(steps[make]["if"], "matrix.processor == 'amd64'")
-        run = steps[make]["run"]
-        self.assertLess(run.index('docker cp "$cid:/app/frontend"'), run.index("runnable --version"))
-        # The copied frontend must not reach SHA256SUMS, which covers the whole directory.
-        self.assertLess(run.index("runnable --version"), run.index("rm -rf image-frontend"))
-        self.assertLess(run.index("rm -rf image-frontend"), run.index("sha256sum -- *"))
-        test = [s.get("run", "") for s in self.jobs["test"]["steps"]]
-        load = next(i for i, run in enumerate(test) if "docker load" in run)
-        check = next(i for i, run in enumerate(test) if "check-runnable --version" in run)
-        self.assertLess(load, check)
-        self.assertIn('docker cp "$cid:/app/frontend"', test[check])
-        # Without a condition, so the image of each processor is compared with the one archive.
-        self.assertNotIn("if", self.jobs["test"]["steps"][check])
 
 
 if __name__ == "__main__":
