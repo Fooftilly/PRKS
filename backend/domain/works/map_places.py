@@ -13,6 +13,7 @@ merge of Works or People reads the links as a set.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any, Final, LiteralString, Optional
 
 from backend.db.database import Database, Isolation
@@ -136,6 +137,17 @@ UPDATE prks.picture_regions SET revision = revision + 1, updated_at = now() WHER
 _CHANGED_SQL: LiteralString = """
 UPDATE prks.picture_pages SET updated_at = clock_timestamp() WHERE library_id = %(library_id)s AND asset_id = ANY (%(asset_ids)s)
 """
+_MAPS_SQL: LiteralString = """
+SELECT r.asset_id, m.work_id FROM prks.picture_regions r
+JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE r.library_id = %(library_id)s AND r.id = ANY (%(region_ids)s)
+"""
+_PEERS_SQL: LiteralString = """
+SELECT o.id FROM prks.picture_regions r
+JOIN prks.picture_regions o ON o.library_id = r.library_id AND o.place_id = r.place_id AND o.asset_id <> r.asset_id
+WHERE r.library_id = %(library_id)s AND r.id = %(region_id)s
+"""
 _TARGET_SQL: dict[str, LiteralString] = {
     "work": "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
     "person": "SELECT 1 FROM prks.persons WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
@@ -162,11 +174,12 @@ WHERE library_id = %(library_id)s AND id = ANY (%(region_ids)s)
 _TWINS_SQL: dict[str, LiteralString] = {
     kind: "DELETE FROM prks.place_links s USING prks.place_links t WHERE s.library_id = %(library_id)s AND s." + column
           + " = %(source)s AND t.library_id = s.library_id AND t.region_id = s.region_id AND t." + column + " = %(target)s"
+          + " RETURNING s.region_id"
     for kind, column in KINDS.items()
 }
 _MOVE_SQL: dict[str, LiteralString] = {
     kind: "UPDATE prks.place_links SET " + column + " = %(target)s WHERE library_id = %(library_id)s AND "
-          + column + " = %(source)s"
+          + column + " = %(source)s RETURNING region_id"
     for kind, column in KINDS.items()
 }
 
@@ -204,8 +217,14 @@ def of_manifestation(scope: LibraryScope, manifestation_id: str) -> tuple[dict[s
 def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], most: int, after: int = 0) -> dict[str, Any]:
     """At most ``most`` places that lead to a record (``of``, its kind and id), or of the Library by name, behind the first ``after``, and how many there are."""
     query, values = (_ALL_SQL, {}) if of is None else (_OF_RECORD_SQL[of[0]], {"target_id": of[1]})
-    rows = library_query(db, ctx, lambda scope: scope.execute(query, {**values, "most": most, "after": after}).fetchall())
-    return {"places": [_shown(row) for row in rows], "total": rows[0]["total"] if rows else 0}
+
+    def read(scope: LibraryScope) -> dict[str, Any]:
+        rows = scope.execute(query, {**values, "most": most, "after": after}).fetchall()
+        # Behind the last place there is no row to tell how many there are.
+        first = rows or (scope.execute(query, {**values, "most": 1, "after": 0}).fetchall() if after else [])
+        return {"places": [_shown(row) for row in rows], "total": first[0]["total"] if first else 0}
+
+    return library_query(db, ctx, read)
 
 
 def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:
@@ -219,28 +238,47 @@ def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[st
     return own, rows
 
 
+def _tell(scope: LibraryScope, region_ids: list[str]) -> None:
+    """The pages and Works of the regions are newer than what was answered before."""
+    maps = scope.execute(_MAPS_SQL, {"region_ids": region_ids}).fetchall()
+    # It locks the Works, and the later change then has the later time.
+    revisions.touch_works(scope, [row["work_id"] for row in maps])
+    scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in maps})})
+
+
+def renew(scope: LibraryScope, region_ids: Collection[str]) -> None:
+    """The links of the regions changed, or where else their place is."""
+    if region_ids:
+        ids = sorted(region_ids)
+        _tell(scope, ids)
+        scope.execute(_NEXT_SQL, {"region_ids": ids})
+
+
+def tell_peers(scope: LibraryScope, region_id: str) -> None:
+    """The other maps of the place show its name and comment, which the caller changes now."""
+    if peers := [row["id"] for row in scope.execute(_PEERS_SQL, {"region_id": region_id})]:
+        _tell(scope, peers)
+
+
 def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str, Any]]:
     from backend.domain.works.pictures import pages_of
 
-    if regions:
-        scope.execute(_NEXT_SQL, {"region_ids": [row["id"] for row in regions]})
-        scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in regions})})
-        revisions.touch_works(scope, sorted({row["work_id"] for row in regions}))
+    renew(scope, [row["id"] for row in regions])
     return pages_of(scope, own["manifestation_id"], [own["asset_id"]])
 
 
-def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None, *, limited: bool = True) -> bool:
-    """Every region gets the links of all of them, and ``more``. Whether one was added."""
+def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None, *, limited: bool = True) -> set[str]:
+    """Every region gets the links of all of them, and ``more``. Which ones got one."""
     held: dict[str, set[_Target]] = {row["id"]: set() for row in regions}
     for row in scope.execute(_HELD_SQL, {"region_ids": list(held)}):
         held[row["region_id"]].add((row["work_id"], row["person_id"], row["concept_id"], row["project_id"]))
     wanted = set().union(*held.values(), [] if more is None else [more])
-    if limited and len(wanted) > LINKS_MAX:
-        raise TooManyLinks
     missing = [(region_id, target) for region_id, targets in held.items() for target in wanted - targets]
+    if limited and missing and len(wanted) > LINKS_MAX:
+        raise TooManyLinks
     for region_id, target in missing:
         scope.execute(_ADD_SQL, {"id": generate(_LINK_PREFIX), "region_id": region_id, **dict(zip(KINDS.values(), target))})
-    return bool(missing)
+    return {region_id for region_id, _target in missing}
 
 
 def add_link(db: Database, ctx: RequestContext, asset_id: str, region_id: str, kind: str, target_id: str) -> list[dict[str, Any]]:
@@ -289,17 +327,15 @@ def join(db: Database, ctx: RequestContext, asset_id: str, region_id: str, other
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
 
 
-def level_links(scope: LibraryScope) -> None:
-    """Every region of a place on several maps gets the links of all of them. The caller is the bring-back run."""
+def level_links(scope: LibraryScope) -> set[str]:
+    """Every region of a place on several maps gets the links of all of them. Which ones got one. The caller is the bring-back run."""
     places: dict[str, list[Any]] = {}
     for row in scope.execute(_UNEVEN_SQL):
         places.setdefault(row["place_id"], []).append(row)
-    for regions in places.values():
-        _give(scope, regions, limited=False)
+    return set().union(*(_give(scope, regions, limited=False) for regions in places.values()))
 
 
 def move_links(scope: LibraryScope, kind: str, source: str, target: str) -> None:
     """The links to a Work or Person that is merged away lead to the one that is kept. The caller is the merge."""
     pair = {"source": source, "target": target}
-    scope.execute(_TWINS_SQL[kind], pair)
-    scope.execute(_MOVE_SQL[kind], pair)
+    renew(scope, {row["region_id"] for query in (_TWINS_SQL[kind], _MOVE_SQL[kind]) for row in scope.execute(query, pair).fetchall()})

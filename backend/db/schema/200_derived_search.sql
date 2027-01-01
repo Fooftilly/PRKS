@@ -140,11 +140,12 @@ END;
 
 -- Whether a normalized text holds one part of a query: a word, as `needle`
 -- finds it anywhere or `word` as full text, or a quoted phrase in one line.
+-- A tsvector holds less than 1 MB, so the full text is that of the start only.
 CREATE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[]) RETURNS boolean
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
 BEGIN ATOMIC
   SELECT coalesce(CASE WHEN phrase IS NULL
-    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word
+    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(s, 100000))) @@ word
     ELSE EXISTS (SELECT 1 FROM string_to_table(s, E'\n') AS line WHERE prks.search_phrase(line) LIKE ANY (phrase)) END,
     false);
 END;

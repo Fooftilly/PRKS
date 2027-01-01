@@ -749,6 +749,46 @@ describe('places on a map', () => {
     expect(pane.get('[data-region]').attributes('aria-label')).toBe('Place 1, Customs Tower')
   })
 
+  it('begins again with the keys when the user takes another shape', async () => {
+    const pane = await open([page('A')])
+    await press(pane, '[data-add-place]')
+    const stage = pane.get('[data-picture-view]')
+    await stage.trigger('keydown', { key: 'ArrowRight' })
+    expect(pane.find('[data-region-draft] circle').exists()).toBe(true)
+    await pane.get('[data-marking] input[value="rect"]').setValue(true)
+    expect(pane.find('[data-region-draft]').exists()).toBe(false)
+    await stage.trigger('keydown', { key: 'ArrowRight' })
+    await stage.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(written('/regions/')[0]!.body.shape).toBe('rect')
+  })
+
+  it('shows the links that a join brought when its answer got lost', async () => {
+    const other = { region_id: ID('B'), name: 'Place B', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
+    const joined = () => page('A', { regions: [point('A', 0.2, 0.2, { revision: 2, same: [other], links: [{ kind: 'person', id: 'P-1', title: 'Ana' }] })] })
+    let down = true
+    let tellState = (_: string) => {}
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { tellState = run; return () => {} })
+    vi.stubGlobal('prksOpenResearchPicker', picks('Place B'))
+    answer = ({ method, path }) => {
+      if (path === '/api/map-places') return json({ places: [other], total: 1 })
+      if (method === 'PUT' || (down && path.startsWith('/api/works/'))) throw new TypeError('offline')
+      return path.startsWith('/api/works/') ? json({ pictures: [joined()] }) : null
+    }
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-same]')
+    expect(pane.find('[data-place-other]').exists()).toBe(false)
+    down = false
+    tellState('offline')
+    tellState('online')
+    await flushPromises()
+    expect([pane.find('[data-place-other]').exists(), pane.get('[data-place-target]').text()]).toEqual([true, 'Ana'])
+    expect(marked).toHaveBeenCalledWith('work', 'W-B', { refill: true })
+  })
+
   it('sets and moves a pin with the keyboard', async () => {
     const pane = await open([page('A', { regions: [point('A', 0.5, 0.5, { revision: 3 })] })])
     const stage = pane.get('[data-picture-view]')
@@ -912,7 +952,7 @@ describe('places on a map', () => {
     vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { tellState = run; return () => {} })
     const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
     await vi.waitFor(() => { expect(section.find('a').exists()).toBe(true) })
-    expect(asked[0]!.query).toBe('kind=person&id=P-1&limit=100')
+    expect(asked[0]!.query).toBe('kind=person&id=P-1&limit=100&offset=0')
     expect([section.get('a').text(), section.get('a').attributes('data-prks-place')]).toEqual(['Customs TowerThe Bay, page 2Lists', `page=2&region=${ID('B')}`])
     tellState('offline')
     await flushPromises()
@@ -922,9 +962,9 @@ describe('places on a map', () => {
   it('shows more places of a record when the user asks, and none of another record', async () => {
     answer = ({ path, query }) => {
       if (path !== '/api/map-places') return null
-      const { id, limit } = Object.fromEntries(new URLSearchParams(query)) as { id: string; limit: string }
-      return json({ total: 130, places: Array.from({ length: Math.min(Number(limit), 130) }, (_, at) => ({
-        region_id: `RG-${at}`, name: `${id} ${at}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 1,
+      const { id, offset } = Object.fromEntries(new URLSearchParams(query)) as { id: string; offset: string }
+      return json({ total: 130, places: Array.from({ length: Math.min(100, 130 - Number(offset)) }, (_, at) => ({
+        region_id: `RG-${Number(offset) + at}`, name: `${id} ${at}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 1,
       })) })
     }
     const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
@@ -937,6 +977,28 @@ describe('places on a map', () => {
     await section.setProps({ id: 'P-2' })
     expect(section.findAll('a')).toHaveLength(0)
     await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+  })
+
+  it('says when it cannot read the maps of a record, keeps what it has, and reads again', async () => {
+    let down = true
+    answer = ({ path, query }) => {
+      if (path !== '/api/map-places') return null
+      if (down) return json({ error: 'No' }, 500)
+      const from = Number(new URLSearchParams(query).get('offset'))
+      return json({ total: 101, places: Array.from({ length: from ? 1 : 100 }, (_, at) => ({ region_id: `RG-${from + at}`, name: `Port ${from + at}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 1 })) })
+    }
+    const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-9' } })
+    await vi.waitFor(() => { expect(section.text()).toContain('could not get the places') })
+    down = false
+    await section.get('[data-on-maps-retry]').trigger('click')
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+    down = true
+    await section.get('.on-maps__more').trigger('click')
+    await vi.waitFor(() => { expect(section.text()).toContain('could not get the places') })
+    expect(section.findAll('a')).toHaveLength(100)
+    down = false
+    await section.get('[data-on-maps-retry]').trigger('click')
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(101) })
   })
 
   it('names the new page of a place after its map was arranged', async () => {
@@ -955,7 +1017,8 @@ describe('places on a map', () => {
 
   it('opens a map at the place that the search found', () => {
     const pages = [page('A'), page('B', { regions: [point('A', 0, 0), point('B', 0, 0, { name: 'Šibenik' })] })]
-    expect([foundRegion(pages, ['sibenik tower', 'sibenik']), foundRegion(pages, ['Zadar'])]).toEqual([{ kind: 'page', page: 2, region: ID('B') }, null])
+    expect([foundRegion(pages, { texts: ['sibenik tower', 'sibenik'] }), foundRegion(pages, { texts: ['Zadar'] })]).toEqual([{ kind: 'page', page: 2, region: ID('B') }, null])
+    expect(foundRegion(pages, { texts: ['sibenik'], region: ID('A') })).toEqual({ kind: 'page', page: 2, region: ID('A') })
   })
 })
 
