@@ -12,8 +12,11 @@ import uuid
 from typing import Any
 from unittest import mock
 
+import psycopg
+
+from backend.domain.people import role_commands
 from tests import acting_context as facade_context
-from tests import works_fixtures
+from tests import people_fixtures, works_fixtures
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_works_facade import WorksFacadeTestCase
 from tests.request_keys import test_key
@@ -423,6 +426,22 @@ class ImportIsolationTests(WorksFacadeTestCase):
             answer = bib_import.preview(self.db, self.ctx, request)
         self.assertIsNone(answer["entries"][0]["probable"])
         self.assertNotIn(mine, str(answer))
+
+    def test_a_probable_match_reads_the_person_interviewed_in_this_library_only(self) -> None:
+        from backend.domain.works import bib_import
+
+        request = {"format": "bibtex", "text": "@misc{a, title={The port}, author={Horvat, Ana}, year={2024}}"}
+        other = self.other_actor().context
+        for ctx, name in ((self.ctx, "Kos"), (other, "Horvat")):
+            work = works_fixtures.add_work(self.db, ctx, self.storage, "The port", year="2024")
+            role_commands.add(self.db, ctx, people_fixtures.add_person(self.db, ctx, "Ana", name), work, "Interviewee")
+        with psycopg.connect(self.harness.fixture_conninfo(self.database_name), autocommit=True) as conn:
+            for table in ("works", "manifestations", "roles", "persons"):
+                conn.execute(f"ALTER TABLE prks.{table} DISABLE ROW LEVEL SECURITY")  # pyright: ignore
+        with facade_context.acting_as(other):
+            self.assertEqual(bib_import.preview(self.db, other, request)["entries"][0]["probable"],
+                             {"work_id": work, "title": "The port"})
+        self.assertIsNone(bib_import.preview(self.db, self.ctx, request)["entries"][0]["probable"])
 
     def test_another_librarys_works_are_not_duplicates_and_its_import_is_its_own(self) -> None:
         from backend.domain.works import bib_import
