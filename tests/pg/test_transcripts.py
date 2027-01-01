@@ -146,7 +146,7 @@ class TranscriptTests(RecordingTests):
         check()
         # A rebuild that stops before its jobs run leaves the row as it was.
         self.ok(self.send("POST", "/api/works/reindex-pdf-text", {}))
-        with mock.patch.object(search_text, "_index_transcripts", return_value=None):
+        with mock.patch.object(search_text, "_index_written", return_value=None):
             self.run_jobs()
         check()
 
