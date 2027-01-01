@@ -36,7 +36,7 @@ class RegistryTests(unittest.TestCase):
                          ["abstract", "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
                           "doc_type", "doi", "edition", "isbn",
                           "issue", "journal", "language", "location", "my_summary", "pages", "published_date",
-                          "publisher", "source_url", "status", "thumb_page", "title",
+                          "publisher", "quote_permission", "source_url", "status", "thumb_page", "title",
                           "volume", "year"])
         for field in meta.SYNCED_FIELDS:
             self.assertIn(field, pg_metadata.FIELD_COLUMNS, field)

@@ -16,8 +16,9 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
 
 - ``doc_type`` (the BibLaTeX entry type) gives ``type`` (:data:`CSL_TYPES`);
   a stream's citation Manifestation is a ``motion_picture``.
-- Author, Editor and Translator credits become ``author``, ``editor`` and
-  ``translator`` in role order; with no linked Author, ``author_text``
+- Author, Editor, Translator and Interviewer credits become ``author``, ``editor``,
+  ``translator`` and ``interviewer`` in role order; with no Author, the
+  Interviewees are the ``author``; with neither, ``author_text``
   (``;``-separated names, or on a stream one corporate name).
 - ``published_date`` (``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``), else
   ``year`` (a year, a range of years, or an ISO month or date), gives ``issued``.
@@ -37,6 +38,7 @@ import calendar
 import re
 from typing import Any, Optional
 
+from backend.domain.people import role_rules
 from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
@@ -57,9 +59,13 @@ CSL_TYPES: dict[str, str] = {
     "unpublished": "manuscript",
     "misc": "document",
     "online": "webpage",
+    "audio": "song",
+    "interview": "interview",
 }
 _GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis"}
-_ROLE_VARIABLES = (("Author", "author"), ("Editor", "editor"), ("Translator", "translator"))
+_ROLE_VARIABLES = (("Editor", "editor"), ("Translator", "translator"), ("Interviewer", "interviewer"))
+#: The middle part of ``Family, Suffix, Given``.
+_SUFFIX_RE = re.compile(r"(?:jr|sr|junior|senior|esq|[ivx]+|\d+(?:st|nd|rd|th))\.?", re.IGNORECASE)
 _DATE_RE = re.compile(r"^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
 #: The whole access date: ``urldate`` is free text, and a prefix is not the date.
 _FULL_DATE_RE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$")
@@ -86,12 +92,15 @@ def _name(family: str, given: str) -> Optional[dict[str, str]]:
 
 
 def _name_from_credit(credit: str) -> Optional[dict[str, str]]:
-    """One free-text name: ``Family, Given``, else ``Given Family`` split at the last word."""
+    """One free-text name: ``Family, Given`` or ``Family, Jr., Given``, else ``Given Family`` split at the last word."""
     credit = re.sub(r"\s+", " ", credit).strip()
     if not credit:
         return None
     if "," in credit:
         family, given = (part.strip() for part in credit.split(",", 1))
+        suffix, _, rest = (part.strip() for part in given.partition(","))
+        if family and rest and "," not in rest and _SUFFIX_RE.fullmatch(suffix):
+            return {"family": family, "given": rest, "suffix": suffix}
         return _name(family, given)
     given, _, family = credit.rpartition(" ")
     return _name(family, given)
@@ -174,8 +183,10 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     title = _text(work.get("title"))
     if title:
         item["title"] = title
-    for role_type, variable in _ROLE_VARIABLES:
-        names = [name for name in (_role_name(r) for r in roles if r.get("role_type") == role_type) if name]
+    credited = [("author", role_rules.creators(roles)),
+                *((variable, [r for r in roles if r["role_type"] == role_type]) for role_type, variable in _ROLE_VARIABLES)]
+    for variable, rows in credited:
+        names = [name for name in map(_role_name, rows) if name]
         if names:
             item[variable] = names
     text_credit = _text(work.get("author_text"))

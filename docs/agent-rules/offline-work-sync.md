@@ -13,7 +13,7 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   which fields synchronize -- consult it rather than any count written in prose.
   It holds `status` (2H), `author_text` (2I), `year`, `published_date` (2G),
   `abstract`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`,
-  `pages`, `isbn`, `doi` and `my_summary`.
+  `pages`, `isbn`, `doi`, `quote_permission` and `my_summary`.
   `backend/domain/works/metadata_rules.SYNCED_FIELDS` is the authority and the client
   list is pinned against it by `tests/test_frontend_work_metadata_sync.py`.
   Never accept a column name from a client.
@@ -139,7 +139,7 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
 ### Fields whose stored value is not what is shown (Milestone 2I)
 
 - **`author_text` is one of three sources of a credit**, and not the first:
-  `linked Author(s) -> author_text -> linked Editor -> nothing`. A pending
+  `linked Author(s), else Interviewee(s) -> author_text -> linked Editor -> nothing`. A pending
   value always changes the FIELD and only sometimes changes what the user
   sees. That is the existing composition; synchronization must not take it
   over.

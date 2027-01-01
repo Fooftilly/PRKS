@@ -5123,7 +5123,7 @@
         "processing_item_roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id) ON DELETE CASCADE",
         "processing_item_roles_person_id_not_null": "NOT NULL person_id",
         "processing_item_roles_pkey": "PRIMARY KEY (item_id, person_id, role_type)",
-        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text]))",
+        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
         "processing_item_roles_role_type_not_null": "NOT NULL role_type",
         "processing_item_roles_seq_key": "UNIQUE (seq)",
         "processing_item_roles_seq_not_null": "NOT NULL seq"
@@ -6605,7 +6605,7 @@
         "roles_order_index_not_null": "NOT NULL order_index",
         "roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id)",
         "roles_person_id_not_null": "NOT NULL person_id",
-        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text]))",
+        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
         "roles_role_type_not_null": "NOT NULL role_type",
         "roles_seq_key": "UNIQUE (seq)",
         "roles_seq_not_null": "NOT NULL seq",
@@ -7679,6 +7679,12 @@
           "type": "text"
         },
         {
+          "default": "''::text",
+          "name": "quote_permission",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "name": "last_opened_at",
           "not_null": false,
           "type": "timestamp with time zone"
@@ -7726,6 +7732,8 @@
         "works_pkey": "PRIMARY KEY (id)",
         "works_primary_manifestation_fkey": "FOREIGN KEY (library_id, primary_manifestation_id, id) REFERENCES prks.manifestations(library_id, id, work_id) DEFERRABLE INITIALLY DEFERRED",
         "works_primary_manifestation_id_not_null": "NOT NULL primary_manifestation_id",
+        "works_quote_permission_check": "CHECK (char_length(quote_permission) <= 300)",
+        "works_quote_permission_not_null": "NOT NULL quote_permission",
         "works_status_check": "CHECK (status = ANY (ARRAY['Planned'::text, 'In Progress'::text, 'Completed'::text, 'Paused'::text, 'Not Started'::text]))",
         "works_status_not_null": "NOT NULL status",
         "works_title_not_null": "NOT NULL title",

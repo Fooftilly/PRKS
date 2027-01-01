@@ -260,6 +260,7 @@ class WorkDetail(BaseModel):
     copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
     copy_place: str = Field(description="Where the paper copy is; empty when not said.")
     borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
+    quote_permission: str = Field(description="What the people recorded allow; empty when not said.")
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -317,6 +318,7 @@ class WorkMetadataFields(BaseModel):
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
     publisher: MetadataFieldValue
+    quote_permission: MetadataFieldValue
     status: MetadataFieldValue
     thumb_page: MetadataFieldValue
     volume: MetadataFieldValue
@@ -454,6 +456,7 @@ class WorkPatch(BaseModel):
     copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
     copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
     borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
+    quote_permission: str = omittable("What the people recorded allow: at most 300 characters.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 
@@ -555,7 +558,7 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "quote_permission", "paper", "note:research",
                           "note:private"]
 
 
@@ -809,6 +812,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    quote_permission: MergeSides
     paper: MergePaper
     declined_duplicates: int
     imported_items: int

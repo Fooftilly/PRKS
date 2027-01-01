@@ -24,6 +24,8 @@ export interface WorkMainSurfaceModel {
   sound: WorkSound | null
   /** The day or the year of the file. */
   dated: string
+  /** "May I quote this?", as the user wrote it. */
+  permission: string
   paper: string
   /** The address of a file without a PDF. */
   webPage: string

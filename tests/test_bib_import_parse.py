@@ -659,7 +659,8 @@ def _records(draw: st.DrawFn) -> dict[str, str]:
 def _ris(record: dict[str, str]) -> str:
     """A RIS entry for ``record``: the writer RIS files come from, in miniature."""
     types = {"article": "JOUR", "book": "BOOK", "incollection": "CHAP", "inproceedings": "CPAPER",
-             "phdthesis": "THES", "techreport": "RPRT", "online": "ELEC", "unpublished": "UNPB", "misc": "GEN"}
+             "phdthesis": "THES", "techreport": "RPRT", "online": "ELEC", "unpublished": "UNPB", "misc": "GEN",
+             "audio": "SOUND"}
     lines = [f"TY  - {types[record['doc_type']]}", f"TI  - {record['title']}"]
     lines += [f"AU  - {name}" for name in record.get("author_text", "").split("; ") if name]
     lines += [f"CY  - {place}" for place in record.get("location", "").split("; ") if place]
@@ -691,7 +692,7 @@ class RoundTripProperties(unittest.TestCase):
     @given(record=_records())
     def test_a_ris_entry_reads_back_as_the_same_fields(self, record: dict[str, str]) -> None:
         types = {"article", "book", "incollection", "inproceedings", "phdthesis", "techreport", "online",
-                 "unpublished", "misc"}
+                 "unpublished", "misc", "audio"}
         assume(record["doc_type"] in types)
         # A RIS year is the four digits before the first "/"; the rest of PY is the date.
         assume("year" not in record or re.fullmatch(r"[^/]+", record["year"]))

@@ -90,6 +90,8 @@ class IsolationTests(BibtexTestCase):
         # Another Library's role rows on a Work with the same id would be a
         # key violation, so read the credits directly under the other scope.
         mine = self.book()
+        self.sql("UPDATE prks.roles SET role_type = 'Interviewee'")
+        self.assertIn("Lovelace", str(work_commands.bibtex(self.db, self.ctx, mine)))
         target = self.sql("SELECT primary_manifestation_id AS m FROM prks.works WHERE id = %s", (mine,))[0]["m"]
         other = self.other_actor()
         from backend.domain.identity.library_scope import library_query
@@ -385,7 +387,7 @@ class AnswerTests(BibtexTestCase):
                             ("  institution = {P},\n", "  journal = {J},\n")),
         }
         accessed = "  urldate = {2001-02-03},\n"
-        for doc_type, entry_type in (*((t, t) for t in DOC_TYPES), ("Book", "book"), (" ONLINE ", "online"),
+        for doc_type, entry_type in (*((t, t) for t in DOC_TYPES if t != "interview"), ("Book", "book"), (" ONLINE ", "online"),
                                      ("thesis", "misc"), ("", "misc")):
             with self.subTest(doc_type=doc_type):
                 work = self.work(f"Type [{doc_type}]", doc_type=doc_type, journal="J", publisher="P")
@@ -745,7 +747,7 @@ class AnswerTests(BibtexTestCase):
                               edition="3", journal="J", volume="V", issue="N", pages="1-2", isbn="I",
                               doi="10.1000/d", abstract="A", source_kind="pdf",
                               source_url="https://example.org/everything", copy_kind="paper", copy_place="Shelf 3")
-        for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword"):
+        for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword", "Interviewer"):
             self.credit(work, self.person(role, first_name="F", last_name=role), role)
         self.accessed_on(work, "2001-02-03")
         work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": "Mine"})

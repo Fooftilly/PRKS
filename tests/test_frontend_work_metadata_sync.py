@@ -6,7 +6,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SYNCED = ('title', 'status', 'doc_type', 'thumb_page', 'author_text', 'year',
           'published_date', 'abstract', 'publisher', 'location', 'edition', 'journal',
           'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url', 'citation_style',
-          'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until')
+          'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
+          'quote_permission')
 # Nothing user-editable remains outside the registry. `provider`, `provider_id`
 # and `source_kind` are canonical VIDEO IDENTITY, which is an aggregate rather
 # than a set of field-scoped scalars -- see work-source-identity.md.

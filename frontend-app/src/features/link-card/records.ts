@@ -1,4 +1,5 @@
 import { roleLabel } from '../../domain/labels'
+import { creators } from '../../domain/people-roles'
 import { isWorkStatus } from '../../domain/work-status'
 import { formatters, t } from '../../i18n'
 import { workCardThumbUrl, workCardTitle, workCardYearPlain } from '../../components/work-card'
@@ -61,11 +62,11 @@ function highlights(annotations: unknown): number {
 
 function credit(work: Record<string, unknown>): string {
   const roles = Array.isArray(work.roles) ? work.roles as Record<string, unknown>[] : []
-  const names = (type: string) => formatters().list(roles.filter((role) => role?.role_type === type)
+  const names = (rows: Record<string, unknown>[]) => formatters().list(rows
     .map((role) => words(role.credit_name) || `${words(role.first_name)} ${words(role.last_name)}`.trim()).filter(Boolean))
-  const author = names('Author') || words(work.author_text)
+  const author = names(creators(roles, (role) => role?.role_type)) || words(work.author_text)
   if (author) return author
-  const editor = names('Editor')
+  const editor = names(roles.filter((role) => role?.role_type === 'Editor'))
   return editor && `${editor} (${roleLabel('Editor')})`
 }
 

@@ -74,7 +74,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
     duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], changed: 0, ...over,
   } })!
   held = [...sound.recording.marks]
-  return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
+  return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })
 }
 type Pane = ReturnType<typeof show>
 const rows = (pane: Pane) => pane.findAll('.sound-marks__row').map((row) => row.text())
@@ -297,7 +297,7 @@ describe('the page of a recording', () => {
 
   it('does not overwrite what another pane saved during the edit', async () => {
     const one = show()
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
     for (const pane of [one, two]) await press(pane, 'Edit mark Number of ships, 3:12')
     await two.get('[data-mark-time]').setValue('5:00')
     await two.get('.sound-marks__form').trigger('submit')
@@ -334,7 +334,7 @@ describe('the page of a recording', () => {
 
   it('keeps the typed text when another pane deletes the mark, and Save makes a new mark of it', async () => {
     const one = show()
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
     await press(one, 'Edit mark Number of ships, 3:12')
     const name = one.get('[data-mark-name]').element as HTMLInputElement
     await one.get('[data-mark-name]').setValue('Ships')
@@ -355,7 +355,7 @@ describe('the page of a recording', () => {
 
   it('closes the form without a change when another pane deletes the mark', async () => {
     const one = show()
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
     await press(one, 'Edit mark Number of ships, 3:12')
     await press(two, 'Delete mark Number of ships, 3:12')
     expect(one.find('.sound-marks__form').exists()).toBe(false)
@@ -394,6 +394,13 @@ describe('the page of a recording', () => {
     expect(new Set(requests.map(({ path }) => path)).size).toBe(1)
     expect(requests.at(-1)!.body.at_ms).toBe(0)
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows what the people in it allow, and nothing when nobody wrote it', async () => {
+    const pane = show()
+    expect(pane.find('[data-sound-permission]').exists()).toBe(false)
+    await pane.setProps({ permission: 'Only without the name' })
+    expect(pane.get('[data-sound-permission]').text()).toBe('May I quote this? Only without the name')
   })
 
   it('keeps each mark that was not saved until it is sent again or taken away', async () => {
@@ -523,7 +530,7 @@ describe('the page of a recording', () => {
   it('shows the same marks in two panes', async () => {
     const one = show()
     const sound = one.props('sound')
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '', permission: '' } })
     await press(one, 'Delete mark The Danica, 18:40')
     expect(two.findAll('.sound-marks__row')).toHaveLength(1)
   })

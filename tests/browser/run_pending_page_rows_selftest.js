@@ -54,6 +54,12 @@ async function everyPendingChangeReachesTheRowsOnThePage() {
         [["Byron", "Ada Byron", "Ada Byron"], ["Byron", "Ada Byron", "A. L."]], "a list sorts by the new name");
     assert.equal(work.primary_editor, "Ada Byron", "and the card shows it, except where the file credits another name");
     assert.equal(work.linked_authors, "A. L., Grace Hopper", "and the unsent link is on the card");
+    await store.saveWorkPersonRole("W-2", { person_id: "P-2", role_type: "Interviewee", state: "" },
+        { state: null, revision: 0 }, { person: { canonical_name: "Grace Hopper" } });
+    await globalThis.prksHydratePendingWorkMetadata();
+    const cited = (links) => globalThis.prksEffectiveWorkRows([{ id: "W-2", linked_people: links }])[0].linked_authors;
+    assert.equal(cited([]), "Grace Hopper", "without an author the person interviewed is on the card");
+    assert.equal(cited([row.linked_people[1]]), "A. L.", "an author comes first");
     assert.deepEqual(row, before, "the rows the server sent stay as they were");
 
     const nodes = [

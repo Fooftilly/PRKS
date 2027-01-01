@@ -133,7 +133,7 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.bib" to="[data-prks-role='work-bib-rows']">
     <p v-for="field in workPanelBibFields(model.display)" :key="field.field" class="meta-row">
-      <strong>{{ t('work.panel.fieldLabel', { label: field.label }) }}</strong>{{ ' ' }}
+      <strong>{{ field.field === 'quote_permission' ? field.label : t('work.panel.fieldLabel', { label: field.label }) }}</strong>{{ ' ' }}
       <a v-if="field.field === 'publisher'" class="route-sidebar__link" :href="publisherHref(field.value)">{{
         field.value
       }}</a>

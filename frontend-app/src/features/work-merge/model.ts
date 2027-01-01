@@ -109,6 +109,9 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     if (name === 'author_text') {
       return { name, label: t('workMerge.label.authorText'), options: sides(preview.author_text.source, preview.author_text.target) }
     }
+    if (name === 'quote_permission') {
+      return { name, label: t('fieldLabel.work.quotePermission'), options: sides(preview.quote_permission.source, preview.quote_permission.target) }
+    }
     if (name === 'paper') {
       const line = (side: 'source' | 'target') => paperCopyLine({ copy_kind: 'paper', ...preview.paper[side] })
       return { name, label: t('workMerge.label.paper'), options: sides(line('source'), line('target')) }

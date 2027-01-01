@@ -367,6 +367,7 @@ export interface MessageParams {
   'citations.formatting': never
   'citations.heading': never
   'citations.importedStyle': never
+  'citations.inText': never
   'citations.offline': never
   'citations.short.apa': never
   'citations.short.chicagoAuthorDate': never
@@ -441,6 +442,8 @@ export interface MessageParams {
   'common.role.author': never
   'common.role.editor': never
   'common.role.foreword': never
+  'common.role.interviewee': never
+  'common.role.interviewer': never
   'common.role.introduction': never
   'common.role.linked': never
   'common.role.mentioned': never
@@ -1168,6 +1171,7 @@ export interface MessageParams {
   'fieldLabel.work.pages': never
   'fieldLabel.work.publishedDate': never
   'fieldLabel.work.publisher': never
+  'fieldLabel.work.quotePermission': never
   'fieldLabel.work.sourceUrl': never
   'fieldLabel.work.status': never
   'fieldLabel.work.thumbPage': never
@@ -1798,6 +1802,8 @@ export interface MessageParams {
   'palette.command.peopleEditors': never
   'palette.command.peopleForeword': never
   'palette.command.peopleGroups': never
+  'palette.command.peopleInterviewee': never
+  'palette.command.peopleInterviewer': never
   'palette.command.peopleIntroduction': never
   'palette.command.peopleReviewers': never
   'palette.command.peopleTranslators': never
@@ -3772,6 +3778,8 @@ export interface MessageParams {
   'shell.nav.roleShortcut.author': never
   'shell.nav.roleShortcut.editor': never
   'shell.nav.roleShortcut.foreword': never
+  'shell.nav.roleShortcut.interviewee': never
+  'shell.nav.roleShortcut.interviewer': never
   'shell.nav.roleShortcut.introduction': never
   'shell.nav.roleShortcut.reviewer': never
   'shell.nav.roleShortcut.translator': never
@@ -4424,11 +4432,13 @@ export interface MessageParams {
   'tags.vocabulary.pendingElsewhere': never
   'types.bibtexType': { type: string | number }
   'types.docType.article': never
+  'types.docType.audio': never
   'types.docType.book': never
   'types.docType.booklet': never
   'types.docType.inbook': never
   'types.docType.incollection': never
   'types.docType.inproceedings': never
+  'types.docType.interview': never
   'types.docType.manual': never
   'types.docType.mastersthesis': never
   'types.docType.misc': never
@@ -4604,13 +4614,18 @@ export interface MessageParams {
   'work.meta.mySummary': never
   'work.meta.mySummaryHelp': never
   'work.meta.pages': never
+  'work.meta.program': never
   'work.meta.progress': never
   'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
+  'work.meta.quotePermissionHelp': never
+  'work.meta.quotePermissionPlaceholder': never
   'work.meta.readerHelp': never
   'work.meta.readerSource': never
   'work.meta.readerUrl': never
+  'work.meta.recordedDate': never
+  'work.meta.recordedPlace': never
   'work.meta.save': never
   'work.meta.saveReaderSource': never
   'work.meta.saveSource': never

@@ -37,6 +37,7 @@ if (props.owner) provide(detailEditOwnerKey, props.owner)
     :video="surface.video"
     :sound="surface.sound"
     :dated="surface.dated"
+    :permission="surface.permission"
     :paper="surface.paper"
     :web-page="surface.webPage"
     :place="place"

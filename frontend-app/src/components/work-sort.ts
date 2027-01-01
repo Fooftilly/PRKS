@@ -1,4 +1,5 @@
 import { computed, reactive, type ComputedRef, type Ref } from 'vue'
+import { creators } from '../domain/people-roles'
 import { workCardId, workCardYearPlain, type PrksWorkCardWork } from './work-card'
 
 /** `match` is the order of the server: the best search result first. */
@@ -64,7 +65,7 @@ function text(value: unknown): string {
 
 function firstAuthor(work: PrksWorkCardWork): string {
   const people = Array.isArray(work.linked_people) ? (work.linked_people as Record<string, unknown>[]) : []
-  const author = people.find((person) => person?.role_type === 'Author')
+  const author = creators(people, (person) => person?.role_type)[0]
   return text(`${text(author?.last_name)} ${text(author?.first_name)}`) || text(author?.display_name) || text(work.primary_author) || text(work.author_text)
 }
 

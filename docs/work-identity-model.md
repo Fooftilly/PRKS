@@ -655,6 +655,7 @@ this edition**. The default scope for each current role type:
 | Editor | **Manifestation** (D6) | Usually edition-specific: a critical edition's editor, or a volume editor of one printing. **Ambiguous for anthologies**, where the editor is the creator of the compiled work. Each row's scope can be overridden, so such an Editor moves to Work scope. |
 | Translator | **Manifestation** | Identifies one translation. |
 | Introduction / Foreword / Afterword | **Manifestation** | They belong to one edition's apparatus. |
+| Interviewee / Interviewer | **Work** | They made the conversation itself, whoever prints it. With no Author, the Interviewees are cited in the Author's place. |
 | Reviewer | **Work** (D6) | The role's current product meaning in PRKS is not documented well enough to assign every existing Reviewer to one publication Version. A user may explicitly create or move a Reviewer role to Manifestation scope when that is what the relationship means. |
 | Mentioned | **Work** | "Person discussed in this work" is a research relationship. See §7.4 about its asset-derived origin. |
 

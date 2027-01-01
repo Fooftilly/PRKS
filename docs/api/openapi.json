@@ -25105,6 +25105,10 @@
             "title": "Afterword",
             "type": "boolean"
           },
+          "interviewer": {
+            "title": "Interviewer",
+            "type": "boolean"
+          },
           "year": {
             "title": "Year",
             "type": "boolean"
@@ -25169,6 +25173,7 @@
           "introduction",
           "foreword",
           "afterword",
+          "interviewer",
           "year",
           "publisher",
           "location",
@@ -25212,6 +25217,10 @@
           },
           "afterword": {
             "title": "Afterword",
+            "type": "boolean"
+          },
+          "interviewer": {
+            "title": "Interviewer",
             "type": "boolean"
           },
           "year": {
@@ -26353,6 +26362,13 @@
             "title": "Translator",
             "type": "array"
           },
+          "interviewer": {
+            "items": {
+              "$ref": "#/components/schemas/CslName"
+            },
+            "title": "Interviewer",
+            "type": "array"
+          },
           "issued": {
             "$ref": "#/components/schemas/CslDate"
           },
@@ -26420,7 +26436,7 @@
       },
       "CslName": {
         "additionalProperties": false,
-        "description": "A CSL name: ``family`` with an optional ``given``, or one ``literal`` (a channel).",
+        "description": "A CSL name: ``family`` with an optional ``given`` and ``suffix`` (Jr.), or one ``literal`` (a channel).",
         "properties": {
           "family": {
             "title": "Family",
@@ -26428,6 +26444,10 @@
           },
           "given": {
             "title": "Given",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
             "type": "string"
           },
           "literal": {
@@ -34643,6 +34663,10 @@
             "title": "Borrowed Until",
             "type": "string"
           },
+          "quote_permission": {
+            "title": "Quote Permission",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -34718,6 +34742,7 @@
           "language",
           "copy_place",
           "borrowed_until",
+          "quote_permission",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "role_type",
@@ -41155,7 +41180,10 @@
             "title": "Last Name"
           },
           "role_type": {
-            "const": "Author",
+            "enum": [
+              "Author",
+              "Interviewee"
+            ],
             "title": "Role Type",
             "type": "string"
           },
@@ -43517,6 +43545,11 @@
             "title": "Borrowed Until",
             "type": "string"
           },
+          "quote_permission": {
+            "description": "What the people recorded allow; empty when not said.",
+            "title": "Quote Permission",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -43720,6 +43753,7 @@
           "copy_kind",
           "copy_place",
           "borrowed_until",
+          "quote_permission",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "last_opened_at",
@@ -43891,6 +43925,7 @@
                 "playlist",
                 "status",
                 "author_text",
+                "quote_permission",
                 "paper",
                 "note:research",
                 "note:private"
@@ -43945,6 +43980,9 @@
           "author_text": {
             "$ref": "#/components/schemas/MergeSides"
           },
+          "quote_permission": {
+            "$ref": "#/components/schemas/MergeSides"
+          },
           "paper": {
             "$ref": "#/components/schemas/MergePaper"
           },
@@ -43972,6 +44010,7 @@
           "notes",
           "status",
           "author_text",
+          "quote_permission",
           "paper",
           "declined_duplicates",
           "imported_items"
@@ -44148,6 +44187,9 @@
           "publisher": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "quote_permission": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "status": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -44177,6 +44219,7 @@
           "pages",
           "published_date",
           "publisher",
+          "quote_permission",
           "status",
           "thumb_page",
           "volume",
@@ -44526,6 +44569,11 @@
           "borrowed_until": {
             "description": "`YYYY-MM-DD`, or empty.",
             "title": "Borrowed Until",
+            "type": "string"
+          },
+          "quote_permission": {
+            "description": "What the people recorded allow: at most 300 characters.",
+            "title": "Quote Permission",
             "type": "string"
           },
           "folder_id": {

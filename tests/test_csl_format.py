@@ -50,6 +50,26 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual(cited["editor"], [{"family": "Smith", "given": "J."}])
         self.assertEqual(cited["translator"], [{"family": "Plato"}])
 
+    def test_an_interview_is_cited_under_the_person_who_was_interviewed(self):
+        credits = [role("Interviewer", "Jana", "Novak"), role("Interviewee", "Marija", "Kova\u010d")]
+        cited = item({"doc_type": "interview", "published_date": "2024-05-03", "author_text": "Ignored"}, credits)
+        self.assertEqual((cited["type"], cited["author"], cited["interviewer"], cited["issued"]),
+                         ("interview", [{"family": "Kova\u010d", "given": "Marija"}],
+                          [{"family": "Novak", "given": "Jana"}], {"date-parts": [[2024, 5, 3]]}))
+        written = item({"doc_type": "article"}, [*credits, role("Author", "Ada", "Byron")])
+        self.assertEqual(written["author"], [{"family": "Byron", "given": "Ada"}])
+
+    def test_a_suffix_is_its_own_part_of_a_name(self):
+        smith = {"family": "Smith", "given": "John", "suffix": "Jr."}
+        cited = item({"doc_type": "interview"}, [role("Interviewer", credit="Smith, Jr., John"),
+                                                 role("Interviewee", credit="Smith, Jr., John")])
+        self.assertEqual((cited["interviewer"], cited["author"]), ([smith], [smith]))
+        for credit, name in (("Windsor, III, Ada", {"family": "Windsor", "given": "Ada", "suffix": "III"}),
+                             ("Smith, John, PhD", {"family": "Smith", "given": "John, PhD"}),
+                             ("A, Jr., C, D", {"family": "A", "given": "Jr., C, D"}),
+                             ("Smith, Jr.", {"family": "Smith", "given": "Jr."})):
+            self.assertEqual(item({"author_text": credit})["author"], [name])
+
     def test_with_no_linked_author_the_text_credit_is_split_on_semicolons(self):
         cited = item({"author_text": " Doe,  Jane ;Madonna; ; Roe, "})
         self.assertEqual(cited["author"], [{"family": "Doe", "given": "Jane"}, {"family": "Madonna"},

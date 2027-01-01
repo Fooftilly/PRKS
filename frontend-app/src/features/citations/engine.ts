@@ -24,7 +24,10 @@ interface CiteprocSys {
 interface CiteprocEngine {
   setOutputFormat(format: 'html' | 'text'): void
   updateItems(ids: string[]): void
-  makeBibliography(): [{ readonly entry_ids?: readonly (readonly string[])[] }, string[]] | false
+  makeBibliography(): [{
+    readonly bibliography_errors: readonly { readonly itemID: string }[]
+    readonly entry_ids?: readonly (readonly string[])[]
+  }, string[]] | false
   rebuildProcessorState(citations: CiteprocCitation[], mode: 'html', uncited: string[]): [string, number, string][]
   readonly opt: { readonly xclass?: string }
 }
@@ -50,6 +53,8 @@ export interface CitationEntry {
   readonly html: string
   readonly text: string
   readonly runs: readonly CitationRun[]
+  /** The style gives the work no bibliography entry, so this is its citation in the text. */
+  readonly inText?: boolean
 }
 
 export interface FormattedBibliography {
@@ -201,25 +206,39 @@ export function citationsInText(items: readonly CslItem[], resources: CitationRe
   }
 }
 
+/** APA and Chicago list an unpublished interview nowhere but in the text, and this is its citation there. */
+function citedInText(item: CslItem, resources: CitationResources): string {
+  const cited = citationsInText([item], resources)
+  return cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations[0]
+}
+
 /** The items as a bibliography in the style, in the style's order. */
 export function formatBibliography(items: readonly CslItem[], resources: CitationResources): FormattedBibliography {
   if (!items.length) return { entries: [], html: '', text: '' }
   const sys = sysOf(items, resources)
   const ids = items.map((item) => item.id)
+  const unlisted = new Set<string>()
   const render = (format: 'html' | 'text'): string[] => {
     const engine = new resources.csl.Engine(sys, resources.style, LOCALE)
     engine.setOutputFormat(format)
     engine.updateItems(ids)
     const result = engine.makeBibliography()
+    if (result) for (const { itemID } of result[0].bibliography_errors) unlisted.add(itemID)
     return result ? result[1] : []
   }
   const html = render('html')
   const text = render('text')
-  const entries = html.map((entry, index) => ({
+  const entries: CitationEntry[] = html.map((entry, index) => ({
     html: entry.trim(),
     text: (text[index] ?? '').trim(),
     runs: entryRuns(entry),
   }))
+  for (const item of items) {
+    if (!unlisted.has(item.id)) continue
+    const citation = citedInText(item, resources)
+    const runs = entryRuns(citation)
+    entries.push({ html: citation, text: runs.map((run) => run.text).join(''), runs, inText: true })
+  }
   return {
     entries,
     html: entries.map((entry) => entry.html).join('\n'),
@@ -228,7 +247,7 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
 }
 
 /**
- * The HTML of each item's own entry. A numbered style numbers the items as they
+ * The HTML of each item's own entry, or its citation in the text where the style lists none. A numbered style numbers the items as they
  * come. No entry gets a dash for the author of the one before it, because the
  * caller chooses what stands before it.
  */
@@ -238,8 +257,13 @@ export function entriesById(items: readonly CslItem[], resources: CitationResour
   engine.updateItems(items.map(({ id }) => id))
   const made = engine.makeBibliography()
   if (!made) return new Map()
-  const [{ entry_ids: ids = [] }, entries] = made
-  return new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
+  const [{ entry_ids: ids = [], bibliography_errors: unlisted }, entries] = made
+  const byId = new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
+  for (const { itemID } of unlisted) {
+    const item = items.find(({ id }) => id === itemID)
+    if (item) byId.set(itemID, citedInText(item, resources))
+  }
+  return byId
 }
 
 /** Load what the style needs, then format. */
