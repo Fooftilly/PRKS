@@ -1,4 +1,4 @@
-import type { NoteFormat, NoteText, Position } from './types'
+import type { CodeBlock, NoteFormat, NoteText, Position } from './types'
 
 const LIST = /^(\s*)(?:\*|-|\+|\d*\.)(\s+)/
 
@@ -120,13 +120,11 @@ export function clearLines(text: NoteText): void {
   eachLine(text, (line) => line.replace(/^ *(?:[# ]+|\*|-|[> ]+|\d+[.)]) */, ''))
 }
 
-const FENCE = /^ {0,3}(?:`{3,}|~{3,})/
-
 /** Makes the selection code, or takes that away from the text around the caret. */
 export function toggleCode(text: NoteText): void {
   const from = text.getCursor('from')
   const to = text.getCursor('to')
-  const inside = text.formatsAt(from).has('code') || FENCE.test(text.getLine(from.line))
+  const block = text.codeBlockAt(from.line)
   text.operation(() => {
     if (text.inCodeSpan(from)) {
       const line = text.getLine(from.line)
@@ -134,8 +132,8 @@ export function toggleCode(text: NoteText): void {
       const start = before.lastIndexOf('`')
       replaceLine(text, from.line, before.slice(0, start) + before.slice(start + 1) + line.slice(from.ch).replace('`', ''))
       text.setSelection(moved(from, -1), to.line === from.line ? moved(to, -1) : to)
-    } else if (inside) {
-      takeFences(text, from.line)
+    } else if (block) {
+      takeBlock(text, block)
     } else if (from.line !== to.line || (from.ch === to.ch && from.ch === 0)) {
       const last = from.line !== to.line && to.ch === 0 ? to.line - 1 : to.line
       text.replaceRange('\n```', { line: last, ch: Infinity })
@@ -151,31 +149,22 @@ export function toggleCode(text: NoteText): void {
   text.focus()
 }
 
-/** The block around the line is a sample between two fences, or one that is indented. */
-function takeFences(text: NoteText, at: number): void {
-  const coded = (line: number) => line >= 0 && line < text.lineCount() && text.formatsAt({ line, ch: Infinity }).has('code')
-  let first = at
-  let last = at
-  while (!FENCE.test(text.getLine(first)) && coded(first - 1)) first -= 1
-  if (!FENCE.test(text.getLine(first))) {
-    while (coded(last + 1)) last += 1
+function takeBlock(text: NoteText, { first, last, fences }: CodeBlock): void {
+  if (!fences.length) {
     for (let line = first; line <= last; line += 1) replaceLine(text, line, text.getLine(line).replace(/^(?: {1,4}|\t)/, ''))
     return
   }
-  // The caret can stand on the second fence.
-  if (first === at && coded(at - 1) && !coded(at + 1)) {
-    do first -= 1
-    while (first > 0 && !FENCE.test(text.getLine(first)))
-  } else {
-    do last += 1
-    while (last < text.lastLine() && !FENCE.test(text.getLine(last)))
+  for (const { line, ch } of [...fences].reverse()) {
+    // A fence can stand behind the mark of a list item, which stays.
+    const alone = /^[\s>]*$/.test(text.getLine(line).slice(0, ch))
+    if (!alone) text.replaceRange('', { line, ch }, { line, ch: Infinity })
+    else if (line > first) text.replaceRange('', { line: line - 1, ch: Infinity }, { line, ch: Infinity })
+    else text.replaceRange('', { line, ch: 0 }, { line: line + 1, ch: 0 })
   }
-  if (FENCE.test(text.getLine(last))) text.replaceRange('', { line: last - 1, ch: Infinity }, { line: last, ch: Infinity })
-  text.replaceRange('', { line: first, ch: 0 }, { line: first + 1, ch: 0 })
 }
 
-const ITEM = /^(\s*)(>[> ]*|[*+-] \[[x ]\]\s|[*+-]\s|(\d+)([.)]))(\s*)/
-const EMPTY_ITEM = /^(\s*)(>[> ]*|[*+-] \[[x ]\]|[*+-]|(\d+)[.)])(\s*)$/
+const ITEM = /^(\s*)(>[> ]*|[*+-] \[[xX ]\]\s|[*+-]\s|(\d+)([.)])(?=\s))(\s*)/
+const EMPTY_ITEM = /^(\s*)(>[> ]*|[*+-] \[[xX ]\]|[*+-]|(\d+)[.)])(\s*)$/
 
 /** Enter in a list or a quote starts the next item. In an empty item it ends the list. False: no item stands here. */
 export function continueList(text: NoteText): boolean {
@@ -190,7 +179,7 @@ export function continueList(text: NoteText): boolean {
       return
     }
     const [, indent, mark, number, sign, space] = item
-    const next = number ? `${Number(number) + 1}${sign}` : mark!.replace('x', ' ')
+    const next = number ? `${Number(number) + 1}${sign}` : mark!.replace(/x/i, ' ')
     text.replaceSelection(`\n${indent}${next}${space}`, 'type')
     if (number) countOn(text, caret.line + 1, indent!, Number(number) + 1)
   })

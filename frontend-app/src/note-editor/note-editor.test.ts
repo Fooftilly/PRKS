@@ -198,6 +198,30 @@ describe('keys', () => {
     expect(editor.value()).toBe('word')
   })
 
+  it.each([
+    ['a shorter fence inside', '````md\n```\nsample\n```\n````\nend', 2, '```\nsample\n```\nend'],
+    ['on the closing fence', '~~~\na\n~~~\n```\nb\n```', 2, 'a\n```\nb\n```'],
+    ['no closing fence', '```\na\nb', 1, 'a\nb'],
+    ['in an item of a list', '- ```\n  a\n  ```', 1, '- \n  a'],
+    ['in a quote', '> ```\n> a\n> ```\nend', 1, '> a\nend'],
+    ['indented', 'a\n\n    b\n\n    c\n\nd', 2, 'a\n\nb\n\nc\n\nd'],
+  ])('takes only the fences of the code block away: %s', (_name, text, line, left) => {
+    const { codemirror, value } = start(text)
+    codemirror.setCursor({ line, ch: 0 })
+    press('c', { ctrlKey: true, altKey: true })
+    expect(value()).toBe(left)
+  })
+
+  it.each([
+    ['2027.01.01', '2027.01.01\n'], ['3.14', '3.14\n'], ['2027.', '2027.\n'],
+    ['9. a', '9. a\n10. '], ['1) a', '1) a\n2) '], ['1. ', '\n'], ['- [X] a', '- [X] a\n- [ ] '],
+  ])('continues a list after %j, not a number', (text, next) => {
+    const { codemirror, value } = start(text)
+    codemirror.setCursor({ line: 0, ch: 99 })
+    press('Enter')
+    expect(value()).toBe(next)
+  })
+
   it('gives the keys of its owner the editor', () => {
     const own = vi.fn()
     const editor = start('', { keys: { 'Shift-Alt-ArrowRight': own } })
@@ -258,6 +282,15 @@ describe('preview and full screen', () => {
     editor.destroy()
     expect(document.body.style.overflow).toBe('clip')
     document.body.style.removeProperty('overflow')
+  })
+
+  it.each([[0, 1], [1, 0]])('gives it back after two editors in full screen', (first, second) => {
+    const both = [start('a'), start('b')]
+    for (const editor of both) editor.toggleFullScreen()
+    both[first]!.toggleFullScreen()
+    expect(document.body.style.overflow).toBe('hidden')
+    both[second]!.toggleFullScreen()
+    expect(document.body.style.overflow).toBe('')
   })
 })
 

@@ -89,8 +89,9 @@ function element(className: string): HTMLDivElement {
   return made
 }
 
-/** Two panes can write in full screen, one after the other. The page gets back the way of scrolling it had. */
+/** The page gets back the way of scrolling it had when the last editor leaves full screen. */
 let pageOverflow = ''
+const fullScreens = new Set<NoteEditor>()
 
 export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
   const { field } = options
@@ -176,8 +177,11 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
     isFullscreenActive: () => fullScreen,
     toggleFullScreen() {
       fullScreen = !fullScreen
-      if (fullScreen) pageOverflow = document.body.style.overflow
-      document.body.style.overflow = fullScreen ? 'hidden' : pageOverflow
+      if (fullScreen) {
+        if (!fullScreens.size) pageOverflow = document.body.style.overflow
+        fullScreens.add(editor)
+      } else fullScreens.delete(editor)
+      document.body.style.overflow = fullScreens.size ? 'hidden' : pageOverflow
       frame.classList.toggle('note-editor__text--fullscreen', fullScreen)
       toolbar.classList.toggle('fullscreen', fullScreen)
       active('fullscreen', fullScreen)

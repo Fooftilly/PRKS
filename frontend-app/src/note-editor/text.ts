@@ -3,9 +3,9 @@ import {
   ChangeSet, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension,
 } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
-import { codeSpanAt, formatsAt, isHeadingAt, isLinkAt } from './syntax'
+import { codeBlockAt, codeSpanAt, formatsAt, isHeadingAt, isLinkAt } from './syntax'
 import type {
-  LineWidget, Mark, NoteFormat, NoteText, NoteTextEvent, Position, TopLine,
+  CodeBlock, LineWidget, Mark, NoteFormat, NoteText, NoteTextEvent, Position, TopLine,
 } from './types'
 
 /** An element that its owner fills and keeps. */
@@ -286,6 +286,15 @@ export class EditorText implements NoteText {
 
   inCodeSpan(position: Position): boolean {
     return codeSpanAt(this.state, this.offset(position)) !== null
+  }
+
+  codeBlockAt(line: number): CodeBlock | null {
+    const block = codeBlockAt(this.state, this.offset({ line, ch: Infinity }))
+    return block && {
+      first: this.place(block.from).line,
+      last: this.place(block.to).line,
+      fences: block.name === 'FencedCode' ? block.getChildren('CodeMark').map((fence) => this.place(fence.from)) : [],
+    }
   }
 
   inLink(position: Position): boolean {

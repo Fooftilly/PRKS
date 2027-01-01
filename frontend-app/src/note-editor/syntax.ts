@@ -53,6 +53,12 @@ export function codeSpanAt(state: EditorState, at: number): Node | null {
   return null
 }
 
+/** The code block that holds the letter before the place. */
+export function codeBlockAt(state: EditorState, at: number): Node | null {
+  for (const node of around(state, at, -1)) if (/^(?:FencedCode|CodeBlock)$/.test(node.name)) return node
+  return null
+}
+
 export function isLinkAt(state: EditorState, at: number): boolean {
   for (const node of around(state, at, 1)) if (isLink(node, state) || node.name === 'URL') return true
   return false

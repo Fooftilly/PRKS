@@ -20,6 +20,13 @@ export type NoteTextEvent = 'change' | 'focus' | 'cursorActivity'
 /** What the text around the caret is, by the names of the tools. */
 export type NoteFormat = 'bold' | 'italic' | 'heading' | 'quote' | 'code' | 'link' | 'image' | 'unordered-list' | 'ordered-list'
 
+/** `fences`: where the opening and the closing fence begin. None in a block that is indented. */
+export interface CodeBlock {
+  readonly first: number
+  readonly last: number
+  readonly fences: readonly Position[]
+}
+
 /** The text of a note in its editor, by line and place in the line. Places count UTF-16 units. */
 export interface NoteText {
   getValue(): string
@@ -55,6 +62,8 @@ export interface NoteText {
 
   isHeading(line: number): boolean
   inCodeSpan(position: Position): boolean
+  /** The code block that holds the line. */
+  codeBlockAt(line: number): CodeBlock | null
   inLink(position: Position): boolean
   formatsAt(position: Position): ReadonlySet<NoteFormat>
 
