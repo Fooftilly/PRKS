@@ -36412,12 +36412,60 @@
             "description": "Empty for a record without a name.",
             "title": "Title",
             "type": "string"
+          },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
           }
         },
         "required": [
           "type",
           "id",
-          "title"
+          "title",
+          "color",
+          "symbol"
         ],
         "type": "object"
       },
