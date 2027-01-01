@@ -400,6 +400,14 @@ class RunnerArchitectureTests(unittest.TestCase):
                     continue
                 on_arm.add(path.name)
                 with self.subTest(workflow=path.name, job=name):
+                    if "matrix.processor" in job["runs-on"]:
+                        # A job for each processor: every event runs both.
+                        self.assertEqual(
+                            {evaluate(job["runs-on"], event=event, processor=processor)
+                             for event in ("pull_request", "workflow_dispatch") for processor in job["strategy"]["matrix"]["processor"]},
+                            {"ubuntu-24.04", "ubuntu-24.04-arm"},
+                        )
+                        continue
                     self.assertEqual(
                         job["runs-on"],
                         "${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}",
