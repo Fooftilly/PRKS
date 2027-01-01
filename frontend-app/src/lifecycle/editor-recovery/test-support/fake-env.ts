@@ -54,7 +54,8 @@ export function createFakeBrowser() {
           const data = structuredClone(message)
           for (const other of channels) {
             if (other === channel) continue
-            setTimeout(() => other.onmessage?.({ data }), 1)
+            // Before every timer that is due, so a busy machine never outruns an answer.
+            queueMicrotask(() => other.onmessage?.({ data }))
           }
         },
         close() {
