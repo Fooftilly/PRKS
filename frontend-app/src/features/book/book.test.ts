@@ -332,6 +332,9 @@ describe('places', () => {
     for (const [section, at] of [[0, 0], [0, 1_200_000], [0, 3_000_000], [1, 0], [2, 0], [2, 499]] as const) expect(again(section, at)).toEqual({ section, at })
     expect(again(0, 9_000_000)).toEqual({ section: 0, at: 3_000_000 })
     expect(placeOfPageNumber(starts, 99_000_000).section).toBe(3)
+    const large = startsOf({ sections: Array.from({ length: 2000 }, () => ({ name: 'a', step: 0 })), zip: { sizeOf: () => 32 * 1024 * 1024 } })
+    const late = { section: 1999, at: 33_000_000 }
+    expect(placeOfPageNumber(large, pageNumberOf(large, late))).toEqual(late)
   })
 
   it('name their chapter', async () => {
@@ -433,7 +436,7 @@ it.each([
     return read(book, section)
   })
   const box = mount(WorkBookPane, {
-    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null }, found: ['the'] }, attachTo: document.body,
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' }, found: ['the'] }, attachTo: document.body,
     global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T', generation: 1, setResource() {}, getResource: () => null } } },
   })
   const hits = () => box.findAll('[data-book-hit]').length

@@ -605,8 +605,11 @@ describe('marked regions', () => {
     const submit = async () => { await pane.get('.page-regions__form').trigger('submit'); await flushPromises() }
     await press(pane, '[data-region-edit]')
     await pane.get('[data-region-comment]').setValue('Mine')
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
     answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
     await submit()
+    expect(marked).toHaveBeenCalledOnce()
     await pane.get('[data-region-comment]').setValue('Old')
     answer = ({ method }) => (method === 'PUT' ? json({ error: 'The region changed.', code: 'REGION_CHANGED', pages: [page('A', { regions: [region('A', { comment: 'Mine', revision: 2 })] })] }, 409) : null)
     await submit()
@@ -1249,8 +1252,11 @@ describe('the transcription', () => {
     answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((_resolve, reject) => { lose = () => reject(new TypeError('offline')) }) as never : null)
     await pane.get('.page-text form').trigger('submit')
     await press(pane, '[data-page="B"]')
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
     lose()
     await flushPromises()
+    expect(marked).toHaveBeenCalledOnce()
     expect(pane.find('.page-text [role="alert"]').exists()).toBe(false)
     await press(pane, '[data-page="A"]')
     expect(pane.get('.page-text [role="alert"]').text()).toContain('could not save the text')

@@ -6,7 +6,8 @@ import { heldFiles } from './files'
 /** A file name that is typed and not saved. */
 export interface NameDraft {
   readonly workId: string
-  readonly was: string
+  /** The name that the user saw last. It is not replaced by another one unseen. */
+  was: string
   name: string
 }
 

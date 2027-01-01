@@ -334,10 +334,14 @@ objects.LocalFilesystemStorage(sys.argv[1]).append_partial(sys.argv[2], 4, b"a l
             backend.put_partial(key, part, 7, _MINE, lambda _handle: None)
         self.assertEqual((backend.partial_state(part), backend.stat(key)), ((7, _MINE), None))
         self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).size, 7)
-        backend.append_partial(part, 0, b"no", _MINE)
-        with self.assertRaises(ValueError):
-            backend.put_partial(StorageKey(NAMESPACE_ASSET_OBJECTS, "no.mp3"), part, 2, _MINE, Mock(side_effect=ValueError))
-        self.assertEqual((backend.partial_state(part), os.listdir(os.path.join(self.root, "pdfs"))), ((0, ""), ["talk.mp3"]))
+
+    def test_a_complete_partial_write_stays_when_its_first_bytes_cannot_be_read(self):
+        backend, part, key = self.make_backend(), "e" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"one two", _MINE)
+        with self.assertRaises(OSError):
+            backend.put_partial(key, part, 7, _MINE, Mock(side_effect=OSError(errno.EIO, "bad disk")))
+        self.assertEqual((backend.partial_state(part), backend.stat(key)), ((7, _MINE), None))
+        self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).size, 7)
 
     def test_a_part_does_not_look_at_the_other_files(self):
         backend, part = self.make_backend(), "f" * 64
