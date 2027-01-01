@@ -104,6 +104,15 @@ describe('an item of an outside source', () => {
     expect(wrapper.text()).toContain('only lent by the Internet Archive')
   })
 
+  it('says why only the entry is left of a sound that it cannot play', async () => {
+    const sound = { ...talks, saving: 'none', why_not: 'no_pdf', pdfs: [], parts: [] }
+    const silent = await chooseItem('https://archive.org/details/talks', json({ ...sound, playable: false }))
+    expect(silent.choices()).toEqual([['entry', true]])
+    expect(silent.wrapper.get('[data-source-why]').text()).toBe('There is no PDF of this item at the Internet Archive.')
+    const played = await chooseItem('https://archive.org/details/talks', json(sound))
+    expect(played.wrapper.find('[data-source-why]').exists()).toBe(false)
+  })
+
   it('keeps an entry possible when the archive does not answer, and asks again', async () => {
     let answer = json({ code: 'SOURCE_UNAVAILABLE' }, 502)
     const { state, wrapper, choices } = await chooseItem('https://archive.org/details/talks', () => answer())
