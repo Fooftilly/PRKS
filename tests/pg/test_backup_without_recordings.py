@@ -12,7 +12,7 @@ from typing import Any
 from unittest import mock
 
 from backend.api import maintenance as api
-from backend.domain.maintenance import bring_back, restore, staged
+from backend.domain.maintenance import backup, bring_back, restore, staged
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.archive import ArchiveRefused, open_archive
 from backend.domain.maintenance.backup import BackupFailed, BackupResult
@@ -104,6 +104,24 @@ class WithoutRecordingsTests(RestoreTestCase):
         self.assertEqual(library_overview(self.db, self.ctx)["recordings"], {"files": 0, "bytes": 0})
         # The next backup, also one with recordings, names the file again.
         self.assertEqual(set(self.backup().manifest["left_out"]), {str(self.key)})
+
+    def test_the_lease_is_renewed_between_recordings_that_are_not_there(self) -> None:
+        other = self.key_of(self.sound("walk.mp3", SOUND + b"3"))
+        small = self.backup(without_recordings=True)
+        self.objects.delete(self.key)
+        self.objects.delete(other)
+        self.assertEqual(self.restore(small.path).objects_left_out, 2)
+        steps: list[str] = []
+
+        def absent(*_args: Any) -> bool:
+            steps.append("absent")
+            return True
+
+        with mock.patch.object(backup, "_absent", absent), \
+                mock.patch.object(backup._Lease, "tick", lambda _self: steps.append("tick")):
+            self.assertEqual(len(self.backup().manifest["left_out"]), 2)
+        first, second = (at for at, step in enumerate(steps) if step == "absent")
+        self.assertIn("tick", steps[first:second])
 
     def test_a_recording_that_is_lost_still_fails_a_full_backup(self) -> None:
         self.objects.delete(self.key)
