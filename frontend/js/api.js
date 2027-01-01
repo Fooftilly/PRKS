@@ -485,6 +485,21 @@ async function prksSearchRefusal(res) {
         default: return null;
     }
 }
+/** The first `limit` free Notes that a search with bangs finds. */
+async function fetchFoundFreeNotes(query, limit, options = {}) {
+    const errorOwner = prksApiErrorOwner(options);
+    try {
+        const res = await prksRequest('/api/search/notes?' + new URLSearchParams({ q: query, kind: 'note', limit: String(limit) }), { signal: prksApiSignal(options) });
+        const data = await prksParseJsonResponse(res, null, 'search', errorOwner);
+        return Array.isArray(data?.notes) ? data.notes : [];
+    } catch (e) {
+        if (prksAbortFallback(e)) return [];
+        prksSetApiError('search', 'Search request failed.', '', errorOwner);
+        prksReportApiClientError('search');
+        return [];
+    }
+}
+
 async function fetchSearch(query, tagName, options = {}) {
     const author = options.author != null ? String(options.author).trim() : '';
     const publisher =
