@@ -181,6 +181,9 @@ describe('keys', () => {
     editor.codemirror.setReadOnly(true)
     press('Enter')
     expect(editor.value()).toBe('word')
+    expect(content().getAttribute('contenteditable')).toBe('false')
+    editor.codemirror.setReadOnly(false)
+    expect(content().getAttribute('contenteditable')).toBe('true')
   })
 
   it('takes no typing, deleting or Undo while the preview covers the text', () => {

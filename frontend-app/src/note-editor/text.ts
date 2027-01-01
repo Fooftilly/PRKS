@@ -267,7 +267,9 @@ export class EditorText implements NoteText {
   }
 
   private lockKeys(): void {
-    this.view.dispatch({ effects: this.readOnly.reconfigure(EditorState.readOnly.of(this.locked || this.covered)) })
+    this.view.dispatch({
+      effects: this.readOnly.reconfigure([EditorState.readOnly.of(this.locked || this.covered), EditorView.editable.of(!this.locked)]),
+    })
   }
 
   getDirection(): 'ltr' | 'rtl' {
