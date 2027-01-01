@@ -147,8 +147,7 @@ export async function uploadInParts(
   file: File, options: { key: string; folderId?: string; workId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
 ): Promise<unknown> {
   const { signal, watch, readError } = options
-  const space = await storageSpace(signal)
-  checkSize(file, space)
+  let space: StorageSpace | null = null
   const path = `/api/file-uploads/${await uploadName(file)}`
   const calm = patience()
   /** The bytes that the server has, or null when it has to be asked. */
@@ -162,6 +161,10 @@ export async function uploadInParts(
   for (;;) {
     try {
       signal.throwIfAborted()
+      if (!space) {
+        space = await storageSpace(signal)
+        checkSize(file, space)
+      }
       if (at === null) {
         const state: Record<string, unknown> | null = await prksApiRequest(path, { signal }) as Record<string, unknown> | null
         const { received } = numbers(state, 'received')
