@@ -1,0 +1,18 @@
+{
+  "doi": "DOI",
+  "arxiv": "arXiv",
+  "isbn": "ISBN",
+  "wikipedia": "Wikipedia",
+  "wikidata": "Wikidata",
+  "sep": "Stanford Encyclopedia of Philosophy",
+  "iep": "Internet Encyclopedia of Philosophy",
+  "philpeople": "PhilPeople",
+  "orcid": "ORCID",
+  "isni": "ISNI",
+  "openalex": "OpenAlex",
+  "semanticScholar": "Semantic Scholar",
+  "googleScholar": "Google Scholar",
+  "viaf": "VIAF",
+  "loc": "Library of Congress",
+  "web": "Web page"
+}

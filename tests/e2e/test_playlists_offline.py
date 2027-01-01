@@ -147,11 +147,14 @@ class PlaylistsOfflineTests(unittest.TestCase):
     def create_video_work_through_the_modal(self, page, title, playlist_title=None):
         """Drives the real New File modal, so the create handler's own hooks are
         what is under test -- not a helper called by the test itself."""
+        from playwright.sync_api import expect
+
         describe_videos(page, title, PLAYLIST_CHANNEL)
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
         choose_video(page, 'https://www.youtube.com/watch?v=e2e0000009')
-        page.locator('#work-title').fill(title)
+        # The look-up writes the title of the video.
+        expect(page.locator('#work-title')).to_have_value(title)
         if playlist_title:
             # Picked through the Playlist combobox like a user.
             page.locator('#work-upload-more-details > summary').click()

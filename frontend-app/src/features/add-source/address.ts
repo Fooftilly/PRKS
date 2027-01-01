@@ -1,10 +1,11 @@
 import { readIdentifier, type Identifier } from '../../domain/identifiers'
+import { readSource, readWrittenSource, sourcePage, type SourceAddress } from '../../domain/sources'
 import { readVideo } from '../../domain/video-sites'
 
 export type TypedSource =
   | { readonly kind: 'identifier'; readonly identifier: Identifier }
   | { readonly kind: 'video'; readonly url: string }
-  | { readonly kind: 'archive'; readonly url: string }
+  | { readonly kind: 'source'; readonly url: string; readonly item: SourceAddress }
   | { readonly kind: 'address'; readonly url: string; readonly host: string }
 
 const WITHOUT_SCHEME = /^(?:[a-z\d-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i
@@ -25,11 +26,14 @@ function address(text: string): URL | null {
 export function readTypedSource(text: string): TypedSource | null {
   const typed = text.trim()
   if (!typed) return null
+  // Before the DOI: a source can have DOIs of its own.
+  const written = readWrittenSource(typed)
+  if (written) return { kind: 'source', url: sourcePage(written.source, written.id), item: written }
   const identifier = readIdentifier(typed)
   if (identifier) return { kind: 'identifier', identifier }
   const url = /\s/.test(typed) ? null : address(typed)
   if (!url) return null
-  const known = readVideo(url.href)
-  if (known?.provider === 'archive') return { kind: 'archive', url: url.href }
-  return known ? { kind: 'video', url: url.href } : { kind: 'address', url: url.href, host: url.hostname.replace(/^www\./, '') }
+  const item = readSource(url.href)
+  if (item) return { kind: 'source', url: url.href, item }
+  return readVideo(url.href) ? { kind: 'video', url: url.href } : { kind: 'address', url: url.href, host: url.hostname.replace(/^www\./, '') }
 }

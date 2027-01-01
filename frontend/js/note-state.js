@@ -52,6 +52,12 @@
         };
     }
 
+    /** The Note as the notes editor keeps it: its text is the pane's note body. */
+    function noteAsWork(note) {
+        return Object.assign({}, note, { text_content: note.text, research_note_revision: note.text_revision,
+            private_notes: null, private_note_revision: 0 });
+    }
+
     function noteSummary(note) {
         return { id: note.id, title: note.title, excerpt: excerpt(note.text),
             created_at: note.created_at, updated_at: note.updated_at };
@@ -118,10 +124,32 @@
         return creation ? noteFromOperation(creation) : null;
     }
 
-    /** The title to show for a Note, with an unsent one. */
-    function effectiveNoteTitle(note, operations) {
-        const title = pendingChanges(operations, note.id).filter(change => change.field === 'title').pop();
-        return title ? title.value : note.title;
+    /** The text of a Note without its markup, on one line, to show a part of it. */
+    function plainText(text) {
+        return String(text || '')
+            .replace(/!?\[\[([^\]]*)\]\]/g, (_all, link) => link.includes('|')
+                ? link.slice(link.lastIndexOf('|') + 1) : link.replace(/^\s*\w+:/, ''))
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s)\s*/gm, '')
+            .replace(/[*_`~]+/g, '').replace(/\s+/g, ' ').trim();
+    }
+
+    /** What PRKS calls a Note: its title, else the start of its text (`text`, or `excerpt` in a list row). */
+    function noteName(note) {
+        const title = note && typeof note.title === 'string' ? note.title.trim() : '';
+        if (title) return title;
+        const body = note ? (typeof note.text === 'string' ? note.text : note.excerpt) || '' : '';
+        const line = String(body).slice(0, EXCERPT_CHARS * 2).split('\n').map(plainText).find(Boolean) || '';
+        const start = Array.from(line);
+        if (start.length) return start.length > 60 ? start.slice(0, 60).join('').trimEnd() + '…' : line;
+        return root.prksI18n.t('notes.untitled');
+    }
+
+    /** The title and the text to show for a Note, with the unsent ones. */
+    function effectiveNoteFields(note, operations) {
+        const shown = { title: note.title, text: note.text };
+        pendingChanges(operations, note.id).forEach(change => { shown[change.field] = change.value; });
+        return shown;
     }
 
     function isNoteShape(value, noteId) {
@@ -132,6 +160,16 @@
     function isNoteList(value) {
         return Array.isArray(value) && value.every(row => row && typeof row.id === 'string' &&
             typeof row.title === 'string' && typeof row.excerpt === 'string' && typeof row.updated_at === 'string');
+    }
+
+    /** The Note changes that this device has not settled; null when the queue cannot be read. */
+    async function noteOperations() {
+        try {
+            const rows = await root.prksSync.store.listOperations();
+            return Array.isArray(rows) ? rows.filter(op => op && op.entity_type === 'note') : null;
+        } catch (_error) {
+            return null;
+        }
     }
 
     /* ---- durable writers ---- */
@@ -199,10 +237,14 @@
         prksIsNoteId: isNoteId,
         prksNoteFromOperation: noteFromOperation,
         prksNoteSummary: noteSummary,
+        prksNoteAsWork: noteAsWork,
+        prksNoteOperations: noteOperations,
         prksNoteChange: noteChange,
+        prksNoteName: noteName,
+        prksPlainNoteText: plainText,
         prksSortNotes: sortNotes,
         prksEffectiveNotes: effectiveNotes,
-        prksEffectiveNoteTitle: effectiveNoteTitle,
+        prksEffectiveNoteFields: effectiveNoteFields,
         prksAcknowledgedNote: acknowledgedNote,
         prksNoteIsGone: noteIsGone,
         prksIsNoteShape: isNoteShape,
@@ -210,7 +252,11 @@
         prksCanonicalNoteTitle: noteTitle,
         prksCreateNoteDurably: fields => write('createNote', [fields]),
         prksSaveNoteTitleDurably: (noteId, title, observed) => write('saveNoteField', [noteId, 'title', title, observed]),
-        prksDeleteNoteDurably: (noteId, label) => write('deleteNote', [noteId, label]),
+        async prksDeleteNoteDurably(noteId, label) {
+            const op = await write('deleteNote', [noteId, label]);
+            if (!op && typeof root.prksForgetFoldedAwayNotes === 'function') root.prksForgetFoldedAwayNotes(noteId);
+            return op;
+        },
         prksNoteCreateSyncHandler: createHandler,
         prksNoteFieldSyncHandler: fieldHandler,
         prksNoteDeleteSyncHandler: deleteHandler,

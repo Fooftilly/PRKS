@@ -45,14 +45,20 @@ What moves:
     client can reach). An entry whose Version the legacy shape cannot name,
     because it matches several stored rows or its Work has several
     Versions, refuses the whole list: ``argument_source_version_required``
-    (``ARGUMENT_SOURCE_VERSION_REQUIRED``). A Work named twice is refused as
-    on SQLite, so a legacy client cannot rewrite a list that cites one Work
-    twice; it can still clear it.
+    (``ARGUMENT_SOURCE_VERSION_REQUIRED``). One Work may be cited at several
+    pages; an exact repeat of ``(work_id, pages)`` is refused.
 
   The Versions a list names are held ``FOR KEY SHARE`` with its Works, so a
   Version's delete or move waits for the command. A pinned citation follows
   its Version when the Version moves to another Work (``ON UPDATE
   CASCADE``), and a Version a citation pins cannot be deleted.
+- **A citation can quote a Passage** (``docs/passages.md``): an entry of
+  either shape may carry ``passage_id``. The Passage must be one of the
+  entry's Work (``argument_source_passage_not_found``, 404), and a list names
+  each Passage once. In the legacy shape the server pins the Version of the
+  Passage's file; in the Version-aware one another Version than that is
+  ``argument_source_version_mismatch``. The Passages are held like the
+  Versions. A Passage delete keeps the citation (:func:`release_passage`).
 - **A Work delete removes its citations** (:func:`release_work`) and
   advances ``argument-sources`` of each Argument that cited it. SQLite's
   cascade removes them without advancing, so a client holding the list
@@ -90,16 +96,18 @@ _VERSION_REQUIRED = ("argument_source_version_required",
                      "Choose which Version of the Work this citation cites.", 409)
 _VERSION_NOT_FOUND = ("argument_source_version_not_found", "Source Version not found.", 404)
 _VERSION_MISMATCH = ("argument_source_version_mismatch", "That Version belongs to another Work.", 409)
-_IN_USE = ("argument_in_use", "This Argument is still referenced in research notes.", 409)
+_PASSAGE_NOT_FOUND = ("argument_source_passage_not_found", "Source Passage not found.", 404)
+_IN_USE = ("argument_in_use", "This Argument is still referenced in notes.", 409)
 _TARGETED = ("argument_targeted", "Another Argument or Stance still responds to this record.", 409)
 _CYCLE = ("argument_cycle", "That target would create an Argument response cycle.", 409)
 
-# SQLite's refusal vocabulary, and the Version refusals only this backend makes.
+# SQLite's refusal vocabulary, and the Version and Passage refusals only this backend makes.
 _RULE_CODES = {**rules._RULE_CODES, _VERSION_REQUIRED[0]: "ARGUMENT_SOURCE_VERSION_REQUIRED",
                _VERSION_NOT_FOUND[0]: "ARGUMENT_SOURCE_VERSION_NOT_FOUND",
-               _VERSION_MISMATCH[0]: "ARGUMENT_SOURCE_VERSION_MISMATCH"}
+               _VERSION_MISMATCH[0]: "ARGUMENT_SOURCE_VERSION_MISMATCH",
+               _PASSAGE_NOT_FOUND[0]: "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND"}
 _RULE_STATUS = {**rules._RULE_STATUS, _VERSION_REQUIRED[0]: 409, _VERSION_NOT_FOUND[0]: 404,
-                _VERSION_MISMATCH[0]: 409}
+                _VERSION_MISMATCH[0]: 409, _PASSAGE_NOT_FOUND[0]: 404}
 
 _TARGETS_LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock(hashtextextended('prks.argument_targets:' || %(library_id)s, 0))"
@@ -150,6 +158,13 @@ _SHARE_VERSIONS_SQL: LiteralString = """
 SELECT id, work_id FROM prks.manifestations WHERE library_id = %(library_id)s AND id = ANY(%(ids)s)
 ORDER BY id COLLATE "C" FOR KEY SHARE
 """
+# The Passages a citation list quotes, each with its Work and the Version of its file.
+_SHARE_PASSAGES_SQL: LiteralString = """
+SELECT p.id, p.work_id, a.manifestation_id FROM prks.passages p
+JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+WHERE p.library_id = %(library_id)s AND p.id = ANY(%(ids)s)
+ORDER BY p.id COLLATE "C" FOR KEY SHARE OF p
+"""
 # How many Versions each Work has, and the one when it has one.
 _VERSIONS_SQL: LiteralString = """
 SELECT work_id, count(*) AS n, min(id) AS only_id FROM prks.manifestations
@@ -179,7 +194,7 @@ _DELETE_SQL: LiteralString = "DELETE FROM prks.arguments WHERE library_id = %(li
 
 # -- sources ------------------------------------------------------------------
 _SOURCE_ROWS_SQL: LiteralString = """
-SELECT work_id, manifestation_id, pages FROM prks.argument_sources
+SELECT work_id, manifestation_id, pages, passage_id FROM prks.argument_sources
 WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
 ORDER BY order_index, work_id COLLATE "C"
 """
@@ -210,18 +225,28 @@ _DELETE_SOURCES_SQL: LiteralString = """
 DELETE FROM prks.argument_sources WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
 """
 _INSERT_SOURCES_SQL: LiteralString = """
-INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, manifestation_id, pages)
-SELECT %(library_id)s, %(argument_id)s, s.i - 1, s.work_id, s.manifestation_id, s.pages
-FROM unnest(%(work_ids)s::text[], %(manifestation_ids)s::text[], %(pages)s::text[])
-     WITH ORDINALITY AS s(work_id, manifestation_id, pages, i)
+INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, manifestation_id, pages, passage_id)
+SELECT %(library_id)s, %(argument_id)s, s.i - 1, s.work_id, s.manifestation_id, s.pages, s.passage_id
+FROM unnest(%(work_ids)s::text[], %(manifestation_ids)s::text[], %(pages)s::text[], %(passage_ids)s::text[])
+     WITH ORDINALITY AS s(work_id, manifestation_id, pages, passage_id, i)
 """
 # ``_argument_sources``: Work title as the Work list shows it.
 _SOURCES_SQL: LiteralString = """
 SELECT s.argument_id, s.work_id, s.manifestation_id, s.pages, s.order_index,
-       COALESCE(m.title, w.title) AS work_title
+       COALESCE(m.title, w.title) AS work_title, s.passage_id,
+       CASE WHEN p.id IS NOT NULL THEN jsonb_build_object(
+         'title', p.title, 'quote', p.quote, 'work_id', p.work_id, 'work_title', COALESCE(m.title, w.title),
+         'asset_id', p.asset_id, 'asset_state', a.state,
+         'asset_primary', COALESCE(m.primary_asset_id = p.asset_id, false), 'source_sha256', p.source_sha256,
+         'source_state', CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.document_sha256 THEN 'current'
+                              ELSE 'replaced' END,
+         'page_index_start', p.page_index_start, 'page_index_end', p.page_index_end,
+         'page_label_start', p.page_label_start, 'page_label_end', p.page_label_end) END AS passage
 FROM prks.argument_sources s
 JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
+LEFT JOIN prks.passages p ON p.library_id = s.library_id AND p.id = s.passage_id
+LEFT JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE s.library_id = %(library_id)s AND (%(argument_id)s::text IS NULL OR s.argument_id = %(argument_id)s)
 ORDER BY s.argument_id COLLATE "C", s.order_index, COALESCE(m.title, w.title) COLLATE prks.name_order,
          s.manifestation_id COLLATE "C" NULLS FIRST
@@ -244,6 +269,21 @@ SELECT DISTINCT argument_id FROM prks.argument_sources WHERE library_id = %(libr
 _RELEASE_WORK_SQL: LiteralString = """
 DELETE FROM prks.argument_sources WHERE library_id = %(library_id)s AND work_id = %(work_id)s
 RETURNING argument_id
+"""
+_QUOTING_SQL: LiteralString = """
+SELECT argument_id FROM prks.argument_sources WHERE library_id = %(library_id)s AND passage_id = %(passage_id)s
+"""
+# Without its Passage, a citation can equal another one of the same list.
+_DROP_REPEATS_SQL: LiteralString = """
+DELETE FROM prks.argument_sources s
+USING prks.argument_sources o
+WHERE s.library_id = %(library_id)s AND s.passage_id = %(passage_id)s
+  AND o.library_id = s.library_id AND o.argument_id = s.argument_id AND o.work_id = s.work_id
+  AND o.manifestation_id IS NOT DISTINCT FROM s.manifestation_id AND o.pages = s.pages AND o.passage_id IS NULL
+"""
+_CLEAR_PASSAGE_SQL: LiteralString = """
+UPDATE prks.argument_sources SET passage_id = NULL
+WHERE library_id = %(library_id)s AND passage_id = %(passage_id)s
 """
 
 # -- targets ------------------------------------------------------------------
@@ -336,14 +376,17 @@ class Citation:
     work_id: str
     manifestation_id: Optional[str]
     pages: str
+    passage_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class Held:
-    """What :func:`share_works` holds: the named Works found, and each named Version's Work."""
+    """What :func:`share_works` holds: the named Works found, each named Version's Work, and each
+    named Passage's Work and Version."""
 
     works: set[str]
     versions: dict[str, str]
+    passages: dict[str, tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -407,18 +450,25 @@ def share_works(scope: LibraryScope, raw_sources: Any) -> Held:
 
     Taken before the Argument row (the order a Work delete takes them in:
     the Work, then the Arguments citing it): the Works by id, then the
-    Versions by id. A Version's move updates its key, so it waits too.
+    Versions and the Passages by id. A Version's move updates its key, so it
+    waits too.
     """
     if not isinstance(raw_sources, list):
-        return Held(set(), {})
+        return Held(set(), {}, {})
     entries = [raw for raw in raw_sources if isinstance(raw, dict)]
     names = [raw["work_id"].strip() for raw in entries if isinstance(raw.get("work_id"), str)]
-    pins = sorted({pin.strip() for pin in (raw.get("manifestation_id") for raw in entries)
-                   if isinstance(pin, str) and _usable(pin.strip())})
+
+    def named(key: str) -> list[str]:
+        return sorted({value.strip() for value in (raw.get(key) for raw in entries)
+                       if isinstance(value, str) and _usable(value.strip())})
+
+    pins, quoted = named("manifestation_id"), named("passage_id")
     works = _found(scope, _SHARE_WORKS_SQL, names)
     versions = ({str(row["id"]): str(row["work_id"]) for row in scope.execute(_SHARE_VERSIONS_SQL, {"ids": pins})}
                 if pins else {})
-    return Held(works, versions)
+    passages = ({str(row["id"]): (str(row["work_id"]), str(row["manifestation_id"]))
+                 for row in scope.execute(_SHARE_PASSAGES_SQL, {"ids": quoted})} if quoted else {})
+    return Held(works, versions, passages)
 
 
 def _fields(scope: LibraryScope, argument_id: str) -> Optional[dict[str, str]]:
@@ -434,10 +484,15 @@ def _revision(scope: LibraryScope, scope_type: str, scope_id: str) -> int:
 
 def current_sources(scope: LibraryScope, argument_id: str, *, with_versions: bool = False) -> list[dict[str, Any]]:
     """``current_sources``: the ordered citation list in the wire's shape (``with_versions``: the Version-aware one)."""
-    if with_versions:
-        return [{"work_id": citation.work_id, "manifestation_id": citation.manifestation_id, "pages": citation.pages}
-                for citation in _citations(scope, argument_id)]
-    return [{"work_id": citation.work_id, "pages": citation.pages} for citation in _citations(scope, argument_id)]
+    out: list[dict[str, Any]] = []
+    for citation in _citations(scope, argument_id):
+        entry: dict[str, Any] = {"work_id": citation.work_id, "pages": citation.pages}
+        if with_versions:
+            entry["manifestation_id"] = citation.manifestation_id
+        if citation.passage_id is not None:
+            entry["passage_id"] = citation.passage_id
+        out.append(entry)
+    return out
 
 
 def citation_rows(scope: LibraryScope, argument_id: str) -> list[Citation]:
@@ -471,7 +526,7 @@ def repoint_citations(scope: LibraryScope, argument_id: str, source_id: str, tar
 
 
 def _citations(scope: LibraryScope, argument_id: str) -> list[Citation]:
-    return [Citation(str(row["work_id"]), row["manifestation_id"], str(row["pages"]))
+    return [Citation(str(row["work_id"]), row["manifestation_id"], str(row["pages"]), row["passage_id"])
             for row in scope.execute(_SOURCE_ROWS_SQL, {"argument_id": argument_id})]
 
 
@@ -508,8 +563,9 @@ def _clean_sources(scope: LibraryScope, argument_id: str, raw_sources: Any, held
     if versioned(raw_sources):
         return _clean_versioned(raw_sources, held)
     works = held.works
-    cleaned: list[tuple[str, str]] = []
-    seen: set[str] = set()
+    cleaned: list[tuple[str, str, Optional[str]]] = []
+    seen: set[tuple[str, str]] = set()
+    quoted: set[str] = set()
     for raw in raw_sources:
         if not isinstance(raw, dict):
             raise ResearchError("invalid_sources", "Each source must be an object.")
@@ -517,19 +573,39 @@ def _clean_sources(scope: LibraryScope, argument_id: str, raw_sources: Any, held
         if not isinstance(work_id, str) or not work_id.strip():
             raise ResearchError("invalid_sources", "Each source needs a work_id.")
         work_id = work_id.strip()
-        if work_id in seen:
-            raise ResearchError("invalid_sources", "Duplicate source Work.")
-        seen.add(work_id)
         if work_id not in works:
             raise ResearchError("work_not_found", "Source Work not found.", 404)
-        cleaned.append((work_id, research_rules.canonical_pages(raw.get("pages"))))
-    return _pin(scope, argument_id, cleaned)
+        pages = research_rules.canonical_pages(raw.get("pages"))
+        passage_id = _clean_passage(raw, work_id, held, quoted)
+        if passage_id is None:
+            if (work_id, pages) in seen:
+                raise ResearchError("invalid_sources", "Duplicate citation.")
+            seen.add((work_id, pages))
+        cleaned.append((work_id, pages, passage_id))
+    return _pin(scope, argument_id, cleaned, held)
+
+
+def _clean_passage(raw: dict[str, Any], work_id: str, held: Held, quoted: set[str]) -> Optional[str]:
+    """The Passage an entry quotes, one of its Work's; ``quoted`` collects those of the list."""
+    passage_id = raw.get("passage_id")
+    if passage_id is None:
+        return None
+    if not isinstance(passage_id, str) or not passage_id.strip():
+        raise ResearchError("invalid_sources", "A source's passage_id must be a Passage id or null.")
+    passage_id = passage_id.strip()
+    if passage_id in quoted:
+        raise ResearchError("invalid_sources", "Duplicate source Passage.")
+    quoted.add(passage_id)
+    if passage_id not in held.passages or held.passages[passage_id][0] != work_id:
+        raise _refuse(_PASSAGE_NOT_FOUND)
+    return passage_id
 
 
 def _clean_versioned(raw_sources: list[Any], held: Held) -> list[Citation]:
     """A Version-aware list, checked entry by entry; only an exact repeat is a duplicate."""
     out: list[Citation] = []
     seen: set[Citation] = set()
+    quoted: set[str] = set()
     for raw in raw_sources:
         if not isinstance(raw, dict):
             raise ResearchError("invalid_sources", "Each source must be an object.")
@@ -550,7 +626,14 @@ def _clean_versioned(raw_sources: list[Any], held: Held) -> list[Citation]:
                 raise _refuse(_VERSION_NOT_FOUND)
             if held.versions[pin] != work_id:
                 raise _refuse(_VERSION_MISMATCH)
-        citation = Citation(work_id, pin, research_rules.canonical_pages(raw.get("pages")))
+        pages = research_rules.canonical_pages(raw.get("pages"))
+        passage_id = _clean_passage(raw, work_id, held, quoted)
+        if passage_id is not None:
+            quoted_version = held.passages[passage_id][1]
+            if pin is not None and pin != quoted_version:
+                raise _refuse(_VERSION_MISMATCH)
+            pin = quoted_version
+        citation = Citation(work_id, pin, pages, passage_id)
         if citation in seen:
             raise ResearchError("invalid_sources", "Duplicate citation.")
         seen.add(citation)
@@ -558,15 +641,22 @@ def _clean_versioned(raw_sources: list[Any], held: Held) -> list[Citation]:
     return out
 
 
-def _pin(scope: LibraryScope, argument_id: str, cleaned: list[tuple[str, str]]) -> list[Citation]:
+def _pin(scope: LibraryScope, argument_id: str, cleaned: list[tuple[str, str, Optional[str]]],
+         held: Held) -> list[Citation]:
     """The Version of each entry of a legacy list (§8.5); refuses one it cannot name."""
     stored: dict[tuple[str, str], list[Optional[str]]] = {}
+    quoted = {passage_id for _work, _pages, passage_id in cleaned}
     for citation in _citations(scope, argument_id):
-        stored.setdefault((citation.work_id, citation.pages), []).append(citation.manifestation_id)
+        # A citation that loses its Passage keeps the Version of its pages.
+        if citation.passage_id is None or citation.passage_id not in quoted:
+            stored.setdefault((citation.work_id, citation.pages), []).append(citation.manifestation_id)
     versions = {str(row["work_id"]): (int(row["n"]), str(row["only_id"]))
-                for row in scope.execute(_VERSIONS_SQL, {"ids": sorted({work for work, _ in cleaned})})}
+                for row in scope.execute(_VERSIONS_SQL, {"ids": sorted({entry[0] for entry in cleaned})})}
     out = []
-    for work_id, pages in cleaned:
+    for work_id, pages, passage_id in cleaned:
+        if passage_id is not None:
+            out.append(Citation(work_id, held.passages[passage_id][1], pages, passage_id))
+            continue
         kept = stored.get((work_id, pages), [])
         if len(kept) > 1:
             raise _refuse(_VERSION_REQUIRED)
@@ -643,6 +733,7 @@ def _write_sources(scope: LibraryScope, argument_id: str, citations: list[Citati
             "work_ids": [citation.work_id for citation in citations],
             "manifestation_ids": [citation.manifestation_id for citation in citations],
             "pages": [citation.pages for citation in citations],
+            "passage_ids": [citation.passage_id for citation in citations],
         })
 
 
@@ -830,6 +921,21 @@ def release_work(scope: LibraryScope, work_id: str) -> None:
     scope.execute(_LOCK_MANY_SQL, {"ids": sorted(citing)}).fetchall()
     changed = {str(row["argument_id"]) for row in scope.execute(_RELEASE_WORK_SQL, {"work_id": work_id})}
     advance_sources(scope, sorted(changed))
+
+
+def release_passage(scope: LibraryScope, passage_id: str) -> None:
+    """Keep the Work and the pages of every citation that quotes a Passage being deleted.
+
+    Called by the Passage delete after it holds the Passage ``FOR UPDATE``. A
+    citation that then repeats another one of its list goes.
+    """
+    quoting = sorted({str(row["argument_id"]) for row in scope.execute(_QUOTING_SQL, {"passage_id": passage_id})})
+    if not quoting:
+        return
+    scope.execute(_LOCK_MANY_SQL, {"ids": quoting}).fetchall()
+    scope.execute(_DROP_REPEATS_SQL, {"passage_id": passage_id})
+    scope.execute(_CLEAR_PASSAGE_SQL, {"passage_id": passage_id})
+    advance_sources(scope, quoting)
 
 
 def advance_sources(scope: LibraryScope, argument_ids: Sequence[str]) -> None:

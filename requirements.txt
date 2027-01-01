@@ -1,12 +1,12 @@
-PyMuPDF==2.2
+PyMuPDF==2.3
 Pillow==13.0.0
 # HEIC photos of phones, decoded only in the restricted child of `backend/media/picture_tiles.py`.
 pi-heif==1.4.0
 pydantic==2.14.4
 # PostgreSQL canonical runtime and server identity dependencies (#630).
 # psycopg-binary supplies libpq inside the production container.
-psycopg==3.3.10
-psycopg-binary==3.3.10
+psycopg==3.3.11
+psycopg-binary==3.3.11
 psycopg-pool==3.3.4
 argon2-cffi==25.1.0
 # WebAuthn passkey ceremonies (#1782). Its one dependency is cryptography.
@@ -14,4 +14,4 @@ fido2==2.3.0
 # Certificate expiry warnings (#1789) and the passkey signature checks.
 cryptography==51.0.1
 # Production HTTP server (#1329, docs/http-server.md).
-uvicorn==0.56.0
+uvicorn==0.58.0

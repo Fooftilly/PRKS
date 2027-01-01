@@ -27,6 +27,7 @@ const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, PlainMessageKey> = {
 }
 
 export const RECENT_LINK: NavLinkItem = { href: '#/recent', labelKey: 'shell.nav.recent', icon: 'clock' }
+export const NOTES_LINK: NavLinkItem = { href: '#/notes', labelKey: 'shell.nav.notes', icon: 'notebook-pen' }
 export const PROCESSING_LINK: NavLinkItem = {
   href: '#/processing-files',
   labelKey: 'shell.nav.processing',
@@ -69,6 +70,7 @@ export const SAVED_VIEWS_LINK: NavLinkItem = { href: '#/views', labelKey: 'shell
 
 export const LIBRARY_LINKS: readonly NavLinkItem[] = [
   FOLDERS_LINK,
+  NOTES_LINK,
   PEOPLE_INDEX,
   PLAYLISTS_LINK,
   TAGS_LINK,
@@ -84,6 +86,7 @@ export const RAIL_LINKS: readonly NavLinkItem[] = [
   PROJECTS_LINK,
   GRAPH_LINK,
   FOLDERS_LINK,
+  NOTES_LINK,
   PEOPLE_INDEX,
   TAGS_LINK,
   SAVED_VIEWS_LINK,

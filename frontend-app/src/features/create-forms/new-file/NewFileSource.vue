@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { formatters, t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
-import { keptRecording, readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
+import { readSourceItem, rightsText, type SourceItem } from '../../../api/sources'
 import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
+import { itemOf, type SourceAddress } from '../../../domain/sources'
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
 import { computed, nextTick, ref, watch } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
@@ -19,12 +20,12 @@ import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { fieldValue, setFieldValue } from '../dom'
 import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../modal/dialogs'
 import { formatByteSize } from './byte-size'
-import NewFileArchive from './NewFileArchive.vue'
 import NewFileChoose from './NewFileChoose.vue'
+import NewFileItem from './NewFileItem.vue'
 import NewFilePictures from './NewFilePictures.vue'
 import { BAD_VIDEO_URL, type SourceKind } from './save'
 import { alertMessage } from './runtime'
-import { useNewFileState } from './state'
+import { useNewFileState, type ItemKeep } from './state'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 
 const props = defineProps<{
@@ -40,8 +41,10 @@ const props = defineProps<{
   onIdentifier: (identifier: Identifier) => void
   /** A PDF or a sound file was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
-  /** What the Internet Archive or an added video site says, or null when it is no longer the source. */
-  onArchive: (fields: Record<string, string> | null) => void
+  /** What an outside source or an added video site says, or null when it is no longer the source. */
+  onItem: (fields: Record<string, string> | null) => void
+  /** The title of what is kept of the item now: one part, or the whole. */
+  onItemTitle: (title: string) => void
   /** Counts what was looked up by DOI or ISBN, so that an older answer of a site is dropped. */
   lookUps: () => number
   /** Several files were given. */
@@ -93,7 +96,7 @@ let ownAddress = ''
 const playsAt = ref('')
 
 function clearAddress(): void {
-  if (playsAt.value) props.onArchive(null)
+  if (playsAt.value) props.onItem(null)
   playsAt.value = ''
   if (ownAddress && fieldValue('work-pdf-source-url') === ownAddress) setFieldValue('work-pdf-source-url', '')
   ownAddress = ''
@@ -114,59 +117,87 @@ function clearVideo(): void {
   siteName.value = ''
 }
 
-let archiveUrl = ''
-let archiveQuestions = 0
+let itemQuestions = 0
 
-function clearArchive(): void {
-  archiveQuestions += 1
-  if (!state.archive.value) return
-  state.archive.value = state.archivePdf.value = null
-  state.recording.value = archiveUrl = ''
+function clearItem(): void {
+  itemQuestions += 1
+  if (!state.itemAddress.value) return
+  state.itemAddress.value = state.item.value = state.sourcePdf.value = state.itemFile.value = null
+  state.part.value = ''
   state.keep.value = 'entry'
-  props.onArchive(null)
+  props.onItem(null)
   clearAddress()
 }
 
-const archive = computed(() => (typeof state.archive.value === 'object' ? state.archive.value : null))
+const item = computed(() => (typeof state.item.value === 'object' ? state.item.value : null))
+const itemSite = computed(() => state.itemAddress.value?.source.nameInText ?? '')
 
-function fillFromArchive(item: ArchiveItem): void {
-  const one = state.keep.value === 'player' ? keptRecording(item, state.recording.value) : undefined
-  props.onArchive({ ...item.fields, ...(one?.title ? { title: one.title } : {}) })
+/** The one part that the player keeps: the chosen one, or the only one. */
+function keptPart(of: SourceItem): SourceItem['parts'][number] | undefined {
+  if (state.keep.value !== 'player') return undefined
+  return of.parts.length === 1 ? of.parts[0] : of.parts.find((one) => one.id === state.part.value)
 }
 
-// Only the player keeps one recording; a PDF and an entry are of the whole item.
-watch(state.keep, () => { if (archive.value && keptRecording(archive.value, state.recording.value)) fillFromArchive(archive.value) })
+const itemTitle = (of: SourceItem) => keptPart(of)?.title || of.fields.title || ''
 
-/** The recording an address names, as the item lists it. */
-function recordingAt(item: ArchiveItem, url: string): string {
-  const wanted = readVideo(url)?.id
-  return item.recordings.length > 1 ? item.recordings.find((one) => readVideo(one.url)?.id === wanted)?.url ?? '' : ''
+/** The people and the other details are of the whole item, and somebody can have changed them. */
+function retitle(): void {
+  if (item.value) props.onItemTitle(itemTitle(item.value))
 }
 
-async function askArchive(): Promise<void> {
-  const url = archiveUrl
+// Only the player keeps one part; a PDF and an entry are of the whole item.
+watch(state.keep, () => {
+  state.errors.itemFile = ''
+  retitle()
+})
+
+function firstChoice(of: SourceItem): ItemKeep {
+  const plays = of.playable && (of.medium === 'audio' || of.medium === 'video')
+  if (of.saving === 'automatic' && of.pdfs.length && !plays) return 'pdf'
+  return of.playable ? 'player' : 'entry'
+}
+
+async function askSource(): Promise<void> {
+  const address = state.itemAddress.value
+  if (!address) return
   const opening = state.currentOpening()
-  const question = ++archiveQuestions
-  state.archive.value = 'asking'
-  let found: ArchiveItem | 'missing' | 'silent'
+  const question = ++itemQuestions
+  state.item.value = 'asking'
+  let found: SourceItem | 'missing' | 'silent' | 'busy'
   try {
-    found = await readArchiveItem(url)
+    found = await readSourceItem(address.source.id, itemOf(address))
   } catch (error) {
-    found = error instanceof PrksApiError && error.status === 404 ? 'missing' : 'silent'
+    const status = error instanceof PrksApiError ? error.status : 0
+    found = status === 404 ? 'missing' : status === 503 ? 'busy' : 'silent'
   }
-  if (question !== archiveQuestions || !state.isOpening(opening)) return
+  if (question !== itemQuestions || !state.isOpening(opening)) return
   if (typeof found === 'object') {
-    state.recording.value = recordingAt(found, url)
-    state.archivePdf.value = found.pdfs[0] ?? null
-    state.keep.value = found.medium === 'book' && found.pdfs.length ? 'pdf' : found.medium === 'other' ? (found.pdfs.length ? 'pdf' : 'entry') : 'player'
+    state.part.value = found.parts.length > 1 ? found.parts.find((one) => one.id === address.id)?.id ?? '' : ''
+    state.sourcePdf.value = found.pdfs[0] ?? null
+    state.keep.value = firstChoice(found)
   }
-  state.archive.value = found
+  state.item.value = found
   if (typeof found !== 'object') return
   if (fieldValue('work-pdf-source-url') === ownAddress) {
     ownAddress = found.url
     setFieldValue('work-pdf-source-url', found.url)
   }
-  fillFromArchive(found)
+  props.onItem({ ...found.fields, title: itemTitle(found) })
+}
+
+/** A PDF that somebody downloaded from the source: the fields that the record filled stay. */
+async function takeItemFile(file: File): Promise<void> {
+  const pick = ++sourceChanges
+  const found = await fileKind(file)
+  const why = refusal(found, file.name) ?? (found.kind === 'pdf' ? null : () => t('addSource.refused.itemNotPdf'))
+  if (pick !== sourceChanges) return
+  if (why) {
+    void alertMessage(why(), t('common.dialogTitle.notice'))
+    return
+  }
+  state.keep.value = 'file'
+  state.itemFile.value = file
+  state.errors.itemFile = ''
 }
 
 /** Counts the choices of a source, so that a slow read of an older file is dropped. */
@@ -182,7 +213,7 @@ function setKind(next: SourceKind | null): void {
     if (prev === 'pdf' || prev === 'sound') clearPdf()
     else if (prev === 'pictures') clearPictures()
     else if (prev === 'video') clearVideo()
-    else if (prev === 'archive') clearArchive()
+    else if (prev === 'source') clearItem()
     else if (prev && next !== 'reference' && next !== 'paper') {
       props.onIdentifierGone()
       clearAddress()
@@ -239,11 +270,12 @@ function takeVideo(url: string): void {
   void previewVideo(url)
 }
 
-function takeArchive(url: string): void {
-  goOn('archive')
-  archiveUrl = ownAddress = url
+function takeItem(url: string, address: SourceAddress): void {
+  goOn('source')
+  state.itemAddress.value = address
+  ownAddress = url
   setFieldValue('work-pdf-source-url', url)
-  void askArchive()
+  void askSource()
 }
 
 function takeIdentifier(identifier: Identifier): void {
@@ -264,16 +296,17 @@ function takeEntry(url: string): void {
 async function askAddedSite(url: string): Promise<void> {
   const opening = state.currentOpening()
   const lookUps = props.lookUps()
-  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && state.kind.value === 'reference'
+  const choice = sourceChanges
+  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && sourceChanges === choice
     && fieldValue('work-pdf-source-url').trim() === url
   try {
     await readPlayerSites()
     const found = siteVideo(url, playerSites.value?.added ?? [])
     if (!found || !still()) return
     playsAt.value = found.site.host
-    props.onArchive({ doc_type: 'online' })
+    props.onItem({ doc_type: 'online' })
     const { title, author } = await readVideoDetails(url)
-    if (still()) props.onArchive({ doc_type: 'online', title, author_text: author })
+    if (still()) props.onItem({ doc_type: 'online', title, author_text: author })
   } catch {
     /* The entry can be created without them. */
   }
@@ -293,6 +326,7 @@ function titleIsOpen(): boolean {
 async function onDrop(event: DragEvent): Promise<void> {
   const files = [...event.dataTransfer?.files ?? []]
   if (!files.length) return
+  if (files.length === 1 && item.value?.saving === 'by_hand') return takeItemFile(files[0]!)
   const drop = ++sourceChanges
   const [found, { pictures, others }] = await Promise.all([fileKind(files[0]!), picturesOf(files)])
   if (drop !== sourceChanges) return
@@ -374,14 +408,14 @@ const videoFacts = computed(() => {
   ])
 })
 
-const archiveFacts = computed(() => {
-  const item = archive.value
-  return item ? joinFacts([
-    item.fields.author_text ?? '', item.fields.year ?? '', item.pages ? t('addSource.archive.pages', { count: item.pages }) : '',
-    item.rights === 'public' ? t('addSource.archive.publicDomain') : item.rights,
+const itemFacts = computed(() => {
+  const of = item.value
+  return of ? joinFacts([
+    of.fields.author_text ?? '', of.fields.year ?? '', of.pages ? t('addSource.item.pages', { count: of.pages }) : '',
+    of.version ? t('addSource.item.version', { version: of.version }) : '', rightsText(of.rights),
   ]) : ''
 })
-const picture = computed(() => details.value?.picture ?? archive.value?.picture)
+const picture = computed(() => details.value?.picture ?? item.value?.picture)
 
 /** Where the person goes on: the first field the source leaves open. */
 function initialControl(): HTMLElement | null {
@@ -402,7 +436,8 @@ function reset(): void {
   clearPdf()
   clearPictures()
   clearVideo()
-  clearArchive()
+  clearItem()
+  clearAddress()
   ownTitle = ''
   choose.value?.reset()
   setKind(null)
@@ -414,14 +449,14 @@ const chosen = computed(() => {
     case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
     case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
-    case 'archive': return { icon: 'landmark', kind: t('addSource.archive.from') }
+    case 'source': return { icon: 'landmark', kind: t('addSource.item.from', { site: itemSite.value }) }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
     case 'reference': return { icon: 'file-plus', kind: t('addSource.chosen.reference') }
     default: return null
   }
 })
 
-defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, reset, stop })
+defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialControl, reset, stop })
 </script>
 
 <template>
@@ -431,14 +466,14 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @file="takeFile" @pictures="takePictures" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @file="takeFile" @pictures="takePictures" @files="props.onFiles" @video="takeVideo" @source="takeItem" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
-      <img v-if="picture" class="new-file-video-picture" :class="{ 'new-file-archive-picture': archive }" :src="picture" alt="">
+      <img v-if="picture" class="new-file-video-picture" :class="{ 'new-file-item-picture': item }" :src="picture" alt="">
       <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
       <div class="upload-selected-file__meta">
-        <p v-if="!details && !archive" class="upload-selected-file__kind">{{ chosen.kind }}</p>
+        <p v-if="!details && !item" class="upload-selected-file__kind">{{ chosen.kind }}</p>
         <template v-if="state.pdf.value">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
@@ -455,26 +490,26 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
           </p>
         </div>
         <p v-else-if="playsAt" class="upload-selected-file__size" role="status" data-prks-plays-here>{{ t('addSource.playsHere', { site: playsAt }) }}</p>
-        <div v-else-if="state.kind.value === 'archive'" data-prks-archive-details role="status">
-          <template v-if="archive">
-            <p class="upload-selected-file__name new-file-video-title">{{ archive.fields.title || archive.identifier }}</p>
-            <p v-if="archiveFacts" class="upload-selected-file__size">{{ archiveFacts }}</p>
+        <div v-else-if="state.kind.value === 'source'" data-prks-source-details role="status">
+          <template v-if="item">
+            <p class="upload-selected-file__name new-file-video-title">{{ item.fields.title || item.id }}</p>
+            <p v-if="itemFacts" class="upload-selected-file__size">{{ itemFacts }}</p>
             <p class="upload-selected-file__size">{{ chosen.kind }}</p>
           </template>
-          <p v-else-if="state.archive.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.archive.asking') }}</p>
+          <p v-else-if="state.item.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.item.asking', { site: itemSite }) }}</p>
         </div>
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
-    <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />
+    <NewFileItem v-if="state.kind.value === 'source'" @again="askSource" @part="retitle" @file="takeItemFile" />
     <template v-if="state.kind.value === 'pdf'">
       <PrksPdfNotice :source="state.pdf.value" />
       <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">
         {{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}
       </p>
-      <slot name="file-note" />
     </template>
+    <slot v-if="state.kind.value === 'pdf' || state.kind.value === 'source'" name="file-note" />
 
     <div v-show="withoutFile" class="new-file-without">
       <label class="new-file-without__paper">
@@ -530,8 +565,8 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
   object-fit: cover;
 }
 /* A page or a record sleeve is shown whole. */
-.new-file-archive-picture { width: 4.5rem; max-height: 6rem; aspect-ratio: auto; object-fit: contain; }
+.new-file-item-picture { width: 4.5rem; max-height: 6rem; aspect-ratio: auto; object-fit: contain; }
 @media (max-width: 600px) {
-  .new-file-video-picture:not(.new-file-archive-picture) { width: 5rem; }
+  .new-file-video-picture:not(.new-file-item-picture) { width: 5rem; }
 }
 </style>

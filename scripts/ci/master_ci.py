@@ -93,10 +93,9 @@ PRODUCER_KEEPS: dict[str, Callable[[Client, str], bool]] = {
 # master-ci.yml's schedule is in this zone, so its Monday is this zone's.
 WEEKLY_ZONE = "Europe/Podgorica"
 WEEKLY = (
-    "runtime-sbom-pilot.yml",
-    "schemathesis-readonly-pilot.yml",
+    "runtime-sbom.yml",
+    "schemathesis-readonly.yml",
     "schemathesis-mutations.yml",
-    "axe-playwright-advisory.yml",
     "performance-benchmarks.yml",
 )
 POLL_SECONDS = 60

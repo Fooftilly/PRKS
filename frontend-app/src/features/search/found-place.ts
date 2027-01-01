@@ -8,7 +8,7 @@ export type FoundField = (typeof FOUND_FIELDS)[number]
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
 export interface FoundPlace {
-  readonly workId: string
+  readonly ownerId: string
   readonly field: FoundField
   readonly texts: readonly string[]
 }
@@ -43,5 +43,5 @@ export function foundPlace(work: SearchResultRow, query: string): string | undef
   const field = matches.map((match) => match.field).find((name): name is FoundField => (FOUND_FIELDS as readonly string[]).includes(name))
   const texts = field ? textsToFind(textToFindIn(query, field)) : []
   if (!field || !texts.length || typeof work.id !== 'string') return undefined
-  return JSON.stringify({ workId: work.id, field, texts } satisfies FoundPlace)
+  return JSON.stringify({ ownerId: work.id, field, texts } satisfies FoundPlace)
 }

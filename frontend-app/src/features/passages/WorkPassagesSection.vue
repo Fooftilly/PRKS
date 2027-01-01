@@ -483,7 +483,7 @@ function linkDetail(link: ProjectReference): string {
   return [link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
 }
 
-/** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
+/** The delete confirmation names how many Research Projects lose a link (without a server answer, that links go too), and how many Arguments lose the quote. */
 async function deleteMessage(row: PassageRow): Promise<string> {
   const quote = excerpt(row.quote, 120)
   let projects: number | null
@@ -492,10 +492,18 @@ async function deleteMessage(row: PassageRow): Promise<string> {
   } catch {
     projects = null
   }
-  if (projects === null) return t('passages.deleteDialog.messageLinksUnknown', { quote })
-  return projects
-    ? t('passages.deleteDialog.messageLinked', { quote, count: projects })
-    : t('passages.deleteDialog.message', { quote })
+  const message = projects === null
+    ? t('passages.deleteDialog.messageLinksUnknown', { quote })
+    : projects
+      ? t('passages.deleteDialog.messageLinked', { quote, count: projects })
+      : t('passages.deleteDialog.message', { quote })
+  const count = await countQuotingArguments(row.id)
+  return count ? `${message} ${t('passages.deleteDialog.quotedBy', { count })}` : message
+}
+
+async function countQuotingArguments(passageId: string): Promise<number> {
+  const list = (await window.fetchArguments?.()) ?? []
+  return list.filter(({ sources }) => sources?.some(({ passage_id: quoted }) => quoted === passageId)).length
 }
 
 async function copyStranded(held: TitleDraft): Promise<void> {

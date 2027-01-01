@@ -50,9 +50,12 @@ export const ICONS = {
     passage: 'M10 7H6v5h4v1a3 3 0 0 1-3 3M19 7h-4v5h4v1a3 3 0 0 1-3 3',
     project: 'M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5',
     copy: 'M8 8h12v12H8zM4 16V4h12',
+    lookUp: 'M4 19.5V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M9.5 13l3-7 3 7M10.6 10.5h3.8',
     search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.3-4.3',
+    sentence: 'M4 5h16M4 19h9M9 9H4v6h5M15 9h5v6h-5',
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     outline: 'M3 5h12M7 10h14M7 15h14M11 20h10',
+    map: 'M4 4h11v16H4zM19 4v3M19 10v4M19 17v3',
     close: 'M6 6l12 12M18 6L6 18',
 } as const;
 

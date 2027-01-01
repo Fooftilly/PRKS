@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from typing import Any, Optional
+from unittest import mock
 
+from backend.domain.dictionaries import library as dictionaries
 from backend.domain.entity_ids import generate
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.search import rebuild
@@ -133,11 +135,20 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
 
     def test_each_transcript_is_a_text_of_its_own(self) -> None:
-        self.kept([{"text": "This is the last"}])
-        self.kept([{"text": "chapter one"}, {"text": "is long"}], "b.srt")
+        self.kept([{"text": "This is the last inter-"}])
+        self.kept([{"text": "national chapter one over-"}, {"text": "all is long"}], "b.srt")
         self.run_jobs()
-        self.assertEqual(self.found("%22last%20chapter%22"), [])
-        self.assertEqual(self.found("%22one%20is%22"), [(self.work, ["transcript"])])
+        def check() -> None:
+            for query in ("%22inter%20national%22", "%22last%20inter-national%22", "international"):
+                self.assertEqual(self.found(query), [], query)
+            for query in ("overall", "%22one%20overall%22"):
+                self.assertEqual(self.found(query), [(self.work, ["transcript"])], query)
+        check()
+        # A rebuild that stops before its jobs run leaves the row as it was.
+        self.ok(self.send("POST", "/api/works/reindex-pdf-text", {}))
+        with mock.patch.object(search_text, "_index_transcripts", return_value=None):
+            self.run_jobs()
+        check()
 
     def test_a_long_transcript_leaves_room_for_the_others(self) -> None:
         self.assertEqual(search_text._share(["a" * 50, "b" * 3, "c" * 50], 25), ["a" * 10, "b" * 3, "c" * 10])
@@ -175,6 +186,9 @@ class TranscriptTests(RecordingTests):
                                          lambda scope: recordings.state(scope, self.asset)["transcripts"]), [])
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: search_text.file_text_matches(scope, "twenty")), {})
+        # The word is nowhere but in the recording, so a dictionary counts that file here and none there.
+        self.assertEqual(self.ok(self.get("/api/dictionaries/word?text=twenty"))["files"], 1)
+        self.assertEqual(dictionaries.looked_up(self.db, other, "twenty")["files"], 0)
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
         # A rebuild of the other Library leaves a stale row here, and its overview tells no time from here.
         self.sql("UPDATE derived.asset_text SET text = 'stale'")

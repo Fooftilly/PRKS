@@ -168,6 +168,10 @@ def offline_reload(context, page, script_urls: tuple[str, ...]) -> None:
             )
         if errors:
             raise AssertionError(f"Uncaught errors on offline boot: {errors[:5]}")
+        # A page that read its session offline reloads itself when the server answers again.
+        page.wait_for_function("() => window.prksBrowserScope.awaitingServer()", timeout=CONTROL_TIMEOUT)
+        with page.expect_navigation(wait_until="load", timeout=CONTROL_TIMEOUT):
+            context.set_offline(False)
     finally:
         context.set_offline(False)
         page.remove_listener("response", response_seen)

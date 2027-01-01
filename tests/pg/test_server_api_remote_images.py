@@ -124,7 +124,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
         self.serve(threads=4)
         body = png()
 
-        def network(url: str, deadline: float) -> tuple[bytes, str]:
+        def network(url: str, deadline: float, _service: outbound.Service) -> tuple[bytes, str]:
             time.sleep(0.15)
             return body, "image/png"
 
@@ -153,7 +153,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
         body = png()
         waiting = threading.Semaphore(0)
 
-        def network(url: str, deadline: float) -> tuple[bytes, str] | None:
+        def network(url: str, deadline: float, _service: outbound.Service) -> tuple[bytes, str] | None:
             if url in dead:
                 waiting.release()
                 time.sleep(max(0.0, deadline - time.monotonic()))

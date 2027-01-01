@@ -24,6 +24,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
+from backend.domain.sources.registry import SavedFrom
 from backend.media import picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import StorageBackend
@@ -66,6 +67,7 @@ def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
 
 _PICTURE_REFUSALS = {picture_tiles.FAILED: uploads.PICTURE_UNREADABLE,
                      picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE,
+                     picture_tiles.NO_MEMORY: uploads.PICTURE_NO_MEMORY,
                      picture_tiles.UNAVAILABLE: uploads.PICTURE_NOT_CHECKED}
 
 
@@ -94,7 +96,8 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
-           folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "") -> Uploaded:
+           folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "",
+           saved_from: Optional[SavedFrom] = None) -> Uploaded:
     """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file or picture of ``media_format``.
 
     Before reading the body: the key and filename are checked, the actor's
@@ -126,7 +129,7 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
-        uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format))
+        uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format, saved_from=saved_from))
     return _answer(registered, True)
 
 
