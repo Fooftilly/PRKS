@@ -2980,6 +2980,7 @@ export interface MessageParams {
   'projects.detail.state': never
   'projects.detail.title': never
   'projects.detail.unavailable': never
+  'projects.document.above': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.draft': never
   'projects.edit.keepOnSave': never
@@ -3275,6 +3276,7 @@ export interface MessageParams {
   'search.authorLabel': never
   'search.authorPlaceholder': never
   'search.bang.about.author': never
+  'search.bang.about.highlights': never
   'search.bang.about.journal': never
   'search.bang.about.notes': never
   'search.bang.about.pdf': never
@@ -3289,6 +3291,7 @@ export interface MessageParams {
   'search.bang.hint.year': { value: string | number }
   'search.bang.keys': never
   'search.bang.label.author': never
+  'search.bang.label.highlights': never
   'search.bang.label.journal': never
   'search.bang.label.notes': never
   'search.bang.label.pdf': never
@@ -3314,6 +3317,7 @@ export interface MessageParams {
   'search.match.book': never
   'search.match.copyPlace': never
   'search.match.doi': never
+  'search.match.highlights': never
   'search.match.isbn': never
   'search.match.journal': never
   'search.match.location': never
@@ -3335,6 +3339,13 @@ export interface MessageParams {
   'search.noMatch.messageAll': never
   'search.noResults': never
   'search.noTaggedFiles': never
+  'search.notes.file': never
+  'search.notes.free': never
+  'search.notes.loadFailed': never
+  'search.notes.more': never
+  'search.notes.moreFailed': never
+  'search.notes.none': never
+  'search.notes.unavailable': never
   'search.nothingTagged': never
   'search.onPaper': never
   'search.place': never
@@ -3360,6 +3371,7 @@ export interface MessageParams {
   'search.tabs.files': never
   'search.tabs.highlights': never
   'search.tabs.label': never
+  'search.tabs.notes': never
   'search.title.andOnPaper': { title: string | number }
   'search.title.andOnPaperAt': { place: string | number; title: string | number }
   'search.title.author': { author: string | number }
