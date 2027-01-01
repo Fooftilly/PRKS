@@ -14,7 +14,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.maintenance import bring_back
 from backend.domain.processing import commands as processing
-from backend.domain.works import more_files, work_commands
+from backend.domain.works import metadata, more_files, work_commands
 from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_pictures import BLUE, picture
@@ -192,6 +192,25 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(self.refused(save(self.main, "old", "late"), 409)["code"], "ANNOTATION_DOCUMENT_REPLACED")
         self.assertEqual([one["id"] for one in json.loads(self.shown()["annotations"])], ["new"])
         self.ok(save(better, "new", "next"))
+
+    def test_a_cover_page_chosen_on_the_old_file_never_reaches_the_new_one(self) -> None:
+        better = self.added(pdf_bytes("The better scan"), "better.pdf", PDF)["asset_id"]
+
+        def choose(page: str, base: int) -> int:
+            with self.acting() as ctx:
+                return library_command(self.db, ctx, Capability.EDIT_LIBRARY, lambda scope: metadata.apply_field_operation(
+                    scope, self.work, "thumb_page", page, base))[0]
+
+        def revision() -> int:
+            with self.acting() as ctx:
+                state = library_command(self.db, ctx, Capability.EDIT_LIBRARY, lambda scope: metadata.field_state(scope, self.work))
+            assert state is not None
+            return state["fields"]["thumb_page"]["revision"]
+
+        before = revision()
+        self.ok(self.main_file(better, self.main))
+        self.assertEqual((choose("3", before), self.shown()["thumb_page"]), (409, None))
+        self.assertEqual((choose("2", revision()), self.shown()["thumb_page"]), (200, 2))
 
     def test_a_late_render_of_the_old_file_never_lands_in_a_copy_of_it(self) -> None:
         copy = self.added(self.scan, "copy.pdf", PDF)["asset_id"]
