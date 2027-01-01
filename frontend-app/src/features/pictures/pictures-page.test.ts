@@ -1131,6 +1131,28 @@ it('keeps a page that an answer without its regions brought, when an older answe
 })
 
 describe('the transcription', () => {
+  it('shows the text of a restored backup, although it has no newer revision', async () => {
+    const shown = (pane: Awaited<ReturnType<typeof open>>) => pane.find('[data-transcription]').exists() ? pane.get('[data-transcription]').text() : ''
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'After the backup', 2]) : null)
+    const pane = await open([page('A', { transcription_revision: 2 })])
+    await press(pane, '[data-transcribe]')
+    await pane.get('textarea').setValue('My draft')
+    let late: (response: Response) => void = () => {}
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? new Promise<Response>((resolve) => { late = resolve }) as never : null)
+    scope.tell('epoch')
+    await flushPromises()
+    const overtaken = late
+    scope.tell('epoch')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'In the backup', 2]) : null)
+    overtaken(texts(['A', 'After the backup', 2]))
+    await flushPromises()
+    expect(pane.get<HTMLTextAreaElement>('textarea').element.value).toBe('My draft')
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', async () => true)
+    await pane.findAll('.page-text__form button').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(shown(pane)).toBe('In the backup')
+  })
+
   const texts = (...rows: [string, string, number][]) => json({ transcriptions: rows.map(([asset_id, text, revision]) => ({ asset_id, text, revision })) })
   const field = (pane: Pane) => pane.get('.page-text textarea')
 
