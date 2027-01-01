@@ -193,7 +193,7 @@ const tourPath = (workId: string, id: string) => `/api/works/${encodeURIComponen
 /** A write that answers all tours. The same request can be sent again. */
 async function changeTours(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<PictureTours> {
   try {
-    return await prksApiRequest(url, { ...init, readError: (payload) => payload }) as PictureTours
+    return await answerOf<PictureTours>(url, init)
   } catch (error) {
     if (error instanceof PrksApiError && error.code === 'TOUR_CHANGED') throw new ToursChanged(error.detail as PictureTours)
     throw error
