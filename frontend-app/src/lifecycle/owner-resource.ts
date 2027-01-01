@@ -18,7 +18,7 @@
  * Work role, Work tag, Work source, Work metadata, Folder tag, and private
  * notes sessions are non-suspendable. Warm park releases them. Production
  * captures a ticket and registers that session before subscriptions or async
- * prepare. Research Notes (`workNotes`, the pane-local editor) is
+ * prepare. Research Notes (`workNotes`, the pane-local EasyMDE) is
  * suspendable: it lives in the parked pane DOM beside the PDF, so warm park
  * keeps it and cold release destroys it. Production captures that ticket when
  * the Work paint begins. This module does not construct those sessions or
