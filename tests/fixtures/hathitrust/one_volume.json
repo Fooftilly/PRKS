@@ -1,0 +1,34 @@
+{
+ "records": {
+  "100510805": {
+   "recordURL": "https://catalog.hathitrust.org/Record/100510805",
+   "titles": [
+    "La Sardegna. (Note e impressioni di viaggio)"
+   ],
+   "isbns": [],
+   "issns": [],
+   "oclcs": [
+    "77311709"
+   ],
+   "lccns": [
+    "03004567"
+   ],
+   "publishDates": [
+    "1896"
+   ],
+   "marc-xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><collection xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"http://www.loc.gov/MARC21/slim\" xsi:schemaLocation=\"http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd\"><record><leader>00676nam a2200229I  4500</leader><controlfield tag=\"001\">100510805</controlfield><controlfield tag=\"003\">MiAaHDL</controlfield><controlfield tag=\"005\">20240324000000.0</controlfield><controlfield tag=\"006\">m        d        </controlfield><controlfield tag=\"007\">cr bn ---auaua</controlfield><controlfield tag=\"008\">941021s1896    it            000 0 ita  </controlfield><datafield tag=\"010\" ind1=\" \" ind2=\" \"><subfield code=\"a\">03004567</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-hvd.990048939700203941</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(MH)004893970HVD01-Aleph</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"z\">(MH)Aleph004893970</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(OCoLC)77311709</subfield></datafield><datafield tag=\"040\" ind1=\" \" ind2=\" \"><subfield code=\"a\">DLC</subfield><subfield code=\"c\">HLS</subfield></datafield><datafield tag=\"050\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">DG976.S3</subfield><subfield code=\"b\">C5</subfield></datafield><datafield tag=\"100\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">Cionini, Alete.</subfield></datafield><datafield tag=\"245\" ind1=\"1\" ind2=\"3\"><subfield code=\"a\">La Sardegna.</subfield><subfield code=\"b\">(Note e impressioni di viaggio)</subfield></datafield><datafield tag=\"260\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Parma,</subfield><subfield code=\"b\">L. Battei</subfield><subfield code=\"c\">[1896]</subfield></datafield><datafield tag=\"300\" ind1=\" \" ind2=\" \"><subfield code=\"a\">296 p.</subfield><subfield code=\"c\">19 cm.</subfield></datafield><datafield tag=\"538\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Mode of access: Internet.</subfield></datafield><datafield tag=\"691\" ind1=\" \" ind2=\"9\"><subfield code=\"a\">Sardinia (Island).</subfield><subfield code=\"5\">wid</subfield></datafield><datafield tag=\"776\" ind1=\"0\" ind2=\"8\"><subfield code=\"i\">Online version:</subfield><subfield code=\"a\">Cionini, Alete.</subfield><subfield code=\"t\">Sardegna.</subfield><subfield code=\"d\">Parma : L. Battei, [1896]</subfield><subfield code=\"w\">(OCoLC)894092760</subfield></datafield><datafield tag=\"CID\" ind1=\" \" ind2=\" \"><subfield code=\"a\">100510805</subfield></datafield><datafield tag=\"DAT\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">20020606095253.2</subfield><subfield code=\"b\">20240324000000.0</subfield></datafield><datafield tag=\"DAT\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">20240325060511.0</subfield><subfield code=\"b\">2025-01-09T18:47:24Z</subfield></datafield><datafield tag=\"CAT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">SDR-HVD</subfield><subfield code=\"c\">hvd</subfield><subfield code=\"d\">ALMA</subfield><subfield code=\"l\">prepare.pl-004-008</subfield></datafield><datafield tag=\"FMT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">BK</subfield></datafield><datafield tag=\"HOL\" ind1=\" \" ind2=\" \"><subfield code=\"0\">sdr-hvd.990048939700203941</subfield><subfield code=\"a\">hvd</subfield><subfield code=\"b\">SDR</subfield><subfield code=\"c\">HVD</subfield><subfield code=\"f\">004893970</subfield><subfield code=\"p\">hvd.hnpucm</subfield><subfield code=\"s\">HVD</subfield><subfield code=\"1\">990048939700203941</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"b\">HVD</subfield><subfield code=\"c\">HVD</subfield><subfield code=\"d\">20250109</subfield><subfield code=\"s\">google</subfield><subfield code=\"u\">hvd.hnpucm</subfield><subfield code=\"y\">1896</subfield><subfield code=\"r\">pd</subfield><subfield code=\"q\">bib</subfield><subfield code=\"t\">non-US bib date1 &lt; 1901</subfield></datafield></record></collection>"
+  }
+ },
+ "items": [
+  {
+   "orig": "Harvard University",
+   "fromRecord": "100510805",
+   "htid": "hvd.hnpucm",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=hvd.hnpucm",
+   "rightsCode": "pd",
+   "lastUpdate": "20250109",
+   "enumcron": false,
+   "usRightsString": "Full view"
+  }
+ ]
+}

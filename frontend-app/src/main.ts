@@ -12,6 +12,7 @@ import { registerPublishersBridge } from './features/publishers/session'
 import { registerProcessingQueueBridge } from './features/processing-queue/session'
 import { registerResearchGraphBridge } from './features/research-graph/session'
 import { registerSavedViewsBridge } from './features/saved-views/session'
+import { registerNotesBridge } from './features/notes/session'
 import { registerProjectsBridge } from './features/projects/session'
 import { registerSearchBridge } from './features/search/session'
 import { registerDetailEditLeave } from './features/detail-edit-leave'
@@ -26,6 +27,7 @@ import { registerLibraryRole } from './features/library-role/role'
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
+import { registerLookUpBridge } from './features/look-up/cards'
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
@@ -42,6 +44,8 @@ import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
+import { registerHighlightsPanelBridge } from './features/highlights/session'
+import { registerPdfLinks } from './features/passages/linked-text'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerMapPlaces } from './features/pictures/map-places'
@@ -57,6 +61,7 @@ import { registerPageLabelsBridge } from './features/page-labels/session'
 import { registerSoundPlayer } from './features/sound/player'
 import { registerPaletteActions } from './palette/actions'
 import { registerActivity } from './features/activity/activity'
+import { registerPins } from './features/pins/pins'
 import { registerTriedManifests } from './features/pictures/tried-manifests'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { registerReadingRoom } from './features/reading-room/mount'
@@ -67,6 +72,8 @@ installLocaleReactivity()
 
 // Settings subscribes to it when it mounts.
 registerActivity(window)
+// The sidebar shows them at once.
+registerPins(window)
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
 if (target) {
@@ -94,6 +101,7 @@ registerResearchGraphBridge(window)
 registerSearchBridge(window)
 registerSavedViewsBridge(window)
 registerProjectsBridge(window)
+registerNotesBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
 registerDetailEditLeave(window)
@@ -105,6 +113,7 @@ registerWorkPanelReadBridge(window)
 registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
+registerLookUpBridge(window)
 registerWorkLists(window)
 registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
@@ -119,6 +128,8 @@ registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
 registerHighlightMeanings(window)
+registerHighlightsPanelBridge(window)
+registerPdfLinks(document)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerSavedPassageBridge(window)

@@ -111,8 +111,6 @@ jobs:
             exit 1
           fi
 
-      # The advisory pilot (#653/#674) found one E2E matrix-interpolation
-      # warning (SC2309); the shard runner now uses environment variables.
       # Treat new lint findings as job failures, without claiming this check
       # is required by branch protection. Keep the narrow concurrency.queue
       # compatibility ignore until supported by upstream actionlint.

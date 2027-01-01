@@ -693,13 +693,14 @@ class SchemaFileLoadingTests(unittest.TestCase):
     def test_checked_in_files_are_the_baseline(self) -> None:
         self.assertEqual(
             [f.filename for f in load_schema_files()],
-            ["000_extensions.sql", "010_instance.sql", "020_identity.sql", "030_jobs.sql", "040_sync.sql",
+            ["000_extensions.sql", "010_instance.sql", "020_identity.sql", "030_jobs.sql", "035_outbound.sql",
+             "040_sync.sql",
              "100_works.sql", "110_people.sql", "120_organization.sql", "130_research.sql",
-             "140_annotations.sql", "145_page_labels.sql", "146_more_files.sql", "147_reading_places.sql", "148_recordings.sql",
-             "149_pictures.sql",
-             "150_objects.sql",
+             "140_annotations.sql", "145_page_labels.sql", "146_more_files.sql", "147_reading_places.sql", "148_pins.sql", "149_recordings.sql",
+             "150_objects.sql", "151_pictures.sql",
              "160_processing.sql", "170_backup.sql", "180_research_projects.sql", "190_passages.sql",
              "195_passage_evidence.sql", "196_recent_activity.sql", "200_derived_search.sql", "210_notes.sql",
+             "220_note_templates.sql", "221_dictionaries.sql",
              "800_library_isolation.sql", "850_runtime_privileges.sql"],
         )
 

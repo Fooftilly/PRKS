@@ -29,8 +29,10 @@ export interface ConceptMentionOccurrence {
 }
 
 export interface ConceptMention {
-  readonly work_id: string
-  readonly title?: string
+  readonly id: string
+  /** The page of the file or the free Note that names the Concept. */
+  readonly href: string
+  readonly title: string
   readonly occurrences?: readonly ConceptMentionOccurrence[]
 }
 

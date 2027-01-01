@@ -18,6 +18,8 @@ function routeName(route: PrksRouteInstance): PrksRouteInstance['name'] {
     case 'saved-view-detail':
     case 'projects':
     case 'project-detail':
+    case 'notes':
+    case 'note-detail':
     case 'types':
     case 'type-detail':
     case 'playlists':

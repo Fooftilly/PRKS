@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator, Optional
 from unittest import mock
@@ -73,6 +73,9 @@ class LocalServer:
                     pass
 
     def close(self) -> None:
+        # Wakes an accept() that no request came to.
+        with suppress(OSError):
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
         self._thread.join(5)
 
@@ -185,6 +188,29 @@ class FetchTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 outbound.fetch(service, "https://provider.example/c")
 
+    def test_a_large_answer_is_read_in_pieces(self) -> None:
+        body = bytes(range(256)) * 3
+        server = LocalServer(self, _answer("200 OK", body, "Last-Modified: Fri, 30 Oct 2026 23:09:26 GMT"))
+        with _reaching(server), outbound.opened(_service(), "https://provider.example/file") as answer:
+            assert answer is not None
+            self.assertEqual((answer.length, answer.modified), (768, "Fri, 30 Oct 2026 23:09:26 GMT"))
+            pieces = []
+            while piece := answer.read(500):
+                pieces.append(piece)
+                self.assertEqual(answer.position, sum(map(len, pieces)))
+        self.assertEqual(([len(piece) for piece in pieces], b"".join(pieces)), ([500, 268], body))
+
+    def test_an_answer_in_pieces_is_refused_past_the_bound_and_when_it_is_cut_off(self) -> None:
+        cut = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n" + b"x" * 8
+        endless = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + b"y" * 4096
+        for reply, reason in ((cut, "cut off"), (endless, "too large")):
+            with self.subTest(reason), _reaching(LocalServer(self, reply)), \
+                    self.assertRaisesRegex(OSError, reason), \
+                    outbound.opened(_service(max_answer_bytes=64), "https://provider.example/file") as answer:
+                assert answer is not None
+                while answer.read(16):
+                    pass
+
     def test_a_trickling_answer_stops_at_the_deadline(self) -> None:
         # Each byte arrives well inside the per-read timeout, so only a total deadline ends the read.
         reply = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + b" " * 40
@@ -193,6 +219,24 @@ class FetchTests(unittest.TestCase):
         with _reaching(server), self.assertRaises(OSError):
             outbound.fetch(_service(timeout_seconds=0.5), "https://provider.example/slow")
         self.assertLess(time.monotonic() - started, 2)
+
+    def test_an_answer_that_goes_silent_ends_long_before_the_deadline(self) -> None:
+        done = threading.Event()
+        self.addCleanup(done.set)
+
+        class Silent(LocalServer):
+            def _serve(self) -> None:
+                conn, _ = self._listener.accept()
+                with conn:
+                    conn.recv(65536)
+                    conn.sendall(_answer("200 OK", b"x" * 900)[:-300])
+                    done.wait(10)
+
+        started = time.monotonic()
+        with _reaching(Silent(self)), mock.patch.object(outbound, "SILENCE_SECONDS", 0.2), \
+                self.assertRaises(OSError):
+            outbound.fetch(_service(timeout_seconds=60), "https://provider.example/silent")
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_broken_answer_is_an_os_error(self) -> None:
         opener = mock.Mock()
@@ -212,12 +256,12 @@ class FetchTests(unittest.TestCase):
         self.assertLessEqual(opener.open.call_args.kwargs["timeout"], 2)
 
     def test_a_download_follows_only_the_redirects_of_its_service(self) -> None:
-        service = _service(accept="application/pdf")
+        service = _service(accept="application/pdf", redirect_to=".provider.example")
         there = _answer("302 Found", b"", "Location: https://ia1.provider.example/f.pdf")
         pdf = b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: 5\r\nConnection: close\r\n\r\n%PDF-"
         server = LocalServer(self, there, pdf)
         with _reaching(server) as hosts, \
-                outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example") as body:
+                outbound.download(service, "https://provider.example/f.pdf") as body:
             self.assertEqual((body.length, body.read(99), body.read(99)), (5, b"%PDF-", b""))
         self.assertEqual(hosts, [PROVIDER, "ia1.provider.example"])
         self.assertTrue(server.requests[1].startswith(b"GET /f.pdf "))
@@ -226,28 +270,36 @@ class FetchTests(unittest.TestCase):
                          "https://u@ia1.provider.example/f.pdf", "https://ia1.provider.example:8443/f.pdf", "file:///etc/passwd"):
             answer = _answer("302 Found", b"", "Location: " + location)
             with self.subTest(location=location), _reaching(LocalServer(self, answer)) as hosts, self.assertRaises(OSError):
-                with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+                with outbound.download(service, "https://provider.example/f.pdf"):
                     self.fail("opened")
             self.assertEqual(hosts, [PROVIDER])
         with _reaching(LocalServer(self, *[there] * 4)) as hosts, self.assertRaises(OSError):
-            with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+            with outbound.download(service, "https://provider.example/f.pdf"):
                 self.fail("opened")
         self.assertEqual(len(hosts), 3)
 
     def test_a_download_needs_the_right_answer_and_reports_a_broken_one(self) -> None:
-        service = _service(accept="application/pdf")
+        service = _service(accept="application/pdf", redirect_to=".provider.example")
         head = b"HTTP/1.1 200 OK\r\nConnection: close\r\n"
         for refused in (_answer("404 Not Found"), _answer("200 OK", b"%PDF-"), head + b"Content-Type: application/pdf\r\n\r\n%PDF-"):
             with self.subTest(refused=refused), _reaching(LocalServer(self, refused)), self.assertRaises(OSError):
-                with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+                with outbound.download(service, "https://provider.example/f.pdf"):
                     self.fail("opened")
         slow = head + b"Content-Type: application/pdf\r\nContent-Length: 900\r\n\r\n" + b"x" * 900
         with _reaching(LocalServer(self, slow, trickle=0.02)), self.assertRaises(outbound.DownloadBroken):
-            with outbound.download(_service(accept="application/pdf", timeout_seconds=4), "https://provider.example/f.pdf",
-                                   redirect_to=".provider.example") as body:
+            with outbound.download(_service(accept="application/pdf", timeout_seconds=4), "https://provider.example/f.pdf") as body:
                 while body.read(900):
                     pass
                 self.fail("ended")
+
+    def test_the_size_of_a_file_is_asked_for_without_the_file(self) -> None:
+        found = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n%s\r\n"
+        for reply, size in (((found % "Content-Length: 2201700\r\n").encode(), 2201700), ((found % "").encode(), 0),
+                            (_answer("404 Not Found"), None)):
+            server = LocalServer(self, reply)
+            with self.subTest(size=size), _reaching(server):
+                self.assertEqual(outbound.length(_service(), "https://provider.example/x"), size)
+            self.assertTrue(server.requests[0].startswith(b"HEAD /x "))
 
     def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
         listener = socket.create_server(("127.0.0.1", 0))
@@ -266,7 +318,7 @@ class FetchTests(unittest.TestCase):
         server_hostnames: list[str] = []
 
         def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str,
-                      _wait: float) -> None:
+                      _silence: float) -> None:
             server_hostnames.append(server_hostname)
             sock.close()
             raise OSError("no TLS in this test")
@@ -303,7 +355,8 @@ class VisitTests(unittest.TestCase):
     def test_only_a_site_on_the_web_is_an_address(self) -> None:
         for url in ("http://site.example/", "https://site.example:8443/", "https://me@site.example/", "https://localhost/",
                     "https://127.0.0.1/", "https://[::1]/", "https://2130706433/", "https://a..example/", "file:///etc/passwd",
-                    "https://site.example;frame-src/", "javascript:alert(1)", "https://site.example/" + "a" * 2048):
+                    "https://site.example;frame-src/", "javascript:alert(1)", "https://site.example/" + "a" * 2048,
+                    "https://site.example/" + "é" * 400):
             with self.subTest(url=url[:50]), self.assertRaises(ValueError):
                 outbound.site_url(url)
         self.assertEqual(outbound.site_url('https://Bücher.example/a "{id}"?q=é#part'),
@@ -647,7 +700,6 @@ class OutboundOwnerTests(unittest.TestCase):
             ("GET", "/api/remote-images"),
             ("GET", "/api/persons/{person_id}/profile-image"),
             ("POST", "/api/works/lookup"),
-            ("POST", "/api/works/archive-item"),
             ("POST", "/api/works/iiif-source"),
             ("PUT", "/api/works/{work_id}/iiif-source"),
             ("GET", "/api/works/{work_id}/iiif-search"),
@@ -655,7 +707,8 @@ class OutboundOwnerTests(unittest.TestCase):
             ("GET", "/api/assets/{asset_id}/iiif-picture/small"),
             ("GET", "/api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}"),
             ("PUT", "/api/assets/{asset_id}/iiif-picture/file"),
-            ("POST", "/api/processing-items/from-archive"),
+            ("POST", "/api/sources/describe"),
+            ("POST", "/api/processing-items/from-source"),
             ("POST", "/api/works/video-details"),
             ("POST", "/api/player-sites"),
             ("POST", "/api/player-sites/check"),

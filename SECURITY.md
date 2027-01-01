@@ -45,7 +45,7 @@ The public weekly CI report MAY show the state and the aggregate finding counts 
 
 ## Vulnerability Triage
 
-This section applies to the Grype scan of the built runtime image (`runtime-sbom-pilot.yml`), Dependabot alerts and GitHub Dependency Review. The scans are advisory. They do not block a pull request.
+This section applies to the Grype scan of the built runtime image (`runtime-sbom.yml`), Dependabot alerts and GitHub Dependency Review. The scans are advisory. They do not block a pull request.
 
 A maintainer MUST give each finding at Critical or High severity, and each Dependabot alert, one of these decisions:
 

@@ -84,6 +84,29 @@ class AlikeWorkTests(AlikeTestCase):
             "id": work, "title": _TITLE, "author": "David Chalmers", "year": "1995",
             "folder": {"id": folder, "title": "The hard problem"}, "match": "same"}])
 
+    def test_the_person_interviewed_counts_until_an_author_is_linked(self) -> None:
+        work = self.work(year="1995")
+        def link(name: str, role: str) -> None:
+            role_commands.add(self.db, self.ctx, people_fixtures.add_person(self.db, self.ctx, "Ana", name), work, role)
+        def found(author: str) -> list[str]:
+            return [one["author"] for one in alike.read(self.db, self.ctx, alike.Probe(title=_TITLE, author=author))]
+        link("Horvat", "Interviewee")
+        link("Novak", "Interviewer")
+        self.assertEqual((found("Horvat"), found("Novak")), (["Ana Horvat"], []))
+        link("Zec", "Author")
+        self.assertEqual((found("Horvat"), found("Zec")), ([], ["Ana Zec"]))
+
+    def test_a_person_interviewed_in_another_library_is_never_matched(self) -> None:
+        other = self.other_actor().context
+        for ctx in (self.ctx, other):
+            work = self.work(ctx=ctx)
+            role_commands.add(self.db, ctx, people_fixtures.add_person(self.db, ctx, "Ana", "Horvat" if ctx is other else "Kos"),
+                              work, "Interviewee")
+        self.without_row_security()
+        probe = alike.Probe(title=_TITLE, author="Horvat")
+        self.assertEqual([one["author"] for one in alike.read(self.db, other, probe)], ["Ana Horvat"])
+        self.assertEqual(alike.read(self.db, self.ctx, probe), [])
+
     def test_parts_of_one_work_are_not_alike(self) -> None:
         self.work("A History of Philosophy, Part 1", author_text="Copleston", year="1946")
         self.assertEqual(self.find(title="A History of Philosophy, Part 2", author="Copleston", year="1946"), [])
@@ -104,6 +127,13 @@ class AlikeWorkTests(AlikeTestCase):
         others = [self.work(year="1995") for _ in range(4)]
         found = self.find(item_id=self.item(data), title=_TITLE, year="1995")
         self.assertEqual(found, [(holder, "file"), (others[0], "same"), (others[1], "same")])
+
+    def test_the_same_bytes_from_the_same_address_are_the_same_file(self) -> None:
+        data, page = pdf(2), "https://archive.org/details/harbour"
+        holder = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf",
+                                                  lambda handle: handle.write(data), title="Scan 0001", source_url=page)
+        self.assertEqual(self.find(video_url=page), [(holder, "same")])
+        self.assertEqual(self.find(item_id=self.item(data), video_url=page), [(holder, "file")])
 
     def test_another_address_of_the_same_video_is_found_in_this_library_only(self) -> None:
         def video(ctx: Any, url: str) -> str:
@@ -134,6 +164,49 @@ class AlikeWorkTests(AlikeTestCase):
         self.assertEqual(self.find(video_url=page + "?q=x"), [(entry, "same"), (first, "same")])
         self.assertEqual(self.find(video_url=page + "/a1.mp3"), [(entry, "same"), (first, "same")])
         self.assertEqual(self.find(video_url=page + "/b.mp3"), [(entry, "same")])
+
+    def test_the_versions_of_a_preprint_are_one_item(self) -> None:
+        def add(ctx: Any, identifier: str, form: str = "https://arxiv.org/abs/") -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "A preprint", doc_type="unpublished", source_kind="pdf", source_url=form + identifier)
+
+        add(self.other_actor().context, "hep-th/9901001v1")
+        self.without_row_security()
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/hep-th/9901001v2"), [])
+        first, plain = add(self.ctx, "hep-th/9901001v1"), add(self.ctx, "hep-th/9901001")
+        for other in ("hep-th/9901001v1x", "hep-th/9901002v1", "xhep-th/9901001v1"):
+            add(self.ctx, other)
+        saved = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf", lambda handle: handle.write(pdf(2)), title="Scan")
+        self.sql("UPDATE prks.assets SET origin_source = 'arxiv', origin_ref = '2410.11112v1', "
+                 "origin_url = 'https://arxiv.org/abs/2410.11112v1', captured_at = now() WHERE work_id = %s", (saved,))
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/2410.11112v2"), [(saved, "same")])
+        old = add(self.ctx, "math.GT/0309136v1.pdf", "http://www.arxiv.org/pdf/")
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/math/0309136v2"), [(old, "same")])
+        add(self.other_actor().context, "math/0309137v1.pdf", "https://arxiv.org/pdf/")
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/math/0309137"), [])
+        for asked in ("abs/hep-th/9901001v2", "abs/hep-th/9901001", "pdf/hep-th/9901001v1.pdf"):
+            with self.subTest(asked=asked):
+                self.assertEqual(self.find(video_url="https://arxiv.org/" + asked), [(first, "same"), (plain, "same")])
+
+    def test_a_preprint_is_found_by_every_stored_spelling_among_many_others(self) -> None:
+        def add(ctx: Any, **fields: str) -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "A preprint", doc_type="unpublished", source_kind="pdf", **fields)
+
+        spellings = ({"source_url": "https://arxiv.org/abs/2410%2E11112v1"}, {"doi": "10.48550/arXiv.2410.11112"},
+                     {"doi": "https://doi.org/10.48550%2FarXiv.2410%2E11112"},
+                     {"source_url": "https://doi.org/10.48550/arXiv.2410.11112"})
+        other = self.other_actor().context
+        for fields in spellings:
+            add(other, **fields)
+        self.without_row_security()
+        asked = "https://arxiv.org/abs/2410.11112v2"
+        self.assertEqual(self.find(video_url=asked), [])
+        for n in range(4):
+            add(self.ctx, source_url=f"https://example.org/{n}/2410.11112")
+        with mock.patch.object(alike, "_CANDIDATES", 1), mock.patch.object(alike, "LIMIT", 9):
+            ours = [add(self.ctx, **fields) for fields in spellings]
+            self.assertEqual(self.find(video_url=asked), [(one, "same") for one in ours])
+            self.assertEqual(self.find(doi="arXiv.2410.11112"), [])
+            self.assertEqual(self.find(doi="10.48550/arXiv.2410.11112"), [(one, "same") for one in ours])
 
     def test_another_library_is_never_searched(self) -> None:
         other = self.other_actor().context

@@ -36,7 +36,7 @@ class RegistryTests(unittest.TestCase):
                          ["abstract", "archive_box", "archive_collection", "archive_folder", "archive_name",
                           "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
                           "doc_type", "doi", "edition", "isbn",
-                          "issue", "journal", "location", "my_summary", "pages", "published_date",
+                          "issue", "journal", "language", "location", "my_summary", "pages", "published_date",
                           "publisher", "quote_permission", "source_url", "status", "thumb_page", "title",
                           "volume", "year"])
         for field in meta.SYNCED_FIELDS:

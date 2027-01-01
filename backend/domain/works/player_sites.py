@@ -36,7 +36,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works.video_details import VideoDetails, from_oembed
-from backend.domain.works.video_sites import SITES
+from backend.domain.works.video_sites import is_player_host, PLAYER_PROVIDERS
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.runtime.socket_deadline import certificate_refused
@@ -216,7 +216,8 @@ def _forms(at: SplitResult, options: list[tuple[str, str]], frame: SplitResult) 
         page_form = "/" + "/".join("{id}" if index == where else part if index == 0 else "*"
                                    for index, part in enumerate(segments))
     whole = re.compile(r"(?<=[/=])" + re.escape(video) + r"(?=[/?&]|\Z)")
-    player_form = whole.sub("{id}", player)
+    origin = f"{frame.scheme}://{frame.netloc}"
+    player_form = origin + whole.sub("{id}", player.removeprefix(origin))
     return (page_form, player_form) if "{id}" in player_form else None
 
 
@@ -244,7 +245,7 @@ def video_at(url: str, page_form: str) -> str:
 
 
 def _page_forms(page_form: str, player_form: str) -> tuple[str, ...]:
-    return _PEERTUBE_FORMS if _is_peertube(player_form) else (page_form,)
+    return _PEERTUBE_FORMS if page_form in _PEERTUBE_FORMS and _is_peertube(player_form) else (page_form,)
 
 
 def _is_peertube(player_form: str) -> bool:
@@ -258,7 +259,7 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     except ValueError:
         raise SiteRefused("PLAYER_SITE_ADDRESS") from None
     host = outbound.site_host(address)
-    if any(host in site.hosts for site in SITES.values()):
+    if is_player_host(host):
         raise SiteRefused("PLAYER_SITE_KNOWN")
     private = host if own_network else ""
     page = _visit(address, private, _HTML)
@@ -267,15 +268,26 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     names = _names(page.body.decode("utf-8", errors="replace"))
     player = _player_address(page, names, _oembed(page, names, private))
     ours = urlsplit(origin).hostname
-    if ours in (host, urlsplit(player).hostname):
-        raise SiteRefused("PLAYER_SITE_ADDRESS")
-    forms = learn_forms(address, player)
-    if forms is None and outbound.site_host(page.url) == host:
-        forms = learn_forms(page.url, player)
-    if forms is None:
-        raise SiteRefused("PLAYER_SITE_NO_PLAYER")
+
+    def forms_of(player: str) -> tuple[str, str]:
+        if ours in (host, urlsplit(player).hostname):
+            raise SiteRefused("PLAYER_SITE_ADDRESS")
+        forms = learn_forms(address, player)
+        if forms is None:
+            # A short link names no video; the page it leads to does.
+            if page.url != address and learn_forms(page.url, player):
+                raise SiteRefused("PLAYER_SITE_SHORT_LINK")
+            raise SiteRefused("PLAYER_SITE_NO_PLAYER")
+        return forms
+
+    forms = forms_of(player)
     try:
-        if not frame_allowed(_visit(player, private, ()), origin):
+        shown = _visit(player, private, ())
+        # The frame may load one host, so a player that moves to another one is learned there.
+        if outbound.site_host(shown.url) != outbound.site_host(player):
+            player = shown.url
+            forms = forms_of(player)
+        if not frame_allowed(shown, origin):
             raise SiteRefused("PLAYER_SITE_FORBIDS")
     except SiteRefused as refused:
         # A player that does not answer PRKS can still answer a browser: the test shows it.
@@ -364,7 +376,7 @@ DELETE FROM prks.player_sites_off WHERE library_id = %(library_id)s AND provider
 def listed(db: Database, ctx: RequestContext) -> dict[str, object]:
     def read(scope: LibraryScope) -> dict[str, object]:
         off = [str(row["provider"]) for row in scope.execute(_OFF_SQL).fetchall()]
-        return {"off": [provider for provider in off if provider in SITES], "added": [{
+        return {"off": [provider for provider in off if provider in PLAYER_PROVIDERS], "added": [{
             "id": str(row["id"]), "host": str(row["page_host"]),
             "player_host": str(urlsplit(str(row["player_form"])).hostname),
             "page_forms": list(_page_forms(str(row["page_form"]), str(row["player_form"]))),
@@ -401,7 +413,7 @@ def added(db: Database, ctx: RequestContext, site: Learned) -> str:
 def switched(db: Database, ctx: RequestContext, site_id: str, enabled: bool) -> bool:
     """Switch a known or an added site on or off; False for no such site."""
     def switch(scope: LibraryScope) -> bool:
-        if site_id in SITES:
+        if site_id in PLAYER_PROVIDERS:
             scope.execute(_SWITCH_ON_SQL if enabled else _SWITCH_OFF_SQL, {"provider": site_id})
             return True
         return bool(_SITE_ID_RE.fullmatch(site_id)) \

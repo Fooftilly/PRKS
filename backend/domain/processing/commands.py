@@ -27,6 +27,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, limits, uploads
+from backend.domain.sources.registry import SavedFrom
 from backend.media import picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import PartialGone, PartialWrites, StorageBackend, StorageObjectError
@@ -69,6 +70,7 @@ def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
 
 _PICTURE_REFUSALS = {picture_tiles.FAILED: uploads.PICTURE_UNREADABLE,
                      picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE,
+                     picture_tiles.NO_MEMORY: uploads.PICTURE_NO_MEMORY,
                      picture_tiles.UNAVAILABLE: uploads.PICTURE_NOT_CHECKED}
 # The server cannot check the file now.
 _LATER = frozenset({uploads.PICTURE_NOT_CHECKED, malware_scan.INCOMPLETE_CODE})
@@ -99,7 +101,9 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
-           folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "", work_id: str = "") -> Uploaded:
+           folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "",
+           saved_from: Optional[SavedFrom] = None,
+           work_id: str = "") -> Uploaded:
     """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file or picture of ``media_format``.
 
     Before reading the body: the key and filename are checked, the actor's
@@ -118,12 +122,13 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     uploads.check_length(content_length, max_bytes, media_format)
     return _keep(db, ctx, storage, lambda: uploads.store(storage, filename, body, content_length, max_bytes, media_format),
                  upload_key=upload_key, filename=filename, item_id=item_id or generate("PI"), folder_id=folder_id,
-                 media_format=media_format, cache_dir=cache_dir, work_id=work_id)
+                 media_format=media_format, cache_dir=cache_dir, work_id=work_id,
+                 saved_from=saved_from)
 
 
 def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Callable[[], lifecycle.StoredObject], *,
           upload_key: str, filename: str, item_id: str, folder_id: str, media_format: Optional[str],
-          cache_dir: str, work_id: str) -> Uploaded:
+          cache_dir: str, work_id: str, saved_from: Optional[SavedFrom] = None) -> Uploaded:
     if not work_id and media_format in media_files.OTHERS:
         raise ValueError("A file of this type needs the Work that it belongs to.")
 
@@ -151,7 +156,7 @@ def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Cal
     def register(scope: LibraryScope) -> uploads.Registered:
         made = uploads.register(
             scope, storage, stored, item_id=item_id, upload_key=upload_key, filename=filename,
-            uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format)
+            uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format, saved_from=saved_from)
         return _beside(scope, storage, made, work_id, asset_id) if work_id else made
 
     try:
@@ -309,7 +314,7 @@ def delete(db: Database, ctx: RequestContext, item_id: str, revision: Optional[i
 
 def import_one(db: Database, ctx: RequestContext, storage: StorageBackend, item_id: str,
                chosen: imports.Chosen = imports.Chosen()) -> imports.Imported:
-    ids = imports.NewIds.mint(len(chosen.new_people), len(chosen.page_item_ids))
+    ids = imports.NewIds.mint(len(chosen.new_people), len(chosen.page_items))
     return _command(db, ctx, lambda scope: imports.import_item(scope, storage, item_id, ids, chosen),
                     serializable=True)
 

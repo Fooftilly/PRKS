@@ -137,11 +137,11 @@ class PersonGroupsOfflineTests(unittest.TestCase):
                 && row.scrollWidth <= row.clientWidth
         })"""))
         # The connectivity probe (`/api/settings`) runs on its own backoff
-        # while offline, and the browser-scope check (`/api/session`) runs at
-        # boot and on focus; neither is something this page issued. Everything
-        # else under /api/ would be.
+        # while offline, the browser-scope check (`/api/session`) runs at boot
+        # and on focus, and the sidebar reads its pins (`/api/pins`) at boot;
+        # none is something this page issued. Everything else under /api/ would be.
         self.assertEqual(
-            [p for p in seen if p.startswith('/api/') and p not in ('/api/settings', '/api/session')], [])
+            [p for p in seen if p.startswith('/api/') and p not in ('/api/settings', '/api/session', '/api/pins')], [])
         # New Group stays live offline: it writes a durable intent under an id
         # this device mints, so it is the same feature with or without PRKS.
         self.assertFalse(page.locator('[data-prks-role="group-mutation-control"]').first.is_disabled())

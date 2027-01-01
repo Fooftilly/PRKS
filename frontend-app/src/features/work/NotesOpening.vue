@@ -7,7 +7,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import type { NotesOpeningState } from './research-note-session'
 
-const props = defineProps<{ state: NotesOpeningState }>()
+const props = defineProps<{ state: NotesOpeningState; label: string }>()
 
 // A note that opens at once shows no picture: it would only flicker.
 const slow = ref(false)
@@ -35,7 +35,7 @@ const TOOLS = [
         data-prks-role="work-notes-readonly"
         role="region"
         tabindex="0"
-        :aria-label="t('work.surface.researchNotes')"
+        :aria-label="label"
       >{{ state.text }}</div>
     </template>
     <template v-else>
