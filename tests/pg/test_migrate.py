@@ -232,6 +232,7 @@ class MigrateTests(EmptyDatabaseTestCase):
         self.query("INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', %s)", ("0" * 64,))
         error = self.assert_refused("newer_schema", migrate, self.conninfo)
         self.assertIn("999", error.message)
+        self.assertIn("restore the copy that you made before the upgrade", error.message)
         self.assert_refused("newer_schema", verify_schema, self.runtime_conninfo)
 
     def test_changed_applied_file_is_refused_with_the_recreate_message(self) -> None:

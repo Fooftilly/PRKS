@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -18,6 +19,7 @@ from unittest import mock
 
 import yaml
 
+from backend.db import migrate
 from backend.runtime import frontend_inventory
 from scripts.ci import master_ci
 from scripts.ci.scheduled_report import ApiError
@@ -27,6 +29,7 @@ from tests.workflow_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
+IMAGE_WORKFLOW = ROOT / ".github/workflows/image.yml"
 HEAD = "a" * 40
 OTHER = "b" * 40
 
@@ -59,7 +62,9 @@ class FakeClient:
 
 
 def _jobs() -> dict[str, Any]:
-    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    """The jobs of a release, with those of the shared image workflow."""
+    image, flow = (yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"] for path in (IMAGE_WORKFLOW, WORKFLOW))
+    return {**image, **flow}
 
 
 def run_step(job: str, name: str, tools: dict[str, str], folder: Path, *, cwd: Path | None = None,
@@ -78,6 +83,7 @@ def run_step(job: str, name: str, tools: dict[str, str], folder: Path, *, cwd: P
                   GITHUB_WORKSPACE=str(ROOT), GITHUB_OUTPUT=str(folder / "output"), GITHUB_REPOSITORY="o/r",
                   GITHUB_ACTOR="a", GH_TOKEN="t", IMAGE="ghcr.io/o/r")
     values.update({key: value for key, value in step.get("env", {}).items() if "${{" not in value})
+    values.setdefault("RELEASE", "true")
     values.update(env)
     done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=cwd or folder, env=values,
                           capture_output=True, text=True, check=False)
@@ -475,7 +481,8 @@ class RunnableArchiveTests(unittest.TestCase):
         return {"docker": 'case "$1" in create) echo cid ;; cp) [[ "$2" == cid:/app/frontend ]]; cp -r "$FRONTEND" "$3" ;; esac'}
 
     def test_the_workflow_makes_the_archive_from_the_built_image_and_compares_each_image_with_it(self):
-        env = {"VERSION": "1.0.0", "SHA": "HEAD", "FRONTEND": str(self.frontend)}
+        env = {"VERSION": "1.0.0", "SHA": "HEAD", "TAG": "1.0.0", "FRONTEND": str(self.frontend)}
+        (self.tmp / "tree" / ".env").write_text("secret", encoding="utf-8")
         code, _ = run_step("build", "Make the source archive and the runnable archive", self._docker(), self.tmp,
                            cwd=self.tmp / "tree", **env)
         self.assertEqual(code, 0)
@@ -486,6 +493,11 @@ class RunnableArchiveTests(unittest.TestCase):
             shell = tar.extractfile("prks-1.0.0/frontend/index.html")
             assert shell is not None
             self.assertEqual(shell.read(), b"built shell")
+        for archive in ("prks-1.0.0-source.tar.gz", "prks-1.0.0.tar.gz"):
+            with tarfile.open(files / archive) as tar:
+                names = tar.getnames()
+            self.assertIn("prks-1.0.0/prks_app.py", names)
+            self.assertFalse([name for name in names if name.endswith("/.env") or "/.git" in name], archive)
         sums = (self.tmp / "output").read_text(encoding="utf-8").strip().removeprefix("sums-files=")
         verified = ["bash", str(ROOT / "scripts/release/verify_files.sh"), str(files)]
         self.assertEqual(subprocess.run([*verified, sums], capture_output=True, check=False).returncode, 0)
@@ -494,8 +506,9 @@ class RunnableArchiveTests(unittest.TestCase):
         self.assertEqual({path.name: path.read_bytes() for path in files.iterdir()}, made)
         (self.frontend / "sw.js").write_text("the worker of another processor", encoding="utf-8")
         self.assertNotEqual(run_step("test", check, self._docker(), self.tmp, cwd=self.tmp, **env)[0], 0)
-        # Without a condition, so the image of each processor is compared with the one archive.
-        self.assertNotIn("if", next(s for s in _jobs()["test"]["steps"] if s["name"] == check))
+        # For both processors, so each image is compared with the one archive.
+        self.assertEqual(next(s for s in _jobs()["test"]["steps"] if s["name"] == check)["if"], "inputs.release")
+        self.assertIs(_jobs()["image"]["with"]["release"], True)
 
     def test_the_archive_is_the_source_with_the_image_frontend(self):
         self._make()
@@ -570,7 +583,8 @@ class NotesTests(unittest.TestCase):
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-        self.jobs = self.flow["jobs"]
+        self.image = yaml.safe_load(IMAGE_WORKFLOW.read_text(encoding="utf-8"))
+        self.jobs = _jobs()
 
     def _needs(self, job: str) -> set[str]:
         needs = self.jobs[job].get("needs", [])
@@ -581,7 +595,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_every_job_checks_out_the_dispatched_commit(self):
         for name, job in self.jobs.items():
-            for step in job["steps"]:
+            for step in job.get("steps", []):
                 if "actions/checkout" in step.get("uses", ""):
                     with self.subTest(job=name):
                         self.assertNotIn("ref", step.get("with", {}))
@@ -593,8 +607,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.jobs["gates"]["strategy"]["matrix"]["workflow"], list(master_ci.WORKFLOWS))
 
     def test_publishing_waits_for_every_check_and_the_approval(self):
-        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "list", "approval"})
-        self.assertNotIn("grype", self._needs("publish") | self._needs("verify"))
+        self.assertEqual(self._needs("publish"), {"candidate", "gates", "image", "approval"})
+        self.assertEqual(self.jobs["image"]["uses"], "./.github/workflows/image.yml")
+        self.assertNotIn("grype", set().union(*(self._needs(name) for name in self.image["jobs"])))
+        self.assertEqual([name for name, job in self.image["jobs"].items() if job.get("continue-on-error")],
+                         ["grype"])
         condition = self.jobs["approval"]["if"]
         for part in ("github.event_name == 'workflow_dispatch'", "inputs.publish",
                      "needs.candidate.outputs.rehearsal == 'false'"):
@@ -603,6 +620,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_only_publish_writes(self):
         self.assertEqual(self.flow["permissions"], {})
+        self.assertEqual(self.image["permissions"], {})
         for name, job in self.jobs.items():
             if name == "publish":
                 continue
@@ -612,7 +630,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_every_job_that_downloads_the_files_verifies_them_first(self):
         for name, job in self.jobs.items():
-            steps = job["steps"]
+            steps = job.get("steps", [])
             if not any("download-artifact" in s.get("uses", "") and "sbom" not in str(s["with"]) for s in steps):
                 continue
             downloads = [i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", "")]
@@ -623,7 +641,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(verified[0], downloads[-1] + 1)
 
     def test_the_image_is_built_once(self):
-        builds = [(name, s) for name, job in self.jobs.items() for s in job["steps"]
+        builds = [(name, s) for name, job in self.jobs.items() for s in job.get("steps", [])
                   if "docker build" in s.get("run", "")]
         self.assertEqual([name for name, _ in builds], ["build"])
 
@@ -636,10 +654,11 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual({processor: evaluate(job["runs-on"], processor=processor) for processor in machines},
                                  machines)
                 self.assertNotIn("continue-on-error", job)
-        self.assertNotRegex(WORKFLOW.read_text(encoding="utf-8"), r"qemu|docker build[^\n]*--platform")
+        for path in (WORKFLOW, IMAGE_WORKFLOW):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"qemu|docker build[^\n]*--platform")
 
     def test_the_list_is_made_from_both_tested_images(self):
-        self.assertEqual(self._needs("list"), {"candidate", "build", "test"})
+        self.assertEqual(self._needs("list"), {"build", "test"})
         self.assertNotIn("if", self.jobs["list"])
         outputs = self.jobs["build"]["outputs"]
         for processor in release.PROCESSORS:
@@ -700,8 +719,8 @@ class WorkflowTests(unittest.TestCase):
                     Path(tmp), WRITTEN=written, LIST=_sha(b"the list"))
                 self.assertEqual(code == 0, passes)
 
-    def _load_image(self, loaded: str, *commands: str) -> tuple[int, list[str]]:
-        """Run the load step; the image has the id ``loaded`` and holds ``commands``."""
+    def _load_image(self, loaded: str, *commands: str, carried: str = "1.0.0") -> tuple[int, list[str]]:
+        """Run the load step; the image has the id ``loaded``, holds ``commands`` and says it is ``carried``."""
         with tempfile.TemporaryDirectory() as tmp:
             inside = Path(tmp) / "inside"
             inside.mkdir()
@@ -710,8 +729,9 @@ class WorkflowTests(unittest.TestCase):
                 (inside / command).chmod(0o755)
             return run_step("test", "Load the image and check its identity", {
                 "docker": 'case "$1" in image) echo "$LOADED" ;; '
-                          'run) PATH="$RUNNER_TEMP/inside" /bin/sh -c "${@: -1}" ;; esac'},
-                Path(tmp), LOADED=loaded, MANIFEST="sha256:manifest", CONFIG="sha256:config", VERSION="1.0.0")
+                          'run) if [[ "$*" == *PRKS_VERSION* ]]; then echo "$CARRIED"; '
+                          'else PATH="$RUNNER_TEMP/inside" /bin/sh -c "${@: -1}"; fi ;; esac'},
+                Path(tmp), LOADED=loaded, CARRIED=carried, TAG="1.0.0", MANIFEST="sha256:manifest", CONFIG="sha256:config", VERSION="1.0.0")
 
     def test_only_the_built_image_without_node_is_tested(self):
         for loaded in ("sha256:manifest", "sha256:config"):
@@ -719,6 +739,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertRegex(calls[0], r"docker load --input \S+/release/prks-image\.oci\.tar\Z")
             self.assertEqual(calls[-1], "docker tag ghcr.io/o/r:1.0.0 prks:latest")
+        self.assertNotEqual(self._load_image("sha256:config", carried="0.9.0")[0], 0)
         for case in (("sha256:other",), ("sha256:config", "node"), ("sha256:config", "npm")):
             with self.subTest(case):
                 code, calls = self._load_image(*case)
@@ -736,17 +757,18 @@ class WorkflowTests(unittest.TestCase):
                                "Run the Compose stack through its acceptance checks": "test_postgres_compose  1",
                                "Check the image behind the documented Caddy proxy": "test_proxy_compose  1"}.items():
                 with self.subTest(step):
-                    self.assertEqual(run_step("test", step, {}, Path(tmp), VERSION="1.0.0"), (0, [call]))
+                    self.assertEqual(run_step("test", step, {}, Path(tmp), TAG="1.0.0"), (0, [call]))
 
-    def _upgrade(self, processor: str, manifest: str) -> subprocess.CompletedProcess[str]:
-        """Run the upgrade step; the published version 1.0.0 has ``manifest``."""
+    def _upgrade(self, processor: str, manifest: str, *, version: str = "1.0.0", nightly: bool = False,
+                 schemas: tuple[str, str] = ("", "")) -> subprocess.CompletedProcess[str]:
+        """Run the upgrade step; the published ``version`` has ``manifest``, and ``schemas`` are its files and the new ones."""
         step = next(s for s in self.jobs["test"]["steps"] if s["name"] == "Upgrade from the latest published release")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bin_dir = root / "bin"
             bin_dir.mkdir()
-            (root / "ids").write_text("ghcr.io/fooftilly/prks:1.0.0 sha256:candidate\n", encoding="utf-8")
-            (bin_dir / "gh").write_text("#!/bin/sh\necho v1.0.0\n", encoding="utf-8")
+            (root / "ids").write_text(f"ghcr.io/fooftilly/prks:{version} sha256:candidate\n", encoding="utf-8")
+            (bin_dir / "gh").write_text(f"#!/bin/sh\necho v{version}\n", encoding="utf-8")
             (bin_dir / "docker").write_text(
                 "#!/bin/sh\n"
                 "case \"$1\" in\n"
@@ -754,14 +776,16 @@ class WorkflowTests(unittest.TestCase):
                 "  pull) echo \"$2 sha256:published\" > \"$IDS\" ;;\n"
                 "  login) cat > /dev/null ;;\n"
                 '  manifest) printf %s "$PUBLISHED" ;;\n'
+                '  run) case "$5" in sha256:candidate) printf %s "$NEW_SCHEMA" ;; *) printf %s "$OLD_SCHEMA" ;; esac ;;\n'
                 "esac\n", encoding="utf-8")
             for tool in ("gh", "docker"):
                 (bin_dir / tool).chmod(0o755)
             check = root / "scripts/release/upgrade_check.sh"
             check.parent.mkdir(parents=True)
-            check.write_text('echo "$1 -> $2"\n', encoding="utf-8")
+            check.write_text('echo "${@: -2:1} -> ${@: -1}${3:+ $1}"\n', encoding="utf-8")
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", IDS=str(root / "ids"),
-                       IMAGE="ghcr.io/fooftilly/prks", VERSION="1.0.0", MANIFEST="sha256:manifest",
+                       IMAGE="ghcr.io/fooftilly/prks", TAG=version, RUNNER_TEMP=tmp,
+                       RELEASE=str(not nightly).lower(), OLD_SCHEMA=schemas[0], NEW_SCHEMA=schemas[1], MANIFEST="sha256:manifest",
                        CONFIG="sha256:candidate", GH_TOKEN="t", GITHUB_ACTOR="a", GITHUB_REPOSITORY="o/r",
                        PROCESSOR=processor, PUBLISHED=manifest)
             return subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True,
@@ -774,6 +798,41 @@ class WorkflowTests(unittest.TestCase):
                 result = self._upgrade(processor, manifest)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
+
+    def test_only_a_nightly_image_may_refuse_a_release_before_1_0_whose_schema_file_changed(self):
+        old, changed, added = "a  001.sql\nb  002.sql\n", "a  001.sql\nc  002.sql\n", "a  001.sql\nb  002.sql\nc  003.sql\n"
+        both = json.dumps({"manifests": [{"platform": {"architecture": name}} for name in release.PROCESSORS]})
+        between = "a  001.sql\nc  0015.sql\nb  002.sql\n"
+        for new, version, nightly, refuses in (
+                (between, "0.8.0", True, True),
+                (changed, "0.8.0", True, True), ("a  001.sql\n", "0.8.0", True, True), (added, "0.8.0", True, False),
+                (old, "0.8.0", True, False), (changed, "1.0.0", True, False), (changed, "0.8.0", False, False)):
+            with self.subTest(new=new, version=version, nightly=nightly):
+                result = self._upgrade("amd64", both, version=version, nightly=nightly, schemas=(old, new))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), f"ghcr.io/fooftilly/prks:{version} -> sha256:candidate"
+                                 + (" --expect-recreate" if refuses else ""))
+
+    def test_the_upgrade_check_knows_each_schema_refusal_of_migrate(self):
+        function = re.search(r"^is_schema_refusal\(\) \{.*?^\}$", (ROOT / "scripts/release/upgrade_check.sh").read_text(
+            encoding="utf-8"), re.DOTALL | re.MULTILINE)
+        assert function is not None
+
+        def accepted(text: str) -> bool:
+            return subprocess.run(["bash", "-c", f'{function[0]}\nis_schema_refusal "$1"', "bash", text],
+                                  check=False).returncode == 0
+
+        files = [migrate.SchemaFile(2, "two", "sha", b"")]
+        between = [migrate.SchemaFile(1, "one", "sha", b""), *files]
+        for reason, held, applied in (
+                ("newer_schema", files, (3, "three", "sha")), ("unknown_schema_file", files, (1, "one", "sha")),
+                ("schema_file_changed", files, (2, "two", "other")), ("out_of_order", between, (2, "two", "sha"))):
+            with self.subTest(reason):
+                with self.assertRaises(migrate.MigrationError) as raised:
+                    migrate.plan(held, [migrate.AppliedFile(*applied)])
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertTrue(accepted(f"PRKS cannot start: {raised.exception.message}"))
+        self.assertFalse(accepted("PRKS cannot start: Cannot connect to the database."))
 
     def test_the_upgrade_is_left_out_while_the_last_release_has_no_image_for_the_processor(self):
         result = self._upgrade("arm64", '{"layers": []}')
@@ -790,7 +849,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(steps[export]["with"]["format"], "spdx-json")
 
     def test_the_later_jobs_download_only_what_they_need(self):
-        downloads = {name: [s["with"].get("name") or s["with"]["pattern"] for s in job["steps"]
+        downloads = {name: [s["with"].get("name") or s["with"]["pattern"] for s in job.get("steps", [])
                             if "download-artifact" in s.get("uses", "")] for name, job in self.jobs.items()}
         self.assertEqual({name: found for name, found in downloads.items() if found}, {
             "test": ["prks-release-image-${{ matrix.processor }}", "prks-release-files"],
@@ -799,12 +858,13 @@ class WorkflowTests(unittest.TestCase):
             "publish": ["prks-release-files", "prks-release-list", "prks-release-sbom-*"]})
 
     def test_rehearsal_files_expire_after_a_day(self):
-        uploads = [s for job in self.jobs.values() for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
+        uploads = [s for job in self.jobs.values() for s in job.get("steps", []) if "upload-artifact" in s.get("uses", "")]
         self.assertEqual(len(uploads), 4)
         for upload in uploads:
             with self.subTest(artifact=upload["with"]["name"]):
                 self.assertEqual(upload["with"]["retention-days"],
-                                 "${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}")
+                                 "${{ inputs.rehearsal && 1 || 30 }}")
+        self.assertEqual(self.jobs["image"]["with"]["rehearsal"], "${{ needs.candidate.outputs.rehearsal == 'true' }}")
 
     def _verify_image(self, *, architecture: str = "arm64", unsigned: str = "none") -> tuple[int, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -830,6 +890,39 @@ class WorkflowTests(unittest.TestCase):
                 code, calls = self._verify_image(**change)
                 self.assertNotEqual(code, 0)
                 self.assertNotIn("smoke ghcr.io/o/r@sha256:list", calls)
+
+    def test_the_publish_job_accepts_only_the_files_of_the_earlier_jobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for processor in release.PROCESSORS:
+                (folder / "sbom").mkdir(exist_ok=True)
+                (folder / "sbom/prks-runtime.spdx.json").write_text(f"packages of {processor}", encoding="utf-8")
+                code, _ = run_step("test", "Check that the SBOM records the APT package versions", {"python3": ":"},
+                                   folder, PROCESSOR=processor)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.jobs["test"]["outputs"][f"sbom-{processor}"],
+                                 f"${{{{ steps.sbom.outputs.sbom-{processor} }}}}")
+            outputs = dict(line.split("=") for line in (folder / "output").read_text(encoding="utf-8").splitlines())
+            sums = {}
+            for part, name in (("files", "prks-1.0.0.tar.gz"), ("list", "image-digest.txt")):
+                (folder / part).mkdir()
+                (folder / part / name).write_text(part, encoding="utf-8")
+                listed = f"{hashlib.sha256(part.encode()).hexdigest()}  {name}\n"
+                (folder / part / "SHA256SUMS").write_text(listed, encoding="utf-8")
+                sums[f"SUMS_{part.upper()}"] = hashlib.sha256(listed.encode()).hexdigest()
+            good = {**sums, "SBOM_AMD64": outputs["sbom-amd64"], "SBOM_ARM64": outputs["sbom-arm64"]}
+            check = "Verify they are the files that the earlier jobs made"
+            self.assertEqual(run_step("publish", check, {}, folder, **good)[0], 0)
+            for name in good:
+                with self.subTest(missing=name):
+                    self.assertNotEqual(run_step("publish", check, {}, folder, **{**good, name: ""})[0], 0)
+            for path in ("files/prks-1.0.0.tar.gz", "list/image-digest.txt", "sbom/prks-runtime-amd64.spdx.json",
+                         "sbom/prks-runtime-arm64.spdx.json"):
+                with self.subTest(changed=path):
+                    text = (folder / path).read_text(encoding="utf-8")
+                    (folder / path).write_text("changed", encoding="utf-8")
+                    self.assertNotEqual(run_step("publish", check, {}, folder, **good)[0], 0)
+                    (folder / path).write_text(text, encoding="utf-8")
 
     def test_the_release_gets_exactly_the_tested_files_and_they_are_verified(self):
         index = "sha256:" + "3" * 64
