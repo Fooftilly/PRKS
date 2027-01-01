@@ -480,6 +480,7 @@ class RunnableArchiveTests(unittest.TestCase):
 
     def test_the_workflow_makes_the_archive_from_the_built_image_and_compares_each_image_with_it(self):
         env = {"VERSION": "1.0.0", "SHA": "HEAD", "TAG": "1.0.0", "FRONTEND": str(self.frontend)}
+        (self.tmp / "tree" / ".env").write_text("secret", encoding="utf-8")
         code, _ = run_step("build", "Make the source archive and the runnable archive", self._docker(), self.tmp,
                            cwd=self.tmp / "tree", **env)
         self.assertEqual(code, 0)
@@ -490,6 +491,11 @@ class RunnableArchiveTests(unittest.TestCase):
             shell = tar.extractfile("prks-1.0.0/frontend/index.html")
             assert shell is not None
             self.assertEqual(shell.read(), b"built shell")
+        for archive in ("prks-1.0.0-source.tar.gz", "prks-1.0.0.tar.gz"):
+            with tarfile.open(files / archive) as tar:
+                names = tar.getnames()
+            self.assertIn("prks-1.0.0/prks_app.py", names)
+            self.assertFalse([name for name in names if name.endswith("/.env") or "/.git" in name], archive)
         sums = (self.tmp / "output").read_text(encoding="utf-8").strip().removeprefix("sums-files=")
         verified = ["bash", str(ROOT / "scripts/release/verify_files.sh"), str(files)]
         self.assertEqual(subprocess.run([*verified, sums], capture_output=True, check=False).returncode, 0)
