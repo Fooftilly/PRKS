@@ -281,6 +281,16 @@ WHERE s.library_id = %(library_id)s AND s.passage_id = %(passage_id)s
   AND o.library_id = s.library_id AND o.argument_id = s.argument_id AND o.work_id = s.work_id
   AND o.manifestation_id IS NOT DISTINCT FROM s.manifestation_id AND o.pages = s.pages AND o.passage_id IS NULL
 """
+_QUOTES_OF_ASSET_SQL: LiteralString = """
+SELECT s.argument_id FROM prks.argument_sources s
+JOIN prks.passages p ON p.library_id = s.library_id AND p.id = s.passage_id
+WHERE s.library_id = %(library_id)s AND p.asset_id = %(asset_id)s AND s.manifestation_id IS DISTINCT FROM %(manifestation_id)s
+"""
+_MOVE_QUOTES_SQL: LiteralString = """
+UPDATE prks.argument_sources s SET manifestation_id = %(manifestation_id)s
+FROM prks.passages p
+WHERE s.library_id = %(library_id)s AND p.library_id = s.library_id AND p.id = s.passage_id AND p.asset_id = %(asset_id)s
+"""
 _CLEAR_PASSAGE_SQL: LiteralString = """
 UPDATE prks.argument_sources SET passage_id = NULL
 WHERE library_id = %(library_id)s AND passage_id = %(passage_id)s
@@ -936,6 +946,17 @@ def release_passages(scope: LibraryScope, passage_ids: Sequence[str]) -> None:
     for passage_id in passage_ids:
         scope.execute(_DROP_REPEATS_SQL, {"passage_id": passage_id})
         scope.execute(_CLEAR_PASSAGE_SQL, {"passage_id": passage_id})
+    advance_sources(scope, quoting)
+
+
+def move_quotes(scope: LibraryScope, asset_id: str, manifestation_id: str) -> None:
+    """Let each citation that quotes a Passage of a file name the Version to which that file moves."""
+    of = {"asset_id": asset_id, "manifestation_id": manifestation_id}
+    quoting = sorted({str(row["argument_id"]) for row in scope.execute(_QUOTES_OF_ASSET_SQL, of)})
+    if not quoting:
+        return
+    scope.execute(_LOCK_MANY_SQL, {"ids": quoting}).fetchall()
+    scope.execute(_MOVE_QUOTES_SQL, of)
     advance_sources(scope, quoting)
 
 
