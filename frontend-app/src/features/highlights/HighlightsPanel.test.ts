@@ -16,7 +16,7 @@ import { prksQueryKeys } from '../../query/keys'
 import HighlightsPanel from './HighlightsPanel.vue'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
-  id, passage_id: '', passage: null, work_id: 'W-2', type: '9', page_index: 0, page_label: '', color: '#ffcd45', meaning: '', comment: '',
+  id, passage_id: '', passage: null, work_id: 'W-2', type: '9', page_index: 0, page_label: '', chapter: null, color: '#ffcd45', meaning: '', comment: '',
   text: `Text ${id}`, text_state: 'read', revision: 0, ...more,
 })
 const answer = (highlights: Highlight[], total = highlights.length): HighlightList => ({ total, highlights, works: [] })

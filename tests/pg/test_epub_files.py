@@ -110,6 +110,25 @@ class EpubFileTests(ServerApiTestCase):
         self.operation("DELETE_PDF_ANNOTATION", named, 0)
         self.assertEqual(self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"], [])
 
+    def test_the_lists_of_highlights_and_their_search_have_the_marked_words(self) -> None:
+        later = {**MARK, "id": "book-mark-2", "contents": "", "custom": {"place": {"start": 200, "end": 210, "cfi": ""}, "quote": "fresh snow", "chapter": "The Ice"}}
+        for mark in (later, MARK):
+            self.operation("CREATE_PDF_ANNOTATION", {"annotation_id": mark["id"], "asset_id": self.asset, "annotation": mark})
+        shown = lambda query: [(row["text"], row["text_state"], row["page_label"], row["chapter"]) for row in self.ok(
+            self.get(f"/api/highlights?{query}"))["highlights"]]
+        first, second = (QUOTE, "read", "", ""), ("fresh snow", "read", "", "The Ice")
+        self.assertEqual(shown(f"work_id={self.work}"), [first, second])
+        for query, found in (("q=marmalade", [first]), ("q=why", [first]), ("q=%22fresh+snow%22", [second])):
+            self.assertEqual(shown(query), found, query)
+        self.operation("SET_PDF_ANNOTATION", {"annotation_id": MARK["id"], "asset_id": self.asset, "annotation": {**MARK, "contents": "Who?"}}, 0)
+        self.assertEqual(shown("q=marmalade"), [first])
+        self.ok(self.capture(annotation_id=MARK["id"]), 201)
+        [row] = self.ok(self.get("/api/highlights?q=merchant&passages=1"))["highlights"]
+        self.assertEqual((row["passage"]["chapter"], row["passage"]["page_label"], row["passage"]["text_state"]), ("The Harbour", "7", "read"))
+        self.operation("DELETE_PDF_ANNOTATION", {"annotation_id": MARK["id"], "asset_id": self.asset}, 1)
+        [row] = self.ok(self.get("/api/highlights?q=merchant&passages=1"))["highlights"]
+        self.assertEqual((row["type"], row["chapter"], row["page_label"]), ("passage", "The Harbour", "7"))
+
     def test_a_passage_of_a_section_that_no_book_has_is_refused(self) -> None:
         for section in (2000, 3_000_000_000):
             with self.subTest(section=section):

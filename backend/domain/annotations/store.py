@@ -96,17 +96,20 @@ WHERE n.library_id = %(library_id)s AND n.id = %(annotation_id)s
 ORDER BY (n.work_id = %(first_work_id)s) IS TRUE DESC, n.created_at, n.asset_id COLLATE "C"
 LIMIT 20
 """
+# A highlight of a PDF gets its text from the file by a job. The reader of a book sends it along.
+_QUOTE: LiteralString = """(SELECT left(%(quote)s::text, 10000) FROM prks.assets
+    WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind <> 'managed_file')"""
 _INSERT: LiteralString = """
-INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)
+INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry, marked_text)
 VALUES (%(library_id)s, %(asset_id)s, %(annotation_id)s, %(work_id)s, %(type)s, %(content)s,
-        %(page_index)s, %(color)s, %(geometry)s::jsonb)
+        %(page_index)s, %(color)s, %(geometry)s::jsonb, COALESCE(""" + _QUOTE + """, ''))
 """
 _SAME_PLACE: LiteralString = """(page_index IS NOT DISTINCT FROM %(page_index)s
           AND prks.marked_rects(type, geometry) IS NOT DISTINCT FROM prks.marked_rects(%(type)s, %(geometry)s::jsonb))"""
 _UPDATE: LiteralString = """
 UPDATE prks.annotations
 SET type = %(type)s, content = %(content)s, page_index = %(page_index)s, color = %(color)s,
-    marked_text = CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END,
+    marked_text = COALESCE(""" + _QUOTE + """, CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END),
     marked_sha256 = CASE WHEN """ + _SAME_PLACE + """ THEN marked_sha256 END,
     marked_failed = marked_failed AND """ + _SAME_PLACE + """,
     geometry = %(geometry)s::jsonb, updated_at = now()
@@ -289,7 +292,10 @@ def check_storable(normalized: dict[str, Any]) -> None:
 
 
 def _values(normalized: dict[str, Any]) -> dict[str, Any]:
-    return {"annotation_id": normalized["id"], "type": normalized["type"], "content": normalized["content"],
+    custom = normalized["geometry"].get("custom")
+    quote = custom.get("quote") if isinstance(custom, dict) else None
+    return {"quote": quote if isinstance(quote, str) else None,
+            "annotation_id": normalized["id"], "type": normalized["type"], "content": normalized["content"],
             "page_index": normalized["page_index"], "color": normalized["color"],
             "geometry": json.dumps(normalized["geometry"], allow_nan=False)}
 

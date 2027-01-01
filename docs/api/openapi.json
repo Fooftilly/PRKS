@@ -31248,6 +31248,18 @@
             "title": "Page Label",
             "type": "string"
           },
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chapter of a book, empty when it has no name; null for a page of a PDF.",
+            "title": "Chapter"
+          },
           "color": {
             "title": "Color",
             "type": "string"
@@ -31291,6 +31303,7 @@
           "type",
           "page_index",
           "page_label",
+          "chapter",
           "color",
           "meaning",
           "comment",
@@ -31443,6 +31456,18 @@
             "title": "Page Label",
             "type": "string"
           },
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As for a highlight.",
+            "title": "Chapter"
+          },
           "text_state": {
             "enum": [
               "read",
@@ -31457,6 +31482,7 @@
           "text",
           "page_index",
           "page_label",
+          "chapter",
           "text_state"
         ],
         "type": "object"
