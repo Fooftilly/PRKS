@@ -210,6 +210,10 @@ describe('the transcript of a recording', () => {
     const page = await show({ found: ['overall'] })
     await page.get('.sound-transcript__find input').setValue('all long')
     expect(texts(page)).toEqual(['all is long'])
+    page.unmount()
+    const sung = ['we sailed the North', '♪', '...', '♪', 'Sea that winter']
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: sung.map((text) => ({ at_ms: null, end_ms: null, text })) })
+    expect(texts(await show({ found: ['North Sea'] }))).toEqual(sung)
   })
 
   it('offers to look again when the transcript that may have the words could not be read', async () => {

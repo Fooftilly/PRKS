@@ -14,10 +14,13 @@ export const wholeText = (cues: Cues): string => unbroken(cues.map(({ text }) =>
 
 /** A function that tells the cues which hold `query` only together with the next ones. */
 export function spanFinder(cues: Cues): (query: string) => ReadonlySet<number> {
-  const keys = cues.map(({ text }, at) => {
+  // A row with only signs, such as "♪", adds nothing.
+  const said = cues.flatMap(({ text }, at) => {
     const cut = /\p{L}[-\u2010\u00AD][ \t\r]*$/u.test(text) && /^\s*\p{Ll}/u.test(cues[at + 1]?.text ?? '')
-    return wordsKey(unbroken(text)) + (cut ? '' : ' ')
+    const key = wordsKey(unbroken(text))
+    return key ? [{ at, key: key + (cut ? '' : ' ') }] : []
   })
+  const keys = said.map(({ key }) => key)
   const whole = keys.join('')
   return (query) => {
     const found = new Set<number>()
@@ -30,7 +33,7 @@ export function spanFinder(cues: Cues): (query: string) => ReadonlySet<number> {
       let to = from
       while (to < keys.length && to - from < most && !has(from, to)) to += 1
       if (to === from || to === keys.length || to - from === most || has(from + 1, to)) continue
-      for (let at = from; at <= to; at += 1) found.add(at)
+      for (let { at } = said[from]!; at <= said[to]!.at; at += 1) found.add(at)
     }
     return found
   }
