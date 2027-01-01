@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatters, t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
-import { readSourceItem, rightsText, type SourceItem } from '../../../api/sources'
+import { readSourceItem, rightsText, viewText, type SourceItem } from '../../../api/sources'
 import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
 import { itemOf, type SourceAddress } from '../../../domain/sources'
@@ -412,7 +412,7 @@ const itemFacts = computed(() => {
   const of = item.value
   return of ? joinFacts([
     of.fields.author_text ?? '', of.fields.year ?? '', of.pages ? t('addSource.item.pages', { count: of.pages }) : '',
-    of.version ? t('addSource.item.version', { version: of.version }) : '', rightsText(of.rights),
+    of.version ? t('addSource.item.version', { version: of.version }) : '', rightsText(of.rights), viewText(of),
   ]) : ''
 })
 const picture = computed(() => details.value?.picture ?? item.value?.picture)

@@ -22,6 +22,7 @@ import {
   type ProcessingImportChoice,
   type ProcessingItem,
   type ProcessingNewPerson,
+  type PageItem,
 } from './processing-items'
 
 /** Where the bytes come from: this device, or an outside source through the server. */
@@ -36,7 +37,7 @@ interface Wanted {
   people: readonly ProcessingNewPerson[]
   savedFrom?: SavedFrom | null
   /** The queue items of the further pages of a source of pictures. */
-  pages: readonly string[]
+  pages: readonly PageItem[]
 }
 
 /** A picture that follows the first one of its source. */
@@ -155,7 +156,7 @@ function choice(revision: number, { draft, people, savedFrom, pages }: Wanted): 
     tagIds: draft.tags.map((tag) => tag.id),
     newPeople: people,
     savedFrom,
-    pageItemIds: pages,
+    pages,
   }
 }
 
@@ -273,13 +274,15 @@ export async function createWorkFromPdf(
   try {
     sending(1)
     let item = await upload(file, keys, file instanceof SourcePdf || !!savedFrom)
-    const pageItems: string[] = []
+    uploaded = true
+    const pageItems: PageItem[] = []
     for (const one of pages) {
       sending(pageItems.length + 2)
-      pageItems.push((await upload(one.file, one.keys, false)).id)
+      const { id } = await upload(one.file, one.keys, false)
+      // It has a draft of this form when it was the first page at an earlier press.
+      pageItems.push({ id, revision: one.keys.drafted()?.revision ?? 0 })
     }
     const wanted: Wanted = { draft, people, pages: pageItems, ...(savedFrom ? { savedFrom } : {}) }
-    uploaded = true
     if (importedWork(item)) return await ours(item, keys, wanted)
     for (let rewrites = 0; ; rewrites += 1) {
       const written = await fill(item, keys, wanted)

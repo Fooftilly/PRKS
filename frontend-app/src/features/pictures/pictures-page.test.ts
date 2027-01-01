@@ -6,14 +6,14 @@ import { assessDetailEditLeave, detailEditOwnerKey, type EditOwner } from '../de
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { picturesOf } from './add'
+import { PAGES_MAX, picturesOf } from './add'
 import { picturesOfWork, putPages } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
 
 enableAutoUnmount(afterEach)
 
-const view = { open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
+const view = { open: vi.fn(), clear: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
@@ -110,6 +110,25 @@ describe('the page of a source of pictures', () => {
     await press(pane, '[data-page="B"]')
     expect(save).not.toHaveBeenCalled()
     delete window.prksReadingPlaces
+  })
+
+  it('shows no other picture while the chosen one is on its way', async () => {
+    const pane = await show()
+    view.clear.mockClear()
+    await pane.get('[data-page="B"]').trigger('click')
+    expect([view.clear.mock.calls.length, view.open.mock.lastCall![0]]).toEqual([1, 'A'])
+    await flushPromises()
+    await press(pane, '[data-page="A"]')
+    expect([view.clear.mock.calls.length, view.open.mock.lastCall![0]]).toEqual([1, 'A'])
+  })
+
+  it('takes no more pictures than a source has room for', async () => {
+    const pane = await show(Array.from({ length: PAGES_MAX - 1 }, (_, at) => `P${at}`))
+    const input = pane.get('.page-strip input[type=file]')
+    Object.defineProperty(input.element, 'files', { value: ['1.jpg', '2.jpg'].map((name) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], name)), configurable: true })
+    await input.trigger('change')
+    await vi.waitFor(() => { expect(pane.get('[role="alert"]').text()).toContain('A source has room for 2,000 pictures.') })
+    expect(asked.some(({ method }) => method === 'POST')).toBe(false)
   })
 
   it('forgets a dragged page when the pages change meanwhile', async () => {
@@ -1018,7 +1037,7 @@ describe('adding pages', () => {
       return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B'), page('C')] }) : null
     }
     await pick(pane, [file('2.jpg'), file('1.jpg')])
-    expect(asked.find(({ path }) => path.endsWith('/import'))!.body).toEqual({ work_id: pane.props().workId, page_item_ids: ['PI-2'] })
+    expect(asked.find(({ path }) => path.endsWith('/import'))!.body).toEqual({ work_id: pane.props().workId, revision: 0, page_items: [{ id: 'PI-2', revision: 0 }] })
     expect([order(pane), now(pane)]).toEqual([['A', 'B', 'C'], 'B'])
   })
 
