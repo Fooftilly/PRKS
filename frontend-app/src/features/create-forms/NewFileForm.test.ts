@@ -986,6 +986,31 @@ describe('New File sources', () => {
     vi.mocked(saveNewFile).mockReset()
   })
 
+  it('shows the upload of a large PDF that the user downloaded from its source', async () => {
+    const url = 'https://archive.org/details/talks'
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      source: 'archive', id: 'talks', url, medium: 'book', fields: { title: 'Talks' }, rights: '', version: '', saving: 'by_hand', why_not: 'not_by_program', playable: false, pages: null,
+      picture_url: '', picture: null, pdfs: [], parts: [],
+    })))
+    let end = () => {}
+    vi.mocked(saveNewFile).mockImplementation(async (form) => {
+      form.setBusy(true)
+      await new Promise<void>((resolve) => { end = resolve })
+    })
+    await enter(url)
+    await press('[value="file"]')
+    const file = new File(['%PDF-1.7 x'], 'mine.pdf', { type: 'application/pdf' })
+    const drop = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { files: [file] } })
+    byId('upload-selected-file').dispatchEvent(drop)
+    await vi.waitFor(() => expect(document.querySelector('[data-source-file]')?.textContent).toContain('mine.pdf'))
+    largeUploads.push({ file, key: 'mine', sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
+    await press('#save-work-btn')
+    expect(document.querySelector('.new-file-going-up progress')?.getAttribute('aria-label')).toBe('Uploading mine.pdf')
+    end()
+    largeUploads.length = 0
+    vi.mocked(saveNewFile).mockReset()
+  })
+
   it('does not take the Folder of another pane for a file dropped on a page without one', async () => {
     window.location.hash = '#/folders/coast'
     try {
