@@ -35,12 +35,23 @@ export class TranscriptionChanged extends PagesChanged {
   }
 }
 
+let restores = 0
+window.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'epoch') restores += 1 })
+
+/** The answer of a write. When a backup was restored before it came, nobody knows whether the library has the change, and what it says is of the old one. */
+async function answerOf<T>(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<T> {
+  const before = restores
+  const answer = await prksApiRequest(url, { ...init, readError: (payload) => payload }).then((kept) => () => kept as T, (error: unknown) => () => { throw error })
+  if (before !== restores) throw new Error('A backup was restored before the answer.')
+  return answer()
+}
+
 type Conflict = { pages?: AnsweredPage[]; text?: string; revision?: number } | null
 
 /** A write that answers all pages. The same request can be sent again. */
 async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<AnsweredPage[]> {
   try {
-    return (await prksApiRequest(url, { ...init, readError: (payload) => payload }) as { pages: AnsweredPage[] }).pages
+    return (await answerOf<{ pages: AnsweredPage[] }>(url, init)).pages
   } catch (error) {
     const now = error instanceof PrksApiError ? error.detail as Conflict : null
     if (!(error instanceof PrksApiError) || !now?.pages) throw error
@@ -83,6 +94,9 @@ export async function readTranscriptions(workId: string, pages: readonly string[
 }
 
 export async function readPages(workId: string): Promise<PicturePage[]> {
-  const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`) as { pictures?: PicturePage[] | null }
-  return work.pictures ?? []
+  for (;;) {
+    const before = restores
+    const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`) as { pictures?: PicturePage[] | null }
+    if (before === restores) return work.pictures ?? []
+  }
 }
