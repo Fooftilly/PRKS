@@ -46,6 +46,12 @@ describe('the annotated bibliography', () => {
     expect(texts.join()).not.toContain('Of the author')
   })
 
+  it('cites a letter that the style does not list', () => {
+    const letter = item('W-4', 'Kovač', 1891, { type: 'personal_communication', recipient: [{ family: 'Horvat', given: 'Luka' }], annote: 'On the ships.' })
+    const { blocks } = buildBibliography([{ workIds: ['W-4'] }], files(letter), CHOICES, resources)
+    expect(blocks.map(textOf)).toEqual(['(A. Kovač, personal communication, 1891)', 'On the ships.'])
+  })
+
   it('names the abstract and the tags when they are chosen', () => {
     const texts = build({ summary: false, abstract: true, tags: true }).blocks.map(textOf)
     expect(texts.slice(-2)).toEqual(['Abstract: Of the author', 'Tags: marsh, reed'])
