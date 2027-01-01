@@ -69,8 +69,8 @@ def size(req: Request) -> Response:
     return _shown(req, answer)
 
 
-def _number(text: str) -> int:
-    return int(text) if text.isascii() and text.isdigit() and len(text) < 6 else -1
+def _number(text: str, digits: int = 5) -> int:
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= digits else -1
 
 
 def tile(req: Request) -> Response:
@@ -207,11 +207,14 @@ def find_places(req: Request) -> Response:
     most = _number(req.query_value("limit") or str(map_places.LISTED_MAX))
     if not 0 < most <= map_places.LISTED_MAX:
         return json_response(req, 400, {"error": f"limit must be a number from 1 to {map_places.LISTED_MAX}."})
+    after = _number(req.query_value("offset") or "0", digits=9)
+    if after < 0:
+        return json_response(req, 400, {"error": "offset must be a number from 0."})
     if not kind:
-        return json_response(req, 200, map_places.listed(*req.actor, None, most))
+        return json_response(req, 200, map_places.listed(*req.actor, None, most, after))
     if kind not in map_places.KINDS or not target_id:
         return json_response(req, 400, {"error": "kind must be work, person, concept or project, with the id of one."})
-    return json_response(req, 200, map_places.listed(*req.actor, (kind, target_id), most))
+    return json_response(req, 200, map_places.listed(*req.actor, (kind, target_id), most, after))
 
 
 _PICTURE = "/api/assets/{asset_id}/picture"
@@ -266,10 +269,11 @@ ROUTES = (
         request=body(SamePlace), description="Places that are the same have the links of all of them.")),
     route("GET", "/api/map-places", find_places, contract=Operation(
         "listMapPlaces", "The places on maps, or those that lead to one record", "works",
-        {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, no id, or a limit that is not possible.")},
+        {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, no id, or a limit or an offset that is not possible.")},
         params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."),
                 Param("id", description="The record, with ``kind``."),
-                Param("limit", description="The most places to answer; 2000 without it, and never more.")))),
+                Param("limit", description="The most places to answer; 2000 without it, and never more."),
+                Param("offset", description="How many places to leave out at the start; none without it.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
         {200: ok(PageAnswer, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
