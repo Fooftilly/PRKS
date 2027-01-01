@@ -1537,6 +1537,22 @@ export interface MessageParams {
   'identifier.placeholder': never
   'identifier.unavailable': { service: string | number }
   'identifier.unreadable': never
+  'identifierServices.arxiv': never
+  'identifierServices.doi': never
+  'identifierServices.googleScholar': never
+  'identifierServices.iep': never
+  'identifierServices.isbn': never
+  'identifierServices.isni': never
+  'identifierServices.loc': never
+  'identifierServices.openalex': never
+  'identifierServices.orcid': never
+  'identifierServices.philpeople': never
+  'identifierServices.semanticScholar': never
+  'identifierServices.sep': never
+  'identifierServices.viaf': never
+  'identifierServices.web': never
+  'identifierServices.wikidata': never
+  'identifierServices.wikipedia': never
   'libraryRole.emptyGraph': never
   'libraryRole.emptyLibrary': never
   'libraryRole.held.askLede': never
