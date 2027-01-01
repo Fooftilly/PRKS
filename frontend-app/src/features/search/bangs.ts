@@ -6,7 +6,7 @@
  */
 import { t, type PlainMessageKey } from '../../i18n'
 
-export type BangKind = 'author' | 'year' | 'journal' | 'tag' | 'notes' | 'pdf' | 'status' | 'type'
+export type BangKind = 'author' | 'year' | 'journal' | 'tag' | 'notes' | 'highlights' | 'pdf' | 'status' | 'type'
 
 export interface Bang {
   readonly kind: BangKind
@@ -23,6 +23,7 @@ export const BANGS: readonly Bang[] = [
   { kind: 'journal', names: ['j', 'journal'], icon: 'book-open', label: 'search.bang.label.journal', about: 'search.bang.about.journal' },
   { kind: 'tag', names: ['t', 'tag'], icon: 'tag', label: 'search.bang.label.tag', about: 'search.bang.about.tag' },
   { kind: 'notes', names: ['n', 'notes'], icon: 'pen-line', label: 'search.bang.label.notes', about: 'search.bang.about.notes' },
+  { kind: 'highlights', names: ['h', 'highlights'], icon: 'highlighter', label: 'search.bang.label.highlights', about: 'search.bang.about.highlights' },
   { kind: 'pdf', names: ['pdf'], icon: 'file-text', label: 'search.bang.label.pdf', about: 'search.bang.about.pdf' },
   { kind: 'status', names: ['s', 'status'], icon: 'activity', label: 'search.bang.label.status', about: 'search.bang.about.status' },
   { kind: 'type', names: ['type'], icon: 'library', label: 'search.bang.label.type', about: 'search.bang.about.type' },
@@ -83,7 +84,7 @@ export function bangOf(kind: BangKind): Bang {
 /** The files that `!pdf` searches. */
 const FILE_PLACES = ['pdf', 'book']
 
-/** What the search looked for in one place of a file: the clauses for that place, else the text. */
+/** What the search looked for in one place: the clauses for that place, else the text. */
 export function textToFindIn(written: string, place: string): string {
   const { text, clauses } = parseBangs(written)
   return clauses.filter(({ kind }) => kind === place || (kind === 'pdf' && FILE_PLACES.includes(place))).map(({ value }) => value).join(' ') || text
