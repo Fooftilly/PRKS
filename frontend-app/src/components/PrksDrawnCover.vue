@@ -11,6 +11,8 @@ const paper = computed(() => props.video ? '#1e293b' : cover.value.paper)
 const ink = computed(() => props.video ? '#e2e8f0' : cover.value.ink)
 const facts = computed(() => creditLines(props.credit ?? '', props.year ?? ''))
 const lines = computed(() => titleLines(props.title, 15, Math.min(4, Math.max(1, 5 - facts.value.length))))
+/** More than five such lines take the height of five. */
+const small = computed(() => Math.min(1, 5 / facts.value.length))
 const direction = computed(() => mainDirection(props.title))
 const x = computed(() => direction.value === 'rtl' ? 107 : 13)
 const HOLES = Array.from({ length: 7 }, (_, i) => `M${6 + i * 16} 7h8v5h-8zM${6 + i * 16} 144h8v5h-8z`).join('')
@@ -34,7 +36,7 @@ const HOLES = Array.from({ length: 7 }, (_, i) => `M${6 + i * 16} 7h8v5h-8zM${6 
     </template>
     <g class="drawn-cover__text" :fill="ink" :direction="direction">
       <text v-for="(line, i) in lines" :key="i" :x="x" :y="26 + i * 14" font-size="12" font-weight="700">{{ line }}</text>
-      <text v-for="(line, i) in facts" :key="`fact-${i}`" :x="x" :y="30 + lines.length * 14 + i * 11" font-size="9">{{ line }}</text>
+      <text v-for="(line, i) in facts" :key="`fact-${i}`" :x="x" :y="30 + lines.length * 14 + i * 11 * small" :font-size="9 * small">{{ line }}</text>
     </g>
   </svg>
 </template>
