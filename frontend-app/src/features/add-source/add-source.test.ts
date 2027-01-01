@@ -22,6 +22,9 @@ describe('the kind of a file', () => {
     ['\0\0\0\x18ftypmp42', 'voice.m4a', 'audio', 'M4A'],
     ['OggS\0\x02OpusHead', 'voice.opus', 'audio', 'Ogg'],
     ['fLaC\0', 'voice.flac', 'audio', 'FLAC'],
+    ['BM\0\0', 'scan.bmp', 'picture', 'BMP'],
+    ['II+\0', 'scan.tif', 'picture', 'TIFF'],
+    ['\0\0\0\x18ftypheic', 'photo.heic', 'picture', 'HEIC'],
     ['\x89PNG\r\n\x1a\n', 'page.png', 'picture', 'PNG'],
     ['PK\x03\x04..mimetypeapplication/epub+zip', 'book.epub', 'ebook', 'EPUB'],
     ['PK\x03\x04[Content_Types].xml', 'draft.docx', 'document', 'Word'],
@@ -52,6 +55,12 @@ describe('the kind of a file', () => {
     expect(await said('half a download', 'paper.pdf')).toBe('This file is not a readable PDF. It may be damaged. Download or save it again.')
     expect(await said('Notes', 'notes.txt')).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
   })
+})
+
+it('takes the pictures that PRKS keeps, and refuses a drawing', async () => {
+  const said = async (content: string, name: string) => refusal(await fileKind(file(content, name)), name)?.()
+  expect(await said('\x89PNG\r\n\x1a\n', 'scan.png')).toBeUndefined()
+  expect(await said('<svg xmlns="x"></svg>', 'map.svg')).toContain('PRKS cannot show this kind of picture (SVG)')
 })
 
 it('takes the sound files that PRKS keeps, and names them for another format', async () => {

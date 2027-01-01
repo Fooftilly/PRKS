@@ -1,0 +1,275 @@
+"""Copies of a picture for the screen: tiles of every size, and a small whole one (#2371).
+
+:func:`build_bounded` decodes the picture once, in a restricted child, and writes one
+file: the JPEG tiles, then an index of their places, then the length of the
+index in :data:`TRAILER_BYTES` bytes. Level 0 has the full size and each next
+level half of it, down to one tile, so a browser loads only the tiles in view.
+The small picture is kept in all four turns, because a browser cannot turn an
+image that it only names by its address.
+
+The file is derived from the stored original, which never changes, and it can
+be made again at any time.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import resource
+import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Optional, cast
+
+from backend.runtime import restricted_process
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as Picture
+
+TILE: Final = 512
+SMALL: Final = (560, 1120)
+TURNS: Final = (0, 90, 180, 270)
+MAX_PIXELS: Final = 200_000_000
+MAX_SIDE: Final = 65_535
+TIMEOUT_SECONDS: Final = 120.0
+TRAILER_BYTES: Final = 8
+_MAX_INDEX_BYTES: Final = 4 * 1024 * 1024
+_MAX_TILES_BYTES: Final = 1024 * 1024 * 1024
+_FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF")
+_QUALITY: Final = 86
+#: What decoding needs at least for a pixel: the copy of the codec and that of Pillow.
+_DECODE_BYTES: Final = 8
+
+#: What :func:`build_bounded` answers. ``failed``: the picture cannot be read. ``too_large``: over :data:`MAX_PIXELS`.
+#: ``no_memory``: a child may not have as much memory as the picture needs. ``unavailable``: this host cannot decode
+#: pictures now.
+OK, FAILED, TOO_LARGE, NO_MEMORY, UNAVAILABLE = "ok", "failed", "too_large", "no_memory", "unavailable"
+
+
+@dataclass(frozen=True)
+class Index:
+    """The size of the picture as it is shown, its frames, and the tile lengths of each level in rows."""
+
+    width: int
+    height: int
+    frames: int
+    levels: tuple[tuple[int, ...], ...]
+    small: tuple[int, ...]
+
+    def size(self, level: int) -> tuple[int, int]:
+        width, height = self.width, self.height
+        for _ in range(level):
+            width, height = (width + 1) // 2, (height + 1) // 2
+        return width, height
+
+    def grid(self, level: int) -> tuple[int, int]:
+        """Columns and rows of tiles."""
+        width, height = self.size(level)
+        return -(-width // TILE), -(-height // TILE)
+
+
+def level_count(width: int, height: int) -> int:
+    count = 1
+    while max(width, height) > TILE:
+        width, height = (width + 1) // 2, (height + 1) // 2
+        count += 1
+    return count
+
+
+def _index(raw: Any, tiles_bytes: int) -> Index:
+    """The index that a child wrote, or ``ValueError`` when it does not describe the file."""
+
+    def whole(value: Any, least: int, most: int) -> int:
+        if type(value) is not int or not least <= value <= most:
+            raise ValueError("a number of the tile index is out of range")
+        return value
+
+    def lengths(value: Any) -> tuple[int, ...]:
+        if not isinstance(value, list):
+            raise ValueError("a level of the tile index is not a list")
+        return tuple(whole(one, 1, tiles_bytes) for one in value)
+
+    if not isinstance(raw, dict) or not isinstance(raw.get("levels"), list):
+        raise ValueError("the tile index is not an object")
+    found = Index(whole(raw.get("width"), 1, MAX_SIDE), whole(raw.get("height"), 1, MAX_SIDE),
+                  whole(raw.get("frames"), 1, 2**31), tuple(lengths(level) for level in raw["levels"]),
+                  lengths(raw.get("small")))
+    grids = [found.grid(level) for level in range(len(found.levels))]
+    if (len(found.levels) != level_count(found.width, found.height) or len(found.small) != len(TURNS)
+            or any(len(level) != columns * rows for level, (columns, rows) in zip(found.levels, grids))
+            or sum(map(sum, found.levels)) + sum(found.small) != tiles_bytes):
+        raise ValueError("the tile index does not fit the tiles")
+    return found
+
+
+def read_index(tiles: BinaryIO) -> Index:
+    """The index of an open tile file; ``ValueError`` when the file is not whole."""
+    end = tiles.seek(0, os.SEEK_END)
+    if end < TRAILER_BYTES:
+        raise ValueError("the tile file is cut")
+    tiles.seek(end - TRAILER_BYTES)
+    length = int.from_bytes(tiles.read(TRAILER_BYTES), "big")
+    start = end - TRAILER_BYTES - length
+    if start < 0 or length > _MAX_INDEX_BYTES:
+        raise ValueError("the tile file is cut")
+    tiles.seek(start)
+    return _index(json.loads(tiles.read(length)), start)
+
+
+def tile(tiles: BinaryIO, level: int, column: int, row: int) -> Optional[bytes]:
+    """One JPEG tile, or None outside of the picture."""
+    index = read_index(tiles)
+    if not 0 <= level < len(index.levels):
+        return None
+    columns, rows = index.grid(level)
+    if not (0 <= column < columns and 0 <= row < rows):
+        return None
+    place = row * columns + column
+    start = sum(map(sum, index.levels[:level])) + sum(index.levels[level][:place])
+    tiles.seek(start)
+    return tiles.read(index.levels[level][place])
+
+
+def small(tiles: BinaryIO, turn: int) -> bytes:
+    """The small whole picture as a JPEG, turned by ``turn`` degrees to the right."""
+    index = read_index(tiles)
+    place = TURNS.index(turn)
+    tiles.seek(sum(map(sum, index.levels)) + sum(index.small[:place]))
+    return tiles.read(index.small[place])
+
+
+def build_bounded(picture_path: str, target: str) -> str:
+    """Write the tile file of the picture at ``picture_path`` to ``target``; a status of this module."""
+    path = os.path.abspath(picture_path)
+    try:
+        outcome = restricted_process.run(
+            "backend.media.picture_tiles", [path], reads=[path], output_to=target,
+            limits=restricted_process.Limits(seconds=TIMEOUT_SECONDS, output_bytes=_MAX_TILES_BYTES))
+    except restricted_process.ChildBusy:
+        return UNAVAILABLE
+    if outcome.status == "unconfined" or outcome.result.get("unavailable"):
+        return UNAVAILABLE
+    if outcome.result.get("too_large"):
+        return TOO_LARGE
+    if outcome.result.get("no_memory"):
+        return NO_MEMORY
+    if outcome.status != "ok" or outcome.output is None:
+        return FAILED
+    with open(target, "rb") as tiles:
+        try:
+            read_index(tiles)
+        except ValueError:
+            return FAILED
+    return OK
+
+
+# -- the child ----------------------------------------------------------------------
+
+
+def _white(picture: Picture) -> int:
+    """The value of white in a gray picture with more than 8 bits: a TIFF can use fewer than 16."""
+    bits = getattr(picture, "tag_v2", {}).get(258, (16,))[0]
+    return (1 << bits) - 1 if 8 < bits < 16 else 65535
+
+
+def _for_screen(picture: Picture) -> Picture:
+    """The picture upright, in sRGB, and on white where it is transparent."""
+    from io import BytesIO
+
+    from PIL import Image, ImageCms, ImageOps
+
+    profile = picture.info.get("icc_profile")
+    white = _white(picture) if picture.mode.startswith("I;16") else 0
+    ImageOps.exif_transpose(picture, in_place=True)
+    if picture.mode.startswith("I;16") or picture.mode in ("I", "F"):
+        low, high = cast(tuple[float, float], picture.getextrema())
+        scale, base = (255 / white, 0) if 255 < high <= white else (255 / max(high - low, 1), low)
+        return picture.convert("F").point(lambda value: value * scale - base * scale).convert("RGB")
+    if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
+        clear = picture.convert("RGBA")
+        picture = Image.new("RGB", clear.size, (255, 255, 255))
+        picture.paste(clear, mask=clear.getchannel("A"))
+    if profile and picture.mode in ("RGB", "CMYK", "L"):
+        try:
+            return ImageCms.profileToProfile(picture, ImageCms.ImageCmsProfile(BytesIO(profile)),
+                                             ImageCms.createProfile("sRGB"), outputMode="RGB") or picture
+        except (ImageCms.PyCMSError, OSError):
+            pass
+    return picture if picture.mode == "RGB" else picture.convert("RGB")
+
+
+def _write_jpeg(picture: Picture, out: BinaryIO) -> int:
+    before = out.tell()
+    picture.save(out, format="JPEG", quality=_QUALITY, subsampling=0)
+    return out.tell() - before
+
+
+def write_tiles(picture: Picture, frames: int, out: BinaryIO) -> None:
+    from PIL import Image
+
+    width, height = picture.size
+    levels: list[list[int]] = []
+    whole = None
+    level = picture
+    while True:
+        if whole is None and level.width <= 4 * SMALL[0] and level.height <= 4 * SMALL[1]:
+            whole = level
+        levels.append([
+            _write_jpeg(level.crop((left, top, min(left + TILE, level.width), min(top + TILE, level.height))), out)
+            for top in range(0, level.height, TILE) for left in range(0, level.width, TILE)])
+        if max(level.size) <= TILE:
+            break
+        level = level.reduce(2)
+    turned = {0: None, 90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}
+    lengths = []
+    for turn in TURNS:
+        way = turned[turn]
+        view = (whole or level).copy() if way is None else (whole or level).transpose(way)
+        view.thumbnail(SMALL, Image.Resampling.LANCZOS)
+        lengths.append(_write_jpeg(view, out))
+    index = json.dumps({"width": width, "height": height, "frames": frames, "levels": levels, "small": lengths},
+                       separators=(",", ":")).encode("ascii")
+    out.write(index + len(index).to_bytes(TRAILER_BYTES, "big"))
+
+
+def _child_main(argv: list[str]) -> None:
+    """``python -m backend.media.picture_tiles PICTURE``; the tile file goes to ``OUTPUT_NAME``."""
+    try:
+        import pi_heif
+        from PIL import Image, ImageCms, ImageFile, ImageOps  # noqa: F401
+
+        Image.init()
+        ImageCms.createProfile("sRGB")
+        pi_heif.register_heif_opener(thumbnails=False)
+        Image.MAX_IMAGE_PIXELS = None
+        ImageFile.LOAD_TRUNCATED_IMAGES = False
+    except Exception:
+        restricted_process.write_result({"unavailable": True})
+        return
+    if not restricted_process.confine_child():
+        return
+    memory = resource.getrlimit(resource.RLIMIT_AS)[0]
+    broken: dict[str, Any] = {"failed": True}
+    try:
+        with Image.open(argv[0], formats=_FORMATS) as picture:
+            if max(picture.size) > MAX_SIDE or picture.width * picture.height > MAX_PIXELS:
+                restricted_process.write_result({"too_large": True})
+                return
+            # Some codecs give another error than MemoryError, or end the process.
+            if picture.width * picture.height * _DECODE_BYTES > memory:
+                broken = {"no_memory": True}
+            restricted_process.write_result(broken)
+            frames = int(getattr(picture, "n_frames", 1) or 1)
+            picture.load()
+            shown = _for_screen(picture)
+        with open(restricted_process.OUTPUT_NAME, "wb") as out:
+            write_tiles(shown, frames, out)
+        result: dict[str, Any] = {"ok": True}
+    except MemoryError:
+        result = {"no_memory": True}
+    except Exception:
+        result = broken
+    restricted_process.write_result(result)
+
+
+if __name__ == "__main__":
+    _child_main(sys.argv[1:])

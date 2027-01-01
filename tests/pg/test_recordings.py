@@ -227,7 +227,7 @@ class MarkTests(RecordingTests):
         self.ok(self.measure(9, [7]))
 
         def read(ctx: RequestContext) -> Any:
-            core = {"media_format": "mp3", "primary_asset_id": self.asset, "content_sha256": "0" * 64, "byte_size": 1}
+            core = {"source_kind": "audio", "media_format": "mp3", "primary_asset_id": self.asset, "content_sha256": "0" * 64, "byte_size": 1}
             found = library_command(self.db, ctx, Capability.EDIT_LIBRARY, lambda scope: recordings.of_work(scope, core))
             return [require(found)[name] for name in ("bars", "duration_ms", "marks", "changed")]
 

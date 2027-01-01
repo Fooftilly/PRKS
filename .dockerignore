@@ -38,6 +38,7 @@ frontend/vendor/dompurify/
 frontend/vendor/easymde/
 frontend/vendor/barcode-detector/
 frontend/vendor/mediabunny/
+frontend/vendor/openseadragon/
 frontend/vendor/idb/
 frontend/vendor/katex/
 frontend/vendor/lucide/

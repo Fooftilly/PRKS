@@ -30,10 +30,10 @@ def save(req: Request) -> Response:
 
 ROUTES = (
     route("PUT", "/api/assets/{asset_id}/reading-place", save, outcome=Outcome.IDEMPOTENT, contract=Operation(
-        "saveReadingPlace", "Keep where the signed-in user stopped in a PDF or a recording", "works",
+        "saveReadingPlace", "Keep where the signed-in user stopped in a PDF, a recording or a source of pictures", "works",
         {200: ok(ReadingPlace, "The place that is kept now. It is another one when a newer place was saved before."),
          400: error("A page or an age that is no whole number, or out of range."),
-         404: error("The Library has no such PDF or recording."),
+         404: error("The Library has no such PDF, recording or picture."),
          409: error("Another account than the signed-in one read the page. Nothing is kept.")},
         request=body(ReadingPlaceSaveRequest),
         description="Every member of the Library may keep a place, also a reader. No route shows it to "

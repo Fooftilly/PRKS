@@ -21,10 +21,11 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal, record_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects import ingest, lifecycle, malware_scan
+from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
 from backend.domain.sources.registry import SavedFrom
+from backend.media import picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import StorageBackend
 
@@ -56,12 +57,18 @@ def preview(db: Database, ctx: RequestContext, item_id: str) -> Any:
     return library_query(db, ctx, lambda scope: items.object_of(scope, item_id))
 
 
-def sound(db: Database, ctx: RequestContext, item_id: str) -> Any:
-    """``(key, size, format)`` of a ``ready`` item's sound file; None for a PDF, a marker or no item."""
-    return library_query(db, ctx, lambda scope: items.sound_of(scope, item_id))
+def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
+    """``(key, size, format)`` of a ``ready`` item's sound file or picture; None for a PDF, a marker or no item."""
+    return library_query(db, ctx, lambda scope: items.media_of(scope, item_id))
 
 
 # -- upload -------------------------------------------------------------------------
+
+
+_PICTURE_REFUSALS = {picture_tiles.FAILED: uploads.PICTURE_UNREADABLE,
+                     picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE,
+                     picture_tiles.NO_MEMORY: uploads.PICTURE_NO_MEMORY,
+                     picture_tiles.UNAVAILABLE: uploads.PICTURE_NOT_CHECKED}
 
 
 @dataclass(frozen=True)
@@ -89,15 +96,17 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
-           folder_id: str = "", media_format: Optional[str] = None,
+           folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "",
            saved_from: Optional[SavedFrom] = None) -> Uploaded:
-    """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file of ``media_format``.
+    """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file or picture of ``media_format``.
 
     Before reading the body: the key and filename are checked, the actor's
     edit right, maintenance and the epoch are checked by a command that also
     looks the key up, and a used key is answered from its item (a deleted
     marker is refused ``PROCESSING_ITEM_DELETED``). Any refusal raised
-    before the store has read nothing of ``body``.
+    before the store has read nothing of ``body``. A picture is decoded once,
+    which makes its copies for the screen in ``cache_dir``: one that cannot be
+    decoded is refused.
     """
     from backend.domain.entity_ids import generate
 
@@ -112,6 +121,11 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     except malware_scan.MalwareRefused as refused:
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise
+    if media_format in media_files.PICTURES:
+        made = picture_cache.make_tiles(storage, stored.key, cache_dir)
+        if made != picture_tiles.OK:
+            lifecycle.release_refused(lambda fn: _command(db, ctx, fn), stored.key)
+            raise uploads.UploadRefused(_PICTURE_REFUSALS[made])
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
@@ -140,7 +154,7 @@ def delete(db: Database, ctx: RequestContext, item_id: str, revision: Optional[i
 
 def import_one(db: Database, ctx: RequestContext, storage: StorageBackend, item_id: str,
                chosen: imports.Chosen = imports.Chosen()) -> imports.Imported:
-    ids = imports.NewIds.mint(len(chosen.new_people))
+    ids = imports.NewIds.mint(len(chosen.new_people), len(chosen.page_items))
     return _command(db, ctx, lambda scope: imports.import_item(scope, storage, item_id, ids, chosen),
                     serializable=True)
 

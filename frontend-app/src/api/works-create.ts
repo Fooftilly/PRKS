@@ -22,6 +22,7 @@ import {
   type ProcessingImportChoice,
   type ProcessingItem,
   type ProcessingNewPerson,
+  type PageItem,
 } from './processing-items'
 
 /** Where the bytes come from: this device, or an outside source through the server. */
@@ -35,6 +36,14 @@ interface Wanted {
   draft: ProcessingDraftFill
   people: readonly ProcessingNewPerson[]
   savedFrom?: SavedFrom | null
+  /** The queue items of the further pages of a source of pictures. */
+  pages: readonly PageItem[]
+}
+
+/** A picture that follows the first one of its source. */
+export interface FurtherPage {
+  file: File
+  keys: PdfUploadKeys
 }
 
 /** A draft write the server confirmed for one upload key. */
@@ -139,7 +148,7 @@ function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-function choice(revision: number, { draft, people, savedFrom }: Wanted): ProcessingImportChoice {
+function choice(revision: number, { draft, people, savedFrom, pages }: Wanted): ProcessingImportChoice {
   return {
     revision,
     targetFolderId: draft.target_folder_id,
@@ -147,6 +156,7 @@ function choice(revision: number, { draft, people, savedFrom }: Wanted): Process
     tagIds: draft.tags.map((tag) => tag.id),
     newPeople: people,
     savedFrom,
+    pages,
   }
 }
 
@@ -258,12 +268,21 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
 export async function createWorkFromPdf(
   file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
   savedFrom: SavedFrom | null = null,
+  pages: readonly FurtherPage[] = [], sending: (number: number) => void = () => {},
 ): Promise<string> {
-  const wanted: Wanted = savedFrom ? { draft, people, savedFrom } : { draft, people }
   let uploaded = false
   try {
+    sending(1)
     let item = await upload(file, keys, file instanceof SourcePdf || !!savedFrom)
     uploaded = true
+    const pageItems: PageItem[] = []
+    for (const one of pages) {
+      sending(pageItems.length + 2)
+      const { id } = await upload(one.file, one.keys, false)
+      // It has a draft of this form when it was the first page at an earlier press.
+      pageItems.push({ id, revision: one.keys.drafted()?.revision ?? 0 })
+    }
+    const wanted: Wanted = { draft, people, pages: pageItems, ...(savedFrom ? { savedFrom } : {}) }
     if (importedWork(item)) return await ours(item, keys, wanted)
     for (let rewrites = 0; ; rewrites += 1) {
       const written = await fill(item, keys, wanted)

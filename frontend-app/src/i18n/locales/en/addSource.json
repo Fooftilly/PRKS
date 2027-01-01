@@ -8,6 +8,7 @@
   "canAdd": "PRKS can add",
   "kind": {
     "pdf": "PDF",
+    "pictures": "Photos",
     "sound": "Sound",
     "video": "Video",
     "identifier": "DOI, ISBN"
@@ -22,6 +23,8 @@
   "onPaper": "I have it on paper",
   "chosen": {
     "sound": "Sound file",
+    "pictures_one": "{{count}} picture",
+    "pictures_other": "{{count}} pictures as one source",
     "video": "Video from {{site}}. It can be played in PRKS.",
     "reference": "Without a file",
     "paper": "On paper"
@@ -31,8 +34,8 @@
   "refused": {
     "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, Vimeo, Dailymotion or TED, enter its address.",
     "audio": "PRKS cannot play this recording{{format}}. Save it as MP3, M4A, OGG, OPUS, FLAC or WAV and add that.",
-    "itemSound": "This is a recording. Choose the PDF of this item.",
-    "picture": "This is a picture{{format}}. PRKS cannot show it as a file yet. Save it as a PDF and add that.",
+    "picture": "PRKS cannot show this kind of picture{{format}}. Save it as PNG, JPEG or PDF and add that.",
+    "itemNotPdf": "This is not a PDF. Choose the PDF of this item.",
     "ebook": "This is an e-book{{format}}. PRKS cannot open it yet. Save it as a PDF, or enter its ISBN.",
     "document": "This is a document{{format}}. PRKS cannot open it. Save it as a PDF and add that.",
     "text": "This is a text{{format}}. PRKS cannot open it yet. Save it as a PDF and add that.",
@@ -48,6 +51,7 @@
     "pdf_other": "Drop to add {{count}} PDFs",
     "file_one": "Drop to add {{count}} file",
     "file_other": "Drop to add {{count}} files",
+    "pictures": "Drop to add {{count}} pictures as one source",
     "any": "Drop to add files",
     "form": "New File opens for it.",
     "formFolder": "New File opens for it with the folder “{{folder}}” filled in.",

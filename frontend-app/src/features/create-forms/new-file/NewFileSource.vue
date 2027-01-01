@@ -12,6 +12,8 @@ import PrksIcon from '../../../components/PrksIcon.vue'
 import type { Identifier } from '../../../domain/identifiers'
 import { asKnown, fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
+import { picturesOf } from '../../pictures/add'
+import { pictureTitle } from '../../pictures/formats'
 import { isSoundType, soundTitle } from '../../sound/formats'
 import { siteVideo } from '../../../domain/player-sites'
 import { playerSites, readPlayerSites } from '../../player-sites/sites'
@@ -20,6 +22,7 @@ import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../mod
 import { formatByteSize } from './byte-size'
 import NewFileChoose from './NewFileChoose.vue'
 import NewFileItem from './NewFileItem.vue'
+import NewFilePictures from './NewFilePictures.vue'
 import { BAD_VIDEO_URL, type SourceKind } from './save'
 import { alertMessage } from './runtime'
 import { useNewFileState, type ItemKeep } from './state'
@@ -55,6 +58,7 @@ const choose = ref<InstanceType<typeof NewFileChoose> | null>(null)
 const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
 
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
+const picturesSize = computed(() => formatByteSize(state.pictures.value.reduce((all, one) => all + one.size, 0)))
 const fileSize = computed(() => (state.pdf.value ? formatByteSize(state.pdf.value.size) : ''))
 
 /** The title the source gave: nobody typed it, so it goes with the source. */
@@ -75,6 +79,12 @@ function clearPdf(): void {
   if (!state.pdf.value) return
   props.onPdf(null)
   state.pdf.value = null
+  dropTitle()
+}
+
+function clearPictures(): void {
+  if (!state.pictures.value.length) return
+  state.pictures.value = []
   dropTitle()
 }
 
@@ -179,7 +189,7 @@ async function askSource(): Promise<void> {
 async function takeItemFile(file: File): Promise<void> {
   const pick = ++sourceChanges
   const found = await fileKind(file)
-  const why = refusal(found, file.name) ?? (found.kind === 'pdf' ? null : () => t('addSource.refused.itemSound'))
+  const why = refusal(found, file.name) ?? (found.kind === 'pdf' ? null : () => t('addSource.refused.itemNotPdf'))
   if (pick !== sourceChanges) return
   if (why) {
     void alertMessage(why(), t('common.dialogTitle.notice'))
@@ -197,10 +207,11 @@ let sourceChanges = 0
 function setKind(next: SourceKind | null): void {
   sourceChanges += 1
   const prev = state.kind.value
-  const untouched = next !== 'pdf' && next !== 'sound' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
+  const untouched = next !== 'pdf' && next !== 'sound' && next !== 'pictures' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
   state.kind.value = next
   if (next !== prev) {
     if (prev === 'pdf' || prev === 'sound') clearPdf()
+    else if (prev === 'pictures') clearPictures()
     else if (prev === 'video') clearVideo()
     else if (prev === 'source') clearItem()
     else if (prev && next !== 'reference' && next !== 'paper') {
@@ -241,6 +252,17 @@ function takeFile(file: File): void {
   fillTitle((sound ? soundTitle(file.name) : file.name.replace(/\.pdf$/i, '')).replace(/_/g, ' '))
   props.onPdf(file)
 }
+
+function takePictures(files: readonly File[]): void {
+  clearPictures()
+  goOn('pictures')
+  state.pictures.value = [...files]
+  fillTitle(pictureTitle(files[0]!.name).replace(/_/g, ' '))
+}
+/** The last picture was left out. */
+watch(state.pictures, (now, before) => {
+  if (!now.length && before.length && state.kind.value === 'pictures') giveUp()
+})
 
 function takeVideo(url: string): void {
   goOn('video')
@@ -306,10 +328,14 @@ async function onDrop(event: DragEvent): Promise<void> {
   if (!files.length) return
   if (files.length === 1 && item.value?.saving === 'by_hand') return takeItemFile(files[0]!)
   const drop = ++sourceChanges
-  const found = await fileKind(files[0]!)
+  const [found, { pictures, others }] = await Promise.all([fileKind(files[0]!), picturesOf(files)])
   if (drop !== sourceChanges) return
   const why = files.length === 1 ? refusal(found, files[0]!.name) : null
-  if (files.length > 1) props.onFiles(files)
+  // Pictures that are dropped on pictures are further pages.
+  if (!others.length) {
+    if (state.kind.value === 'pictures') state.pictures.value = [...state.pictures.value, ...pictures]
+    else takePictures(pictures)
+  } else if (files.length > 1) props.onFiles(files)
   else if (why) void alertMessage(why(), t('common.dialogTitle.notice'))
   else takeFile(asKnown(files[0]!, found))
 }
@@ -408,6 +434,7 @@ function stop(): void {
 
 function reset(): void {
   clearPdf()
+  clearPictures()
   clearVideo()
   clearItem()
   clearAddress()
@@ -420,6 +447,7 @@ const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
     case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
+    case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'source': return { icon: 'landmark', kind: t('addSource.item.from', { site: itemSite.value }) }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
@@ -438,7 +466,7 @@ defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialC
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @file="takeFile" @files="props.onFiles" @video="takeVideo" @source="takeItem" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @file="takeFile" @pictures="takePictures" @files="props.onFiles" @video="takeVideo" @source="takeItem" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
@@ -450,6 +478,7 @@ defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialC
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
         </template>
+        <p v-else-if="state.kind.value === 'pictures'" class="upload-selected-file__size">{{ picturesSize }}</p>
         <div v-else-if="state.kind.value === 'video'" data-prks-video-details role="status">
           <template v-if="details">
             <p class="upload-selected-file__name new-file-video-title">{{ details.title }}</p>
@@ -472,6 +501,7 @@ defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialC
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
+    <NewFilePictures v-if="state.kind.value === 'pictures'" />
     <NewFileItem v-if="state.kind.value === 'source'" @again="askSource" @part="retitle" @file="takeItemFile" />
     <template v-if="state.kind.value === 'pdf'">
       <PrksPdfNotice :source="state.pdf.value" />

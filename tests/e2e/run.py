@@ -195,6 +195,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_graph_names",
     "tests.e2e.test_work_video",
     "tests.e2e.test_recordings",
+    "tests.e2e.test_pictures",
     "tests.e2e.test_wait_for_async",
     # Undo of a change to files, also offline (#2330).
     "tests.e2e.test_undo_changes",

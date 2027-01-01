@@ -32,6 +32,26 @@ function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: num
   return asked
 }
 
+it('makes one Work of several pictures, in their order', async () => {
+  const bodies: Record<string, unknown>[] = []
+  let sent = 0
+  vi.stubGlobal('prksRequest', undefined)
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === 'POST' && url === '/api/processing-items') return json({ item: processingItemRow({ id: `I-${++sent}`, revision: 0 }), created: true, duplicates: NONE }, 201)
+    if (url.endsWith('/import')) {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      return json({ item_id: 'I-1', work_id: 'W', title: 'Letter', created: true })
+    }
+    return json(processingItemRow({ id: 'I-1', revision: 1 }))
+  }))
+  const files = ['1.jpg', '2.jpg', '3.jpg'].map((name) => new File(['x'], name, { type: 'image/jpeg' }))
+  const keys = (file: File) => pdfUploadKeys(() => `key-${file.name}`)('1', file)
+  const numbers: number[] = []
+  await expect(createWorkFromPdf(files[0]!, keys(files[0]!), DRAFT, [], null, files.slice(1).map((file) => ({ file, keys: keys(file) })), (number) => { numbers.push(number) }))
+    .resolves.toBe('W')
+  expect([bodies[0]!.page_items, numbers]).toEqual([[{ id: 'I-2', revision: 0 }, { id: 'I-3', revision: 0 }], [1, 2, 3]])
+})
+
 describe('an upload that begins when the PDF is chosen', () => {
   const keysFor = () => {
     let n = 0

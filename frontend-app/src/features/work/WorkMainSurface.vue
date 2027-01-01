@@ -15,6 +15,8 @@ import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
 import type { WorkMainSurfaceKind } from './main-surface'
 import type { WorkSound } from '../sound/recordings'
+import type { WorkPictures } from '../pictures/pages'
+import WorkPicturesPane from '../pictures/WorkPicturesPane.vue'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import AddedAnyway from '../alike/AddedAnyway.vue'
 
@@ -28,6 +30,7 @@ const props = defineProps<{
   hasFile: boolean
   video: WorkVideoSource | null
   sound: WorkSound | null
+  pictures: WorkPictures | null
   dated: string
   permission: string
   /** Says that the file is on paper, and where. */
@@ -91,6 +94,7 @@ function showProblem(event: Event): void {
           </div>
           <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
           <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
+          <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

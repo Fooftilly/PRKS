@@ -22,12 +22,13 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import tempfile
 from typing import BinaryIO, Optional
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, error, ok, plain
 from backend.api_contract.works import PdfDetails
-from backend.domain.objects.media_files import CONTENT_TYPES
+from backend.domain.objects.media_files import CONTENT_TYPES, PICTURES
 from backend.web.byte_range import parse_byte_range
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -46,11 +47,17 @@ CHUNK_BYTES = 65536
 _FILE = (("Content-Type", "application/pdf"), ("Accept-Ranges", "bytes"), attachment("document.pdf"))
 
 
-def _file_headers(media_format: Optional[str]) -> tuple[tuple[str, str], ...]:
+def _safe_name(name: str, media_format: str) -> str:
+    """A picture is saved under the name it came with, less what no file system or header takes, and its true ending."""
+    stem = re.sub(r"[^\w .()-]+", "_", re.sub(r"\.\w{2,5}$", "", name)).strip(" .")[:120]
+    return f"{stem or 'picture'}.{media_format}"
+
+
+def _file_headers(media_format: Optional[str], name: str) -> tuple[tuple[str, str], ...]:
     if media_format is None:
         return _FILE
     return (("Content-Type", CONTENT_TYPES[media_format]), ("Accept-Ranges", "bytes"),
-            attachment(f"recording.{media_format}"))
+            attachment(_safe_name(name, media_format) if media_format in PICTURES else f"recording.{media_format}"))
 
 
 def _skip_to(stream: BinaryIO, offset: int) -> None:
@@ -74,15 +81,16 @@ def _send(stream: BinaryIO, length: int, write: Write) -> None:
         length -= len(chunk)
 
 
-def file_response(req: Request, file_size: int, stream: BinaryIO, media_format: Optional[str] = None) -> Response:
-    """``file_size`` bytes of a PDF, or of a sound file of ``media_format``, read from ``stream`` (positioned at 0), with ``Range`` support.
+def file_response(req: Request, file_size: int, stream: BinaryIO, media_format: Optional[str] = None,
+                  name: str = "") -> Response:
+    """``file_size`` bytes of a PDF, or of a sound file or picture of ``media_format``, read from ``stream`` (positioned at 0), with ``Range`` support.
 
     The response owns ``stream`` and closes it once sent.
     """
     # Repeated field lines are one comma-separated list (RFC 9110 §5.3).
     answer = parse_byte_range(", ".join(req.headers.get_all("Range")) or None, file_size)
     fields = req.log_fields()
-    file_headers = _file_headers(media_format)
+    file_headers = _file_headers(media_format, name)
     if answer.status == 416:
         stream.close()
         return Response(416, [("Content-Range", f"bytes */{file_size}")])
@@ -147,9 +155,9 @@ def asset_content(req: Request) -> Response:
     versions = req.query.get("v") or [None]
     if len(versions) > 1:
         return error_response(404, "File not found")
-    name, media_format = work_commands.asset_file(*req.actor, req.params["asset_id"], versions[0]) or (None, None)
+    locator, media_format, name = work_commands.asset_file(*req.actor, req.params["asset_id"], versions[0]) or (None, None, "")
     try:
-        key = StorageKey(NAMESPACE_ASSET_OBJECTS, name) if name else None
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, locator) if locator else None
     except InvalidStorageKey:
         key = None
     if key is None:
@@ -158,7 +166,7 @@ def asset_content(req: Request) -> Response:
         stream, file_size = _open_object(objects(req), key)
     except (StorageObjectError, OSError):
         return error_response(404, "File not found")
-    return file_response(req, file_size, stream, media_format)
+    return file_response(req, file_size, stream, media_format, name)
 
 
 def _download(stream: BinaryIO, file_size: int, name: str) -> Response:
@@ -244,7 +252,7 @@ def range_replies(media_type: str | tuple[str, ...]) -> dict[int, Reply]:
 
 #: Shared by every route that streams a PDF through :func:`file_response`.
 PDF_RANGE_REPLIES = range_replies(PDF)
-SOUND_TYPES = tuple(CONTENT_TYPES.values())
+MEDIA_TYPES = tuple(CONTENT_TYPES.values())
 RANGE = Param("Range", "header", description=(
     "One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes."))
 
@@ -254,7 +262,7 @@ VERSION = Param("v", description=(
 
 _PDF = Operation(
     "getAssetContent", "A stored Asset's bytes in this Library, with Range support", "works",
-    {**range_replies((PDF, *SOUND_TYPES)), 404: plain(
+    {**range_replies((PDF, *MEDIA_TYPES)), 404: plain(
         "No stored Asset of this Library by that id, or `v` no longer names its bytes.")},
     params=(RANGE, VERSION))
 

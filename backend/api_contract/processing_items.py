@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.api_contract.pictures import PictureFormat
 from backend.api_contract.recordings import MediaFormat
 from backend.api_contract.sources import SourceItemRequest
 
@@ -137,7 +138,7 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
-    media_format: MediaFormat | None = Field(description="The format of a sound file; null for a PDF.")
+    media_format: MediaFormat | PictureFormat | None = Field(description="The format of a sound file or picture; null for a PDF.")
     status: ProcessingItemStatus
     revision: int
     created_at: str
@@ -275,6 +276,15 @@ class ProcessingNewPerson(BaseModel):
         return self
 
 
+class ProcessingPageItem(BaseModel):
+    """An item whose picture becomes a further page."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    id: str
+    revision: int = Field(ge=0, description="The revision the caller knows; refused when the item was edited since.")
+
+
 class ProcessingItemImportRequest(BaseModel):
     """POST /api/processing-items/{id}/import: what a form chose. The body may be left out."""
 
@@ -292,6 +302,9 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
+    page_items: list[ProcessingPageItem] = Field(default=[], max_length=1999, description=(
+        "Items whose pictures follow the picture of this one as further pages, in this order. All of them are "
+        "imported, or none."))
     work_id: str | None = Field(default=None, description=(
         "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
         "is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player."))

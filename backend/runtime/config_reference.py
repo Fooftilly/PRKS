@@ -209,7 +209,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
     Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "
-            "together; a parser waits for room. Unset: a quarter of the process's memory limit.",
+            "together; a parser waits for room. Each has at most 2 GiB, and a large picture needs up to 16 bytes for "
+            "each pixel. Unset: a quarter of the process's memory limit.",
             "a quarter of the cgroup or machine memory", ("serve", "worker"), check=integer(256 * 1024 * 1024),
             owner="backend.runtime.restricted_process"),
     Setting("PRKS_MALWARE_SCAN", _D, "off, on (a detection refuses the file) or required (only a clean scan "

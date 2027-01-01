@@ -40,9 +40,6 @@ RETURNING urldate
 """
 
 
-_FILE_KINDS = {"managed_file": "pdf", "media_file": "audio"}
-
-
 def current_source(row: dict[str, Any]) -> dict[str, Any] | str:
     """``source_rules.current_source`` for a :func:`metadata.target` row."""
     kind = row["asset_kind"]
@@ -57,7 +54,7 @@ def current_source(row: dict[str, Any]) -> dict[str, Any] | str:
             return source
         return INVALID_SOURCE_STATE
     return {
-        "source_kind": _FILE_KINDS.get(kind, ""),
+        "source_kind": rules.FILE_KINDS.get(kind, ""),
         "provider": "",
         "provider_id": "",
         "source_url": row["url"] or "",
@@ -68,7 +65,7 @@ def stored_source(row: dict[str, Any]) -> dict[str, Any]:
     """``source_rules.stored_source``: what an acknowledgement reports."""
     stream = row["asset_kind"] == "external_stream"
     return {
-        "source_kind": "video" if stream else _FILE_KINDS.get(row["asset_kind"], ""),
+        "source_kind": "video" if stream else rules.FILE_KINDS.get(row["asset_kind"], ""),
         "provider": (row["provider"] or "").strip().lower() if stream else "",
         "provider_id": (row["provider_id"] or "").strip() if stream else "",
         "source_url": (row["stream_url"] if stream else row["url"]) or "",

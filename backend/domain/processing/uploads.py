@@ -1,7 +1,7 @@
 """Uploads into the Processing queue (§11.5 "Upload").
 
 :func:`store` is the storage half and touches no database: it streams one
-PDF or sound file into a fresh ``asset-objects`` key through ``put_new``, which
+PDF, sound file or picture into a fresh ``asset-objects`` key through ``put_new``, which
 hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
@@ -26,6 +26,7 @@ from psycopg.types.json import Jsonb
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import StoredObject
+from backend.domain.objects.media_files import PICTURES
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.domain.sources.registry import SavedFrom
@@ -40,6 +41,11 @@ NOT_A_PDF = "PROCESSING_NOT_A_PDF"
 NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
+NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
+PICTURE_UNREADABLE = "PROCESSING_PICTURE_UNREADABLE"
+PICTURE_TOO_LARGE = "PROCESSING_PICTURE_TOO_LARGE"
+PICTURE_NO_MEMORY = "PROCESSING_PICTURE_NO_MEMORY"
+PICTURE_NOT_CHECKED = "PROCESSING_PICTURE_NOT_CHECKED"
 
 _INSERT_ITEM_SQL: LiteralString = """
 INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256, byte_size,
@@ -107,6 +113,7 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys(PICTURES, "misc")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 
@@ -134,7 +141,7 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
         info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes, media_format=media_format))
     except ingest.PdfBodyRefused as refused:
         if media_format is not None and refused.reason == "not_a_pdf":
-            raise UploadRefused(NOT_THE_SOUND) from None
+            raise UploadRefused(NOT_THE_PICTURE if media_format in PICTURES else NOT_THE_SOUND) from None
         raise UploadRefused(_REFUSALS[refused.reason]) from None
     if info.sha256 is None:  # pragma: no cover - put_new hashes by default
         raise RuntimeError("the stored upload has no hash")
@@ -203,7 +210,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
             raise RuntimeError("the upload key's item vanished")
         return found
     scope.execute(_INSERT_DRAFT_SQL, {
-        "item_id": item_id, "folder_id": held_folder, "doc_type": "article" if media_format is None else "audio"})
+        "item_id": item_id, "folder_id": held_folder, "doc_type": _DOC_TYPES.get(media_format, "audio")})
     if media_format is None:
         facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)

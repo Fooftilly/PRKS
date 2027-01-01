@@ -38,7 +38,7 @@ This is the one build entry point. It needs Node 24 and npm on `PATH` and the np
 | --- | --- | --- |
 | `frontend/vue/prks-vue.js`, `frontend/vue/BUILD-MANIFEST.json`, `frontend/vue/THIRD_PARTY_LICENSES.md` | `frontend-app` | `frontend-app/**` (source, `package-lock.json`, Vite configuration, `THIRD_PARTY_LICENSES.md`) |
 | `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `video-sites.js`, `sync-reconcile.js`, `note-save.js`, `i18n.js`, `i18n-english.js` | `frontend-app` (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
-| `frontend/vendor/dompurify/`, `easymde/`, `katex/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/`, `barcode-detector/`, `mediabunny/` | `frontend-vendor` | `tools/frontend-vendor/**` |
+| `frontend/vendor/dompurify/`, `easymde/`, `katex/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/`, `barcode-detector/`, `mediabunny/`, `openseadragon/` | `frontend-vendor` | `tools/frontend-vendor/**` |
 | `frontend/vendor/cytoscape/` | `research-graph` | `tools/research-graph/**` |
 | `frontend/vendor/prks-pdf-viewer/` | `pdf-viewer` (build, then guard) | `tools/pdf-viewer/**`, including `src/` and `patches/` |
 | `frontend/vendor/DEPENDENCY-MANIFEST.json` | final step | every island output, `frontend/vendor/csl/`, `frontend/vendor/inter/` |

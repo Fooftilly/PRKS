@@ -8,11 +8,14 @@ import { sourceOf } from '../../../domain/sources'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { SOURCE_REFUSALS, sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
-import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { PAGES_MAX, pictureRefused } from '../../pictures/add'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound`: a sound file of this device. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'video' | 'source' | 'reference' | 'paper'
+/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'source' | 'reference' | 'paper'
+
+const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'source'])
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'itemFile' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -43,6 +46,8 @@ export interface NewFileDraft {
   kind: SourceKind | null
   /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
+  /** The pages after the first one of a source of pictures. */
+  furtherPages: readonly File[]
   /** Where a PDF that somebody downloaded from an outside source comes from. */
   savedFrom: SavedFrom | null
   /** The PDF of an outside source is wanted, and nobody chose it. */
@@ -122,6 +127,7 @@ export interface NewFileSaveDeps {
   /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
   createPdfWork: (
     file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[], savedFrom: SavedFrom | null,
+    pages: readonly FurtherPage[], sending: (number: number) => void,
   ) => Promise<string>
   /** The Library has this file already: the form shows where. */
   showSameFile: (itemId: string, keys: PdfUploadKeys) => void
@@ -137,7 +143,8 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (draft.furtherPages.length >= PAGES_MAX) return [['file', t('pictures.tooMany', { count: PAGES_MAX })]]
+  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
@@ -291,7 +298,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   deps.setStatus('')
 
-  const pdf = draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'source' ? draft.pdf : null
+  const pdf = draft.kind && WITH_FILE.has(draft.kind) ? draft.pdf : null
   if (!pdf) {
     const shared = {
       status: draft.status,
@@ -398,10 +405,19 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     const site = sourceOf(pdf.source)?.nameInText ?? ''
     deps.setStatus(pdf.size ? t('addSource.item.getting', { site, size: formatByteSize(pdf.size) }) : t('addSource.item.gettingUnknown', { site }))
   }
+  const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
+  let sent = 0
   let workId: string
   const keys = deps.uploadKeys(pdf)
   try {
-    workId = await deps.createPdfWork(pdf, keys, fill, importedPeople(credited), draft.savedFrom)
+    workId = await deps.createPdfWork(
+      pdf, keys, fill, importedPeople(credited), draft.savedFrom,
+      draft.furtherPages.map((file) => ({ file, keys: deps.uploadKeys(file) })),
+      (number) => {
+        sent = number
+        if (pictures.length && stillOpening()) deps.setStatus(t('pictures.sending', { number, count: pictures.length }))
+      },
+    )
   } catch (error) {
     if (error instanceof SameFileInLibrary) {
       if (!stillOpening()) return dropPdfUpload(keys)
@@ -423,8 +439,9 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
     if (refused) {
-      const reason = refusalReason(error, pdf)
-      deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${PDF_KEPT()}` : deps.failureText(reason))
+      const wrong = pictureRefused(error) ? pictures[sent - 1] : null
+      const reason = wrong ? t('pictures.refused', { name: wrong.name, reason: refusalReason(error, pdf) }) : refusalReason(error, pdf)
+      deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${pictures.length ? t('pictures.kept') : PDF_KEPT()}` : deps.failureText(reason))
     } else {
       deps.setStatus(PDF_UNCONFIRMED())
     }

@@ -118,6 +118,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
                     "prks.time_marks", "prks.transcripts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
+                    "prks.picture_pages": ("updated_at",),
                     "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:

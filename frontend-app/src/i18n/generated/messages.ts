@@ -47,6 +47,7 @@ export interface MessageParams {
   'addSource.changeTitle': never
   'addSource.choose': never
   'addSource.chosen.paper': never
+  'addSource.chosen.pictures': { count: number }
   'addSource.chosen.reference': never
   'addSource.chosen.sound': never
   'addSource.chosen.video': { site: string | number }
@@ -57,6 +58,7 @@ export interface MessageParams {
   'addSource.drag.offline': never
   'addSource.drag.offlineHint': never
   'addSource.drag.pdf': { count: number }
+  'addSource.drag.pictures': { count: string | number }
   'addSource.drag.queue': never
   'addSource.drag.queueFolder': { folder: string | number }
   'addSource.drop': { choose: string | number }
@@ -112,6 +114,7 @@ export interface MessageParams {
   'addSource.item.why.volume': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
+  'addSource.kind.pictures': never
   'addSource.kind.sound': never
   'addSource.kind.video': never
   'addSource.leave.confirm': never
@@ -129,7 +132,7 @@ export interface MessageParams {
   'addSource.refused.document': { format: string | number }
   'addSource.refused.ebook': { format: string | number }
   'addSource.refused.empty': never
-  'addSource.refused.itemSound': never
+  'addSource.refused.itemNotPdf': never
   'addSource.refused.picture': { format: string | number }
   'addSource.refused.text': { format: string | number }
   'addSource.refused.unknown': never
@@ -2361,6 +2364,45 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'pictures.add': never
+  'pictures.cannotShow': never
+  'pictures.changed': never
+  'pictures.deleteMessage': { name: string | number }
+  'pictures.deletePage': never
+  'pictures.deleteTitle': { page: string | number }
+  'pictures.download': never
+  'pictures.earlier': never
+  'pictures.fit': never
+  'pictures.frames': { count: number }
+  'pictures.fullSize': { zoom: string | number }
+  'pictures.fullSizeTitle': never
+  'pictures.kept': never
+  'pictures.keys': never
+  'pictures.later': never
+  'pictures.leaveOut': never
+  'pictures.menu': never
+  'pictures.moveEarlier': never
+  'pictures.moveLater': never
+  'pictures.next': never
+  'pictures.notAdded': never
+  'pictures.notPictures': { count: number; name: string | number }
+  'pictures.notRead': never
+  'pictures.notSaved': never
+  'pictures.offline': never
+  'pictures.pageNamed': { name: string | number; page: string | number }
+  'pictures.pageOf': { count: string | number; page: string | number }
+  'pictures.pages': never
+  'pictures.previous': never
+  'pictures.refused': { name: string | number; reason: string | number }
+  'pictures.sending': { count: string | number; number: string | number }
+  'pictures.short': { count: number }
+  'pictures.tooMany': { count: number }
+  'pictures.toolbar': never
+  'pictures.turnLeft': never
+  'pictures.turnRight': never
+  'pictures.unsure': never
+  'pictures.zoomIn': never
+  'pictures.zoomOut': never
   'pins.full': { max: string | number }
   'pins.menu': { title: string | number }
   'pins.moveDown': never
@@ -2504,6 +2546,7 @@ export interface MessageParams {
   'processing.card.notSet': never
   'processing.card.pages': { count: number }
   'processing.card.pdfTab': never
+  'processing.card.pictureTab': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
   'processing.card.reuseFolder': { name: string | number }

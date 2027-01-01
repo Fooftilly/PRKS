@@ -30,6 +30,9 @@ from backend.domain.works import video_sites
 
 SCOPE_TYPE = "work-source"
 
+#: ``source_kind`` of each ``prks.assets.kind`` that is a stored file.
+FILE_KINDS = {"managed_file": "pdf", "media_file": "audio", "picture_file": "pictures"}
+
 
 def scope_key(work_id):
     # Structural encoding, like every other scope: no delimiter has to be

@@ -38,6 +38,7 @@ if (props.owner) provide(detailEditOwnerKey, props.owner)
     :has-file="surface.hasFile"
     :video="surface.video"
     :sound="surface.sound"
+    :pictures="surface.pictures"
     :dated="surface.dated"
     :permission="surface.permission"
     :paper="surface.paper"

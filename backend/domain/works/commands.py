@@ -24,7 +24,7 @@ from __future__ import annotations
 from backend.domain.objects.content_url import asset_content_url
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, Sequence
 
 from backend.domain.organization import folder_rules
 from backend.domain.organization import playlist_rules
@@ -33,13 +33,13 @@ from backend.domain.works import note_rules
 from backend.domain.works import source_rules
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import lifecycle, pasted_pictures
+from backend.domain.objects import lifecycle, media_files, pasted_pictures
 from backend.domain.organization import folders, playlists
 from backend.domain.people import roles
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
 from backend.domain.sources import registry
-from backend.domain.works import metadata, revisions
+from backend.domain.works import metadata, pictures, revisions
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 _INSERT_WORK: LiteralString = """
@@ -93,6 +93,8 @@ class ManagedFile:
     ingest_sha256: Optional[str] = None
     # None: a PDF. Else a format of ``objects.media_files``.
     media_format: Optional[str] = None
+    # The name of a picture where it came from.
+    name: str = ""
     #: The outside source it was taken from, and when.
     saved_from: Optional[registry.SavedFrom] = None
     saved_at: Optional[datetime] = None
@@ -211,7 +213,7 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
 
 
 def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: NewAsset,
-                  objects: Optional[StorageBackend], supersedes: Optional[str] = None) -> None:
+                  objects: Optional[StorageBackend], supersedes: Optional[str] = None, position: int = 0) -> None:
     source = asset.source
     values: dict[str, object] = {
         **ids, **registry.NOT_SAVED_FROM, "captured_at": None, "supersedes": supersedes, "media_type": asset.media_type, "thumb_page": asset.thumb_page,
@@ -230,7 +232,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
         # Per-object locks in key order, as every multi-key writer takes them.
         for obj in sorted(stored, key=lambda found: str(found.key)):
             lifecycle.adopt(scope, objects, obj)
-        values.update(kind="managed_file" if source.media_format is None else "media_file",
+        values.update(kind="managed_file" if source.media_format is None else media_files.kind_of(source.media_format),
                       media_format=source.media_format, storage_locator=source.storage_locator,
                       source_locator=source.source.key.name if source.source is not None else None,
                       provider=None, provider_id=None, url=None, byte_size=source.byte_size,
@@ -243,14 +245,19 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
                       provider=source.provider, provider_id=source.provider_id, url=source.url,
                       byte_size=None, sha256=None, ingest_sha256=None, origin=None)
     scope.execute(_INSERT_ASSET, values)
-    if isinstance(source, ManagedFile) and source.media_format is None:
+    if not isinstance(source, ManagedFile):
+        return
+    if source.media_format is None:
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
+    elif source.media_format in media_files.PICTURES:
+        pictures.add_page(scope, str(ids["asset_id"]), position, source.name)
 
 
 # -- the first file --------------------------------------------------------------
 
 WORK_NOT_FOUND = "ENTITY_NOT_FOUND"
 WORK_HAS_FILE = "WORK_HAS_FILE"
+WORK_PAGES_FULL = "WORK_PAGES_FULL"
 
 _SET_PRIMARY_ASSET: LiteralString = """
 UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
@@ -272,10 +279,13 @@ def refuse_file(row: Optional[dict[str, Any]], saved_from: Optional[registry.Sav
 
 def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile,
              objects: StorageBackend) -> Optional[str]:
-    """Give a Work without a file its PDF or sound file; a refusal code when it changed nothing.
+    """Give a Work without a file its PDF, sound file or picture; a refusal code when it changed nothing.
+
+    A picture also becomes the last page of a Work that is made of pictures (:func:`add_pages`).
 
     ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
     source already: a file that another session added is never replaced here.
+    ``WORK_PAGES_FULL`` when a source of pictures has no room for a page.
     The PDF takes the place of the player of the same item (:func:`refuse_file`),
     whose Asset stays as the one it supersedes; its address becomes the Work's.
     The caller claims the keys it stored for a refused file. The Work's other
@@ -283,6 +293,8 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     """
     row = metadata.target(scope, work_id, for_update=True)
     refused = refuse_file(row, file.saved_from)
+    if row is not None and row["asset_kind"] == media_files.PICTURE_KIND and file.media_format in media_files.PICTURES:
+        return add_pages(scope, work_id, [(asset_id, file)], objects)
     if row is None or refused is not None:
         return refused
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
@@ -294,6 +306,25 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     key = source_rules.scope_key(work_id)
     revisions.lock(scope, source_rules.SCOPE_TYPE, key)
     revisions.advance(scope, source_rules.SCOPE_TYPE, key)
+    revisions.touch_works(scope, [work_id])
+    return None
+
+
+def add_pages(scope: LibraryScope, work_id: str, files: Sequence[tuple[str, ManagedFile]],
+              objects: StorageBackend) -> Optional[str]:
+    """Make pictures, each with its new Asset id, the last pages of a Work made of pictures: all, or a refusal code."""
+    row = metadata.target(scope, work_id, for_update=True)
+    if row is None:
+        return WORK_NOT_FOUND
+    if row["asset_kind"] != media_files.PICTURE_KIND:
+        return WORK_HAS_FILE
+    first = pictures.room(scope, str(row["manifestation_id"]), len(files))
+    if first is None:
+        return WORK_PAGES_FULL
+    for position, (asset_id, file) in enumerate(files, first):
+        ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
+                                         "asset_id": asset_id}
+        _insert_asset(scope, ids, NewAsset(source=file), objects, position=position)
     revisions.touch_works(scope, [work_id])
     return None
 

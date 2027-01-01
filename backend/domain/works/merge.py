@@ -160,6 +160,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
                  OnSourceDelete.NOT_REACHED, "#2370", peer=False),
     Relationship("transcripts", "transcripts_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#2370", peer=False),
+    # Nothing to do: a page follows its picture, and its place counts among the pictures of its Manifestation.
+    Relationship("picture_pages", "picture_pages_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2371", peer=False),
     # Nothing to do: a Passage quotes one file and follows the Asset.
     Relationship("passages", "passages_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#50", peer=False),

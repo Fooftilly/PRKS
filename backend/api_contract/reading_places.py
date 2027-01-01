@@ -18,5 +18,5 @@ class ReadingPlaceSaveRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     user_id: str = Field(..., description="The account that read the page. The server refuses it for another one.")
-    page: int = Field(..., ge=1)
+    page: int = Field(..., ge=1, description="For a picture PRKS keeps the number that it has now instead: its order can have changed.")
     age_ms: int = Field(..., ge=0, description="How many milliseconds ago the page was read, by the clock of the device.")

@@ -20424,7 +20424,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
             self.assertEqual(page.evaluate("() => document.activeElement.id"), "work-folder-search")
-            page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
+            page.locator("#upload-status-msg", has_text="The file stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())
             titles = page.evaluate("async () => (await fetchWorks()).map(w => w.title)")

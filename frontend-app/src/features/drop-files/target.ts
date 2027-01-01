@@ -51,9 +51,11 @@ export interface DraggedFiles {
   /** 0 when the browser does not tell before the drop. */
   readonly count: number
   readonly pdf: boolean
+  readonly pictures: boolean
 }
 
 export function draggedFiles(transfer: DataTransfer): DraggedFiles {
   const files = [...transfer.items].filter((item) => item.kind === 'file')
-  return { count: files.length, pdf: files.length > 0 && files.every((item) => item.type === 'application/pdf') }
+  const all = (kind: RegExp) => files.length > 0 && files.every((item) => kind.test(item.type))
+  return { count: files.length, pdf: all(/^application\/pdf$/), pictures: all(/^image\//) }
 }

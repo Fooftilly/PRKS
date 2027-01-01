@@ -1,5 +1,7 @@
 PyMuPDF==2.3
 Pillow==13.0.0
+# HEIC photos of phones, decoded only in the restricted child of `backend/media/picture_tiles.py`.
+pi-heif==1.4.0
 pydantic==2.14.4
 # PostgreSQL canonical runtime and server identity dependencies (#630).
 # psycopg-binary supplies libpq inside the production container.

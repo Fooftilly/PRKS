@@ -510,6 +510,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** The size of a picture and of its tiles */
+        get: operations["getPictureSize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/picture/{level}/{column}/{row}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                column: string;
+                level: string;
+                row: string;
+            };
+            cookie?: never;
+        };
+        /** One tile of a picture */
+        get: operations["getPictureTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/picture/small": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** A small copy of a whole picture */
+        get: operations["getSmallPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/reading-place": {
         parameters: {
             query?: never;
@@ -521,7 +581,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Keep where the signed-in user stopped in a PDF or a recording
+         * Keep where the signed-in user stopped in a PDF, a recording or a source of pictures
          * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
          */
         put: operations["saveReadingPlace"];
@@ -2194,7 +2254,7 @@ export interface paths {
         get: operations["listProcessingItems"];
         put?: never;
         /**
-         * Upload one PDF or sound file into the queue
+         * Upload one PDF, sound file or picture into the queue
          * @description The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
          */
         post: operations["uploadProcessingItem"];
@@ -3308,6 +3368,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Order, turn and delete the pages of a source of pictures
+         * @description New pages come through Files for Processing: import the item with ``work_id``.
+         */
+        put: operations["arrangePicturePages"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/passage-ids": {
         parameters: {
             query?: never;
@@ -3574,7 +3656,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A card-sized render of a page of the Work's PDF */
+        /** A card-sized render of a page of the Work's PDF or pictures */
         get: operations["getWorkThumbnail"];
         put?: never;
         post?: never;
@@ -7192,6 +7274,15 @@ export interface components {
              */
             type: "work" | "project";
         };
+        PageArrangement: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Turn
+             * @enum {integer}
+             */
+            turn: 0 | 90 | 180 | 270;
+        };
         /** @description One numbering rule: it labels its page and every later page up to the next range. */
         PageLabelRange: {
             /**
@@ -8416,7 +8507,7 @@ export interface components {
             /** Role Type */
             role_type: string;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -8439,6 +8530,93 @@ export interface components {
             volume: string | null;
             /** Year */
             year: string | null;
+        };
+        /** @description One page: a stored picture, which never changes, and how it is shown. */
+        PicturePage: {
+            /** Asset Id */
+            asset_id: string;
+            /** Byte Size */
+            byte_size: number;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic";
+            /**
+             * Name
+             * @description The name that the file had where it came from.
+             */
+            name: string;
+            /**
+             * Placed
+             * @description When the page got its place, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
+             */
+            placed: number;
+            /**
+             * Turn
+             * @description Degrees to the right, after what the file itself says.
+             * @enum {integer}
+             */
+            turn: 0 | 90 | 180 | 270;
+            /**
+             * Url
+             * @description Where the original bytes are, with `Range` support.
+             */
+            url: string;
+        };
+        PicturePages: {
+            /** Pages */
+            pages: components["schemas"]["PicturePage"][];
+        };
+        /** @description Another write came first. ``pages`` is what the source has now. */
+        PicturePagesConflict: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "PAGES_CHANGED";
+            /** Error */
+            error: string;
+            /** Pages */
+            pages: components["schemas"]["PicturePage"][];
+        };
+        /** @description PUT /api/works/{id}/pages. */
+        PicturePagesRequest: {
+            /**
+             * Base
+             * @description The pages as the client shows them.
+             */
+            base: components["schemas"]["PageArrangement"][];
+            /**
+             * Pages
+             * @description The pages in their new order. A page of ``base`` that is not here is deleted with its file.
+             */
+            pages: components["schemas"]["PageArrangement"][];
+        };
+        /** @description What a viewer needs to ask for the tiles of a picture. */
+        PictureSize: {
+            /**
+             * Frames
+             * @description The pictures that the file holds. PRKS shows the first one.
+             */
+            frames: number;
+            /** Height */
+            height: number;
+            /**
+             * Levels
+             * @description Level 0 has the full size, and each next one half of it, rounded up.
+             */
+            levels: number;
+            /**
+             * Tile
+             * @description The width and height of a tile. The last one of a row or column can be smaller.
+             */
+            tile: number;
+            /**
+             * Width
+             * @description Pixels, with the picture upright and before the turn of its page.
+             */
+            width: number;
         };
         Pin: {
             /**
@@ -8762,7 +8940,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9064,9 +9242,9 @@ export interface components {
             imported_work_id: string | null;
             /**
              * Media Format
-             * @description The format of a sound file; null for a PDF.
+             * @description The format of a sound file or picture; null for a PDF.
              */
-            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav") | null;
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -9151,6 +9329,12 @@ export interface components {
              * @default []
              */
             new_people?: components["schemas"]["ProcessingNewPerson"][];
+            /**
+             * Page Items
+             * @description Items whose pictures follow the picture of this one as further pages, in this order. All of them are imported, or none.
+             * @default []
+             */
+            page_items?: components["schemas"]["ProcessingPageItem"][];
             /**
              * Person Ids
              * @description People the draft's roles must still credit; refused when a Person was deleted.
@@ -9461,6 +9645,16 @@ export interface components {
              * @default
              */
             last_name?: string;
+        };
+        /** @description An item whose picture becomes a further page. */
+        ProcessingPageItem: {
+            /** Id */
+            id: string;
+            /**
+             * Revision
+             * @description The revision the caller knows; refused when the item was edited since.
+             */
+            revision: number;
         };
         ProcessingSavedFrom: {
             /**
@@ -9958,7 +10152,10 @@ export interface components {
              * @description How many milliseconds ago the page was read, by the clock of the device.
              */
             age_ms: number;
-            /** Page */
+            /**
+             * Page
+             * @description For a picture PRKS keeps the number that it has now instead: its order can have changed.
+             */
             page: number;
             /**
              * User Id
@@ -10024,7 +10221,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10092,7 +10289,7 @@ export interface components {
             /** Published Date */
             published_date: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10581,7 +10778,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -11574,7 +11771,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -11802,6 +11999,11 @@ export interface components {
              * @description True when PRKS read the managed PDF and found no text, as in a scan; false until it was read.
              */
             pdf_without_text: boolean;
+            /**
+             * Pictures
+             * @description The pages of a source of pictures in their order, or null.
+             */
+            pictures: components["schemas"]["PicturePage"][] | null;
             /** Playlist Id */
             playlist_id: string | null;
             /** Playlist Title */
@@ -11830,7 +12032,7 @@ export interface components {
              * @description What the people recorded allow; empty when not said.
              */
             quote_permission: string;
-            /** @description Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file. */
+            /** @description Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file. */
             reading_place: components["schemas"]["ReadingPlace"] | null;
             /** @description The sound file of the Work, or null. */
             recording: components["schemas"]["Recording"] | null;
@@ -11844,7 +12046,7 @@ export interface components {
             roles: components["schemas"]["WorkRole"][];
             saved_from: components["schemas"]["SavedFrom"] | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -12248,7 +12450,7 @@ export interface components {
              * @description Empty: the Work has no Asset.
              * @enum {string}
              */
-            source_kind: "pdf" | "video" | "audio" | "";
+            source_kind: "pdf" | "video" | "audio" | "pictures" | "";
             /**
              * Source Url
              * @description Empty when unset.
@@ -12350,7 +12552,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio") | null;
+            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -12735,6 +12937,7 @@ export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type OpenedRecord = components['schemas']['OpenedRecord'];
 export type OpenedRecordInput = components['schemas']['OpenedRecordInput'];
+export type PageArrangement = components['schemas']['PageArrangement'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
 export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
@@ -12792,6 +12995,11 @@ export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
+export type PicturePage = components['schemas']['PicturePage'];
+export type PicturePages = components['schemas']['PicturePages'];
+export type PicturePagesConflict = components['schemas']['PicturePagesConflict'];
+export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
+export type PictureSize = components['schemas']['PictureSize'];
 export type Pin = components['schemas']['Pin'];
 export type PinChange = components['schemas']['PinChange'];
 export type PinnedRecord = components['schemas']['PinnedRecord'];
@@ -12842,6 +13050,7 @@ export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemU
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
 export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
 export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
+export type ProcessingPageItem = components['schemas']['ProcessingPageItem'];
 export type ProcessingSavedFrom = components['schemas']['ProcessingSavedFrom'];
 export type ProcessingSourceRequest = components['schemas']['ProcessingSourceRequest'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
@@ -14758,6 +14967,14 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "image/avif": string;
+                    "image/bmp": string;
+                    "image/gif": string;
+                    "image/heic": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/tiff": string;
+                    "image/webp": string;
                 };
             };
             /** @description The requested range. */
@@ -14780,6 +14997,14 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "image/avif": string;
+                    "image/bmp": string;
+                    "image/gif": string;
+                    "image/heic": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/tiff": string;
+                    "image/webp": string;
                 };
             };
             401: components["responses"]["NotAuthenticated"];
@@ -15054,6 +15279,151 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    getPictureSize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a viewer needs to ask for tiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureSize"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server cannot decode pictures now. Also: The Library is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPictureTile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                column: string;
+                level: string;
+                row: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server cannot decode pictures now. Also: The Library is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSmallPicture: {
+        parameters: {
+            query?: {
+                /** @description Degrees to the right. */
+                turn?: string;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description A turn that is not 0, 90, 180 or 270. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server cannot decode pictures now. Also: The Library is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     saveReadingPlace: {
         parameters: {
             query?: never;
@@ -15092,7 +15462,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such PDF or recording. */
+            /** @description The Library has no such PDF, recording or picture. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -20583,6 +20953,14 @@ export interface operations {
                 "audio/mpeg": string;
                 "audio/ogg": string;
                 "audio/wav": string;
+                "image/avif": string;
+                "image/bmp": string;
+                "image/gif": string;
+                "image/heic": string;
+                "image/jpeg": string;
+                "image/png": string;
+                "image/tiff": string;
+                "image/webp": string;
             };
         };
         responses: {
@@ -20651,7 +21029,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Not sent as application/pdf or as a sound (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND). */
+            /** @description Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -20660,7 +21038,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The malware scanner detected the file; no item was registered (MALWARE_DETECTED). */
+            /** @description The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded (PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE), or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); no item was registered. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20669,7 +21047,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -20891,7 +21269,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside source (PROCESSING_NOT_A_PDF). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a further page that was edited (PROCESSING_PAGE_CHANGED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside source (PROCESSING_NOT_A_PDF). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -24729,6 +25107,68 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    arrangePicturePages: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PicturePagesRequest"];
+            };
+        };
+        responses: {
+            /** @description The pages as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            /** @description No pages, or pages that ``base`` does not have. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such source of pictures. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The pages are not ``base`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePagesConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     listWorkPassageIds: {
         parameters: {
             query?: never;
@@ -25469,7 +25909,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Work, no managed PDF, or the page cannot be rendered. */
+            /** @description No such Work, no stored PDF or pictures, or the page cannot be rendered. */
             404: {
                 headers: {
                     [name: string]: unknown;

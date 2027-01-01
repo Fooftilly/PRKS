@@ -21,11 +21,22 @@ export interface ShownVideo {
   show(place: TimePlace): void
 }
 
+/** The same for the pages of a source of pictures. */
+export interface ShownPages {
+  page(): number
+  show(page: number): void
+}
+
 const videos = new WeakMap<Element, ShownVideo>()
+const pictures = new WeakMap<Element, ShownPages>()
 const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces() }
 
 export function shownVideo(pane: Element, video: ShownVideo): void {
   videos.set(pane, video)
+}
+
+export function shownPages(pane: Element, pages: ShownPages): void {
+  pictures.set(pane, pages)
 }
 
 export function placeOfLink(link: HTMLElement): PlaceInFile | null {
@@ -74,16 +85,16 @@ export function takePageOnOpen(workId: string, tabId: string): number | null {
 }
 
 /** For a file that opens in this tab: where its video starts. A place that this file cannot have is told. */
-export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'other'): SourcePlace | null {
+export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'pictures' | 'other'): SourcePlace | null {
   const time = waiting.time.take(workId, tabId)?.place
   const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
-  const lost = page ?? (file === 'video' ? undefined : time)
+  const lost = (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
   if (lost) {
     // Not the page that the reader left.
     if (file === 'pdf') waiting.page.followed({ ownerId: workId, place: { kind: 'page', page: 1 } }, tabId)
     sayNotInFile(lost)
   }
-  return file === 'video' ? time ?? null : null
+  return (file === 'video' ? time : file === 'pictures' ? page : null) ?? null
 }
 
 const pane = (owner: PlaceOwner) => {
@@ -118,7 +129,9 @@ function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
 
 function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
+  const pages = pictures.get(pane(owner)!)
   if (place.kind === 'time' && video) return video.show(place)
+  if (place.kind === 'page' && pages) return pages.show(place.page)
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
@@ -157,7 +170,8 @@ export function openPlaces(tabId: string): OpenPlace[] {
       const label = place ? placeLabel(place) : site ? t('places.siteTime', { site }) : t('places.noTime')
       return [{ workId, title, place, label, icon: 'play' }]
     }
-    const page = window.prksPdfPageNow?.(owner)
+    const shown = pictures.get(pane(owner)!)
+    const page = shown ? { page: shown.page(), label: '' } : window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []
     const place = { kind: 'page', page: page.page } as const
     return [{ workId, title, place, label: placeLabel(place, page.label), icon: 'file' }]

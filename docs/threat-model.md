@@ -340,6 +340,7 @@ updates this table.
 | Search query (`GET /api/search`) | Reader | 500 characters, 100 tokens, 50 pieces per token split at punctuation, then 400 | | `split_query` in `backend/domain/search/queries.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
 | Sound file upload (Processing) | Editor | As a PDF upload | The type is one of five sound types and the first bytes are of that format (`media_files.py`) | Stored as is; never decoded on the server. Only the browser that plays it decodes it. Served under the type of its format with `nosniff` |
+| Picture upload (Processing) | Editor | As a PDF upload | The type is one of the picture types and the first bytes are of that format (`media_files.py`) | Stored as is. Decoded only in the restricted child of `picture_tiles.py`; the browser gets JPEG tiles that PRKS made. The original is served only as a download |
 | Pasted note picture | Editor | 8 MiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | WebP, JPEG or PNG; still picture of at most 25 Mpx and 12 000 px on a side | Decoded and re-encoded in the restricted child, without metadata; the original is not kept |
 | Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes; each object's name and first bytes match its declared type (T-DOC-9) | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
@@ -349,6 +350,7 @@ updates this table.
 | Repair of a damaged PDF (`POST /api/works/{id}/pdf/repair`) | Editor | 120 s, 2 GiB address space | MuPDF | Restricted child (TB10); output in its scratch; the uploaded file stays |
 | PDF linearization | Worker | `QPDF_TIMEOUT_SECONDS`, 2 GiB address space | qpdf | Restricted child (TB10), fixed argv; qpdf is the only program it may run |
 | PDF thumbnail render | Web, on a cache miss | Scale clamp, 20 s, 2 GiB address space, 16 MiB image | MuPDF, Pillow | Restricted child (TB10); the web process only reads the image |
+| Picture of a source: its tiles and small copies | Editor (upload), web on a cache miss | 200 Mpx, 65 535 px edge, 120 s, 2 GiB address space, 1 GiB tile file | Pillow, libheif (`pi-heif`, decode only) | Restricted child (TB10); the web process reads only the tile file, whose index is checked; the original is stored unchanged and sent as an attachment |
 | Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge, 20 s | Content type and Pillow format allowlist | Fetched by the web process; decoded and re-encoded to WebP or JPEG in a restricted child (TB10) |
 | Requests waiting for a thread | Anyone | `PRKS_HTTP_THREADS` x 8, then 503 | | `asgi.py` |
 | Search, PDF reads (thumbnails, page labels, PDF writes), image fetches, metadata lookups | Reader, editor (fetches) | Per session: half the threads (2 to 6) of image fetches and of PDF reads, 2 searches, 2 lookups; a session holds the threads and waiting places with them except a reserve for other sessions (a quarter, at least two), then 429 | | `session_share.py`; per web process |
@@ -369,6 +371,7 @@ impact**.
 | Risky component | MuPDF (PyMuPDF) | C parser of untrusted PDFs | Restricted child (TB10) | #1785 |
 | Risky component | qpdf | C++ parser and writer of untrusted PDFs | Restricted child; the only program a child may run | #1785 |
 | Risky component | Pillow | C decoders of untrusted images | Restricted child; format allowlist; pixel limits; re-encode | #1785 |
+| Risky component | libheif and libde265 (`pi-heif`) | C++ decoders of untrusted HEIC pictures | The restricted child of `picture_tiles.py` only; no encoder; pixel limits | #1785 |
 | Risky component | EmbedPDF / PDFium (WebAssembly) | Browser-side PDF parser | Browser sandbox; CSP `wasm-unsafe-eval` only | #1762 |
 | Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text; every HTML sink listed by what it takes, and the legacy escaped builders cannot grow (`tests/test_frontend_html_sinks.py`) | #1780 |
 | Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |

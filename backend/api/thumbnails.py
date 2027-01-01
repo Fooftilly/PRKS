@@ -26,7 +26,7 @@ from backend.media.derived_caches import (
     prks_prune_thumbnail_page,
     prks_thumb_cache_stem,
 )
-from backend.media import pdf_thumbnail
+from backend.media import pdf_thumbnail, picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.performance import record_counter, record_span
 from backend.runtime.switches import read_switch
@@ -126,6 +126,8 @@ def thumbnail(req: Request) -> Response:
     thumb = works_api.thumbnail_fields(req, w_id)
     if not thumb:
         return error_response(404, "Work not found")
+    if thumb.get("source_kind") == "pictures":
+        return _cover(req, w_id)
     # The primary Asset's storage key, read in the same snapshot as the Work.
     pdf_filename = thumb.get("storage_locator")
     try:
@@ -154,7 +156,7 @@ def thumbnail(req: Request) -> Response:
     image = _cached(path_webp, pdf_mtime)
     if image is not None:
         _count("thumbnail_cache_hits")
-        return _image(image, "image/webp")
+        return image_answer(image, "image/webp")
     _count("thumbnail_cache_misses")
     if os.path.exists(path_webp):
         try:
@@ -203,7 +205,26 @@ def thumbnail(req: Request) -> Response:
         return error_response(404, "Work not found")
     if not image:
         return error_response(404, "Thumbnail unavailable")
-    return _image(image, f"image/{subtype}")
+    return image_answer(image, f"image/{subtype}")
+
+
+def _cover(req: Request, work_id: str) -> Response:
+    """The small copy of the first page of a source of pictures (#2371)."""
+    from backend.domain.works import pictures
+
+    name, turn = pictures.cover(*req.actor, work_id) or (None, 0)
+    return (name and small_picture(req, StorageKey(NAMESPACE_ASSET_OBJECTS, name), turn)) or error_response(
+        404, "Thumbnail unavailable")
+
+
+def small_picture(req: Request, key: StorageKey, turn: int = 0) -> Optional[Response]:
+    from backend.api.common import objects
+
+    tiles = picture_cache.open_tiles(objects(req), key, req.app.thumbs_dir)
+    if tiles is None:
+        return None
+    with tiles:
+        return image_answer(picture_tiles.small(tiles, turn), "image/jpeg")
 
 
 def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callable[[], bool]) -> Optional[Response]:
@@ -220,7 +241,7 @@ def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callab
     image = _cached(os.path.join(thumbs_root, stem + ".webp"), 0.0)
     if image is not None:
         _count("thumbnail_cache_hits")
-        return _image(image, "image/webp")
+        return image_answer(image, "image/webp")
     _count("thumbnail_cache_misses")
     try:
         with readable_path(objects(req), key) as pdf_path:
@@ -237,19 +258,19 @@ def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callab
     if not still_there():
         prks_delete_pdf_thumbnails_for_work_id(owner_id, thumbs_root)
         return None
-    return _image(found.image, f"image/{found.subtype}")
+    return image_answer(found.image, f"image/{found.subtype}")
 
 
-def _image(body: bytes, mime: str) -> Response:
+def image_answer(body: bytes, mime: str) -> Response:
     return bytes_response(200, body, mime, [attachment("thumbnail." + mime.removeprefix("image/"))])
 
 
 ROUTES = (
     route("GET", "/api/works/{work_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
-        "getWorkThumbnail", "A card-sized render of a page of the Work's PDF", "works",
+        "getWorkThumbnail", "A card-sized render of a page of the Work's PDF or pictures", "works",
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
                  media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),
-         404: plain("No such Work, no managed PDF, or the page cannot be rendered.")},
+         404: plain("No such Work, no stored PDF or pictures, or the page cannot be rendered.")},
         params=(Param("page", schema={"type": "string"},
                       description="1-based page; else the Work's thumbnail page, else 1. "
                                   "Not a number: the default. Past the last page: page 1."),))),

@@ -1,4 +1,4 @@
-"""Which bytes a sound file of each format starts with (#2370)."""
+"""Which bytes a sound file or picture of each format starts with (#2370, #2371)."""
 
 import unittest
 
@@ -10,9 +10,17 @@ HEADS = {
     "ogg": (b"OggS\0\x02\0\0\0\0\0\0",),
     "flac": (b"fLaC\0\0\0\x22\0\0\0\0",),
     "wav": (b"RIFF\x24\0\0\0WAVE",),
+    "jpg": (b"\xff\xd8\xff\xe0" + b"\0" * 8,),
+    "png": (b"\x89PNG\r\n\x1a\n\0\0\0\x0d",),
+    "webp": (b"RIFF\x24\0\0\0WEBP",),
+    "gif": (b"GIF89a" + b"\0" * 6, b"GIF87a" + b"\0" * 6),
+    "bmp": (b"BM" + b"\0" * 10,),
+    "tif": (b"II*\0" + b"\0" * 8, b"MM\0*" + b"\0" * 8),
+    "avif": (b"\0\0\0\x20ftypavif",),
+    "heic": (b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypmif1"),
 }
-OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"\xff\xd8\xff\xe0" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
-          b"\0\0\0\x18ftypheic", b"\0\0\0\x14ftypqt  ", b"<html><body>", b"\0" * 12, b"\xff", b"")
+OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
+          b"\0\0\0\x14ftypqt  ", b"<html><body>", b"\0" * 12, b"\xff", b"")
 
 
 class MediaFileTests(unittest.TestCase):

@@ -12,6 +12,8 @@ import I18nText from '../../../i18n/I18nText'
 import { siteVideo } from '../../../domain/player-sites'
 import { readTypedSource } from '../../add-source/address'
 import { asKnown, fileKind } from '../../add-source/file-kind'
+import { picturesOf } from '../../pictures/add'
+import { isPictureType } from '../../pictures/formats'
 import { refusal } from '../../add-source/refusal'
 import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { useNewFileState } from './state'
@@ -19,6 +21,8 @@ import { useNewFileState } from './state'
 const emit = defineEmits<{
   /** A PDF or a sound file. */
   file: [file: File]
+  /** One or more pictures, in the order of their names. */
+  pictures: [files: File[]]
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
   video: [url: string]
@@ -44,6 +48,7 @@ let picks = 0
 
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
+  { icon: 'image', label: 'addSource.kind.pictures' },
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
@@ -88,11 +93,20 @@ async function take(files: readonly File[]): Promise<void> {
   forget()
   const [file] = files
   if (!file) return
-  if (files.length > 1) return emit('files', [...files])
+  if (files.length > 1) {
+    const { pictures, others } = await picturesOf(files)
+    if (pick !== picks) return
+    if (others.length) emit('files', [...files])
+    else emit('pictures', pictures)
+    return
+  }
   const found = await fileKind(file)
   if (pick !== picks) return
   const why = refusal(found, file.name)
-  if (!why) return emit('file', asKnown(file, found))
+  if (!why) {
+    const known = asKnown(file, found)
+    return isPictureType(known.type) ? emit('pictures', [known]) : emit('file', known)
+  }
   state.errors.file = why()
   zone.value?.focus()
 }

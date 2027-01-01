@@ -320,6 +320,7 @@ class BoundaryGuardTests(unittest.TestCase):
         "backend/pdf/pdf_repair.py",
         "backend/media/pdf_thumbnail.py",
         "backend/media/person_image.py",
+        "backend/media/picture_tiles.py",
     }
     # In-process parsers: each runs only in its own module's child entry point.
     IN_PROCESS = {
@@ -331,6 +332,7 @@ class BoundaryGuardTests(unittest.TestCase):
         "backend.pdf.pdf_repair": {"_repair"},
         "backend.media.pdf_thumbnail": {"render"},
         "backend.media.person_image": {"decode_and_transcode"},
+        "backend.media.picture_tiles": {"write_tiles"},
     }
     # Runs mount and filesystem tools on the operator's own paths, never on a document.
     SUBPROCESS_MODULES = {"backend/runtime/restricted_process.py", "backend/storage/root_binding.py"}
@@ -355,7 +357,7 @@ class BoundaryGuardTests(unittest.TestCase):
                 names = ([a.name for a in node.names] if isinstance(node, ast.Import)
                          else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
                 for name in names:
-                    if name.split(".")[0] in ("pymupdf", "fitz", "PIL"):
+                    if name.split(".")[0] in ("pymupdf", "fitz", "PIL", "pi_heif"):
                         with self.subTest(module=rel):
                             self.assertIn(rel, self.PARSER_MODULES)
 

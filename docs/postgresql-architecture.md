@@ -667,6 +667,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Annotations | `annotations` L | `geometry jsonb`; `marked_text`, the text a highlight covers; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
+| Pictures | `picture_pages` L | One row per picture of a Work (#2371): its place in the order, how it is turned, and its file name. The tiles of the viewer are a cache of the server, made again when they are missing. All rows follow the Asset through a merge and are in a backup |
 | Pinned places | `pin_lists` L | One row per member (#2388): the records at the top of the sidebar, in their order. A change names one record and has a key, so one that comes twice counts once. A record that is gone is left out, a merge moves the pin to the record that stays, and it is in a backup |
 | Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
@@ -2634,8 +2635,8 @@ the `processing-items` operations of `docs/api/openapi.json`.
    deleted marker as `PROCESSING_ITEM_DELETED`. A replay never recreates
    an item the user removed or imported.
 3. Otherwise stream the body into a fresh key through `put_new` with a
-   bounded buffer: the first bytes must be `%PDF-`, or those of the sound
-   format that `Content-Type` names (`media_files.py`), the body must match
+   bounded buffer: the first bytes must be `%PDF-`, or those of the sound or
+   picture format that `Content-Type` names (`media_files.py`), the body must match
    `Content-Length` and stay under the upload cap, and the backend hashes
    and syncs it before publishing (§11.2). Nothing is linearized.
 4. One Library command adopts the key (§11.2) and inserts the item and its

@@ -104,6 +104,25 @@ describe('the page where a PDF opens', () => {
     expect(open({ page: 7, read_at: at(0) })).toMatchObject({ page: 31 })
   })
 
+  it('gets its new number when only the order of the pictures changed', async () => {
+    save(3)
+    await settled()
+    expect(open({ page: 2, read_at: at(0).replace('000Z', '001Z') })!.page).toBe(2)
+  })
+
+  it('names its picture until the server has it, and then takes the number of the server', async () => {
+    offline()
+    window.prksReadingPlaces!.save(FILE, { page: 2, picture: 'B' }, Date.now())
+    await settled()
+    expect(open({ page: 1, read_at: at(-60) })).toMatchObject({ page: 2, picture: 'B' })
+    answer = () => kept(3, 1)
+    goOnline('online')
+    await settled()
+    expect(sent.at(-1)!.url).toBe('/api/assets/B/reading-place')
+    expect(open(null)!.page).toBe(3)
+    expect(open(null)!.picture).toBeUndefined()
+  })
+
   it('is not moved by opening the file or by a change of the zoom', async () => {
     save(1, null)
     await settled()

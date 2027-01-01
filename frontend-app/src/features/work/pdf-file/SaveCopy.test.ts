@@ -156,10 +156,12 @@ describe('a copy of an outside source for a Work without a PDF', () => {
     await press('[data-prks-save-copy-open]')
     expect(wrapper.text()).toContain('No program may download this PDF from Paper Vault')
     expect(wrapper.find('[data-prks-save-copy-now]').exists()).toBe(false)
-    await wrapper.trigger('drop', { dataTransfer: { files: [new File(['ID3'], 'a.mp3', { type: 'audio/mpeg' })], types: ['Files'] } })
-    await flushPromises()
-    expect(to('/api/processing-items')).toEqual([])
-    expect(wrapper.get('[data-prks-save-copy-error]').text()).toContain('This is a recording')
+    for (const other of [new File(['ID3'], 'a.mp3', { type: 'audio/mpeg' }), new File(['x'], 'a.jpg', { type: 'image/jpeg' })]) {
+      await wrapper.trigger('drop', { dataTransfer: { files: [other], types: ['Files'] } })
+      await flushPromises()
+      expect(to('/api/processing-items')).toEqual([])
+      expect(wrapper.get('[data-prks-save-copy-error]').text()).toContain('This is not a PDF')
+    }
     await wrapper.trigger('drop', { dataTransfer: { files: [new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' })], types: ['Files'] } })
     await flushPromises()
     expect(to(IMPORT)[0]!.body).toEqual({ work_id: 'W1', revision: 0, saved_from: { source: 'vault', id: 'abc.12', version: '', rights: 'public' } })

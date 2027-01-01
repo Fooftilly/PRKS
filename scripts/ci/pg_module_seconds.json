@@ -96,6 +96,7 @@
   "tests.pg.test_people_schema": 1.8,
   "tests.pg.test_people_sync": 14.1,
   "tests.pg.test_person_merge": 5.9,
+  "tests.pg.test_pictures": 15.0,
   "tests.pg.test_pins": 10.2,
   "tests.pg.test_playlists": 12.6,
   "tests.pg.test_playlists_sync": 7.8,

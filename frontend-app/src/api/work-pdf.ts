@@ -2,6 +2,7 @@
  * The file of a Work: its first PDF, another one in its place, and a readable copy of a damaged one.
  * A write waits for the writes before it, such as an export of the reader.
  */
+import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
@@ -99,7 +100,7 @@ export const saveSourceCopy = (workId: string, pdf: SourcePdf, attempt: CopyAtte
 
 /** Give a Work a PDF that a person downloaded from an outside source. */
 export async function saveOwnCopy(workId: string, file: File, from: SavedFrom, attempt: CopyAttempt): Promise<void> {
-  if (isSoundType(file.type)) throw new CopyRefused(() => t('addSource.refused.itemSound'))
+  if (isSoundType(file.type) || isPictureType(file.type)) throw new CopyRefused(() => t('addSource.refused.itemNotPdf'))
   return takeCopy(workId, attempt, () => uploadProcessingItem(file, attempt.key), from.source, from)
 }
 

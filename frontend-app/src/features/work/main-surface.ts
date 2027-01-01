@@ -1,4 +1,5 @@
 import type { RelSummaryPart } from '../../components/relSummary'
+import type { WorkPictures } from '../pictures/pages'
 import type { WorkSound } from '../sound/recordings'
 import type { WorkVideoSource } from './video-embed'
 
@@ -9,7 +10,7 @@ import type { WorkVideoSource } from './video-embed'
  * mount into the anchor afterwards.
  */
 
-export type WorkMainSurfaceKind = 'pdf' | 'video' | 'audio' | 'empty'
+export type WorkMainSurfaceKind = 'pdf' | 'video' | 'audio' | 'pictures' | 'empty'
 
 export interface WorkMainSurfaceModel {
   workId: string
@@ -22,6 +23,7 @@ export interface WorkMainSurfaceModel {
   relSummaryParts: RelSummaryPart[]
   video: WorkVideoSource | null
   sound: WorkSound | null
+  pictures: WorkPictures | null
   /** The day or the year of the file. */
   dated: string
   /** "May I quote this?", as the user wrote it. */

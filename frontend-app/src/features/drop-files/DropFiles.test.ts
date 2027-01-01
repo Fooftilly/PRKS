@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { takeStart } from '../add-by-identifier/start'
@@ -51,12 +51,41 @@ it('says what a drop on a folder does, and does it', async () => {
   expect(said()).toEqual(['Drop to add 3 PDFs', 'They go to Files for Processing with the folder “Harbour” filled in.'])
   await send('drop', [PDF, PDF, PDF])
   expect(said()).toEqual([])
+  await vi.waitFor(() => { expect(take).toHaveBeenCalled() })
   expect(take).toHaveBeenCalledExactlyOnceWith({ files: [PDF, PDF, PDF], folderId: 'F-1' })
   await send('dragover', [TEXT])
   expect(said()).toEqual(['Drop to add 1 file', 'New File opens for it with the folder “Harbour” filled in.'])
   await send('drop', [TEXT])
   expect(openModal).toHaveBeenCalledExactlyOnceWith('work-modal')
   expect(takeStart()).toEqual({ files: [TEXT], folderId: 'F-1' })
+})
+
+it('opens New File for several pictures: they are one source', async () => {
+  const pictures = ['2.png', '1.png'].map((name) => new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], name, { type: 'image/png' }))
+  await send('dragover', pictures)
+  expect(said()).toEqual(['Drop to add 2 pictures as one source', 'New File opens for it with the folder “Harbour” filled in.'])
+  await send('drop', pictures)
+  await vi.waitFor(() => { expect(openModal).toHaveBeenCalledExactlyOnceWith('work-modal') })
+  expect(take).not.toHaveBeenCalled()
+  route = { name: 'processing-files' }
+  await send('dragover', pictures)
+  expect(said()).toEqual(['Drop to add 2 files', 'They go to Files for Processing.'])
+})
+
+it('leaves the New File alone that opened while several files were read', async () => {
+  const pictures = ['1.png', '2.png'].map((name) => new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], name, { type: 'image/png' }))
+  await send('drop', pictures)
+  await send('drop', [PDF])
+  await flushPromises()
+  expect(openModal).toHaveBeenCalledOnce()
+  expect(takeStart()).toEqual({ files: [PDF], folderId: 'F-1' })
+
+  vi.stubGlobal('prksAnyModalOpen', () => true)
+  await send('drop', pictures)
+  await send('drop', [TEXT, PDF])
+  await flushPromises()
+  expect(openModal).toHaveBeenCalledOnce()
+  expect(take).not.toHaveBeenCalled()
 })
 
 it('queues a single file on Files for Processing', async () => {
@@ -69,7 +98,7 @@ it('queues a single file on Files for Processing', async () => {
 it('opens Files for Processing in the pane that the files were dropped on', async () => {
   stop()
   await send('drop', [PDF, PDF])
-  expect(window.prksNavigate).toHaveBeenCalledExactlyOnceWith('#/processing-files', { tabId: 'T1' })
+  await vi.waitFor(() => expect(window.prksNavigate).toHaveBeenCalledExactlyOnceWith('#/processing-files', { tabId: 'T1' }))
   stop = receiveForProcessing(take)
 })
 

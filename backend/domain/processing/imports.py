@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects.media_files import PICTURES
 from backend.domain.processing import items, uploads
 from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import StorageBackend
@@ -80,13 +81,14 @@ class NewIds:
     asset_id: str
     folder_id: str  # used only when "Uncategorized" must be created
     person_ids: Sequence[str] = ()  # one for each of ``Chosen.new_people``
+    page_asset_ids: Sequence[str] = ()  # one for each of ``Chosen.page_items``
 
     @classmethod
-    def mint(cls, new_people: int = 0) -> NewIds:
+    def mint(cls, new_people: int = 0, pages: int = 0) -> NewIds:
         from backend.domain.entity_ids import generate
 
         return cls(generate("W"), generate("MF"), generate("AS"), generate("F"),
-                   tuple(generate("P") for _ in range(new_people)))
+                   tuple(generate("P") for _ in range(new_people)), tuple(generate("AS") for _ in range(pages)))
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,7 @@ class Chosen:
     tag_ids: Sequence[str] = ()
     new_people: Sequence[NewPerson] = ()
     work_id: Optional[str] = None  # the Work that takes the file; None: a new Work
+    page_items: Sequence[tuple[str, int]] = ()  # the further pages after the item's own: an item and its revision
     saved_from: Optional[SavedFrom] = None  # where the person says the PDF is from (``by_hand``)
 
     def digest(self) -> Optional[str]:
@@ -127,7 +130,8 @@ class Chosen:
         chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids),
                   [[one.first_name, one.last_name, [[c.position, c.role_type, c.credit_name] for c in one.credits]]
                    for one in self.new_people], self.work_id,
-                  None if self.saved_from is None else asdict(self.saved_from)]
+                  None if self.saved_from is None else asdict(self.saved_from),
+                  *([[page_id for page_id, _ in self.page_items]] if self.page_items else [])]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -164,7 +168,65 @@ def _file_of(row: dict[str, Any]) -> Any:
     return commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
         origin="processing_import", ingest_sha256=str(row["sha256"]), media_format=row["media_format"],
+        name=str(row["original_filename"]),
         saved_from=None if saved_from is None else SavedFrom(**saved_from), saved_at=row["created_at"])
+
+
+def _done(scope: LibraryScope, item_id: str, work_id: str, choice: Optional[str]) -> None:
+    scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
+    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": choice})
+
+
+def _further_pages(scope: LibraryScope, item_id: str, first: dict[str, Any],
+                   page_items: Sequence[tuple[str, int]]) -> list[dict[str, Any]]:
+    """The items of the further pages, locked in the order of their ids.
+
+    Refused unless each is a ``ready`` picture that nobody edited: its draft is dropped.
+    """
+    if not page_items:
+        return []
+    revisions = dict(page_items)
+    if len({item_id, *revisions}) != len(page_items) + 1:
+        raise ValueError("page_items names an item twice.")
+    found: dict[str, dict[str, Any]] = {}
+    for page_id in sorted(revisions):
+        locked = items.lock_for_status(scope, page_id)
+        if locked is None:
+            raise items.Refused(items.NOT_FOUND)
+        if locked["status"] != items.READY:
+            raise items.Refused(items.ITEM_DELETED if locked["status"] == items.DELETED else items.ITEM_IMPORTED,
+                                items.item(scope, page_id))
+        if locked["revision"] != revisions[page_id]:
+            raise items.Refused(items.PAGE_CHANGED, items.item(scope, page_id))
+        found[page_id] = {**dict(scope.execute(_ITEM_SQL, {"item_id": page_id}).fetchone() or {}), "id": page_id}
+    pages = [found[page_id] for page_id, _ in page_items]
+    if any(page["media_format"] not in PICTURES for page in (first, *pages)):
+        raise ValueError("Only pictures can be the pages of one source.")
+    return pages
+
+
+def _same_pages(scope: LibraryScope, item_id: str, work_id: str, page_items: Sequence[tuple[str, int]]) -> None:
+    """A repeated import has changed nothing only when its further pages are in the Work too."""
+    for page_id in sorted(dict(page_items)):
+        page = items.lock_for_status(scope, page_id)
+        if page is None:
+            raise items.Refused(items.NOT_FOUND)
+        if page["status"] != items.IMPORTED or str(page["imported_work_id"]) != work_id:
+            raise items.Refused(items.ITEM_IMPORTED, items.item(scope, item_id))
+
+
+def _add_pages(scope: LibraryScope, storage: StorageBackend, work_id: str, ids: NewIds,
+               pages: Sequence[dict[str, Any]]) -> None:
+    from backend.domain.works import commands
+
+    if not pages:
+        return
+    files = [(asset_id, _file_of(page)) for asset_id, page in zip(ids.page_asset_ids, pages, strict=True)]
+    refused = commands.add_pages(scope, work_id, files, storage)
+    if refused is not None:
+        raise items.Refused(refused, items.item(scope, pages[0]["id"]))
+    for page in pages:
+        _done(scope, page["id"], work_id, None)
 
 
 def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
@@ -176,8 +238,7 @@ def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, id
     if refused is not None:
         code = items.WORK_NOT_FOUND if refused == commands.WORK_NOT_FOUND else refused
         raise items.Refused(code, items.item(scope, item_id))
-    scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
-    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": choice})
+    _done(scope, item_id, work_id, choice)
     (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
     return Imported(item_id, work_id, str(work["title"]), False)
 
@@ -216,9 +277,12 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     ``WORK_HAS_FILE`` when it has a file or a video, and with
     ``PROCESSING_ITEM_IMPORTED`` for an item that went to another Work.
 
-    A sound is never the PDF of an outside source: ``PROCESSING_NOT_A_PDF``.
+    Further items are the next pages of a source of pictures: all of them
+    are imported as the one Work, or none.
 
-    Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
+    Only a PDF can be the PDF of an outside source: ``PROCESSING_NOT_A_PDF``.
+
+    Lock order: the item ``FOR UPDATE``, the items of further pages by id, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
     and the filing's own orders. Refused with ``NOT_FOUND``,
     ``PROCESSING_ITEM_DELETED``, or ``IMPORTED_WORK_DELETED`` for an
@@ -246,18 +310,22 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         work_id = str(locked["imported_work_id"])
         if chosen.work_id not in (None, work_id):
             raise items.Refused(items.ITEM_IMPORTED, items.item(scope, item_id))
+        _same_pages(scope, item_id, work_id, chosen.page_items)
         (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
         return Imported(item_id, work_id, str(work["title"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    further = _further_pages(scope, item_id, dict(row), chosen.page_items)
     if chosen.saved_from is not None and row["media_format"] is not None:
         raise items.Refused(uploads.NOT_A_PDF, items.item(scope, item_id))
     if row["saved_from"] is None and chosen.saved_from is not None:
         row = {**row, "saved_from": asdict(chosen.saved_from)}
     if chosen.work_id is not None:
-        return _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
+        given = _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
+        _add_pages(scope, storage, chosen.work_id, ids, further)
+        return given
     folder_id = chosen.folder_id
     if folder_id and not folders.share(scope, folder_id):
         raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))
@@ -286,8 +354,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     for tag in staged_tags:
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
     folders.file_new_work(scope, work_id, filed)
-    scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
-    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": chosen.digest()})
+    _done(scope, item_id, work_id, chosen.digest())
+    _add_pages(scope, storage, work_id, ids, further)
     return Imported(item_id, work_id, new.title, True)
 
 

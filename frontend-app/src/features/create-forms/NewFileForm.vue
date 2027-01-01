@@ -39,7 +39,7 @@ import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
 import type { ProcessingItemPdf } from '../../api/processing-items'
 import { newRequestId } from '../../api/request-id'
 import { savedFrom } from '../../api/sources'
-import type { PdfOrigin } from '../../api/works-create'
+import type { PdfOrigin, PdfUploadKeys } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
 import { animationsReduced } from '../../motion'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
@@ -215,7 +215,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -248,7 +248,8 @@ function readDraft(): NewFileDraft {
   const ofItem = keep.value === 'pdf' ? sourcePdf.value : keep.value === 'file' ? itemFile.value : null
   return {
     kind: state.kind.value,
-    pdf: item ? ofItem : state.pdf.value,
+    pdf: item ? ofItem : state.kind.value === 'pictures' ? state.pictures.value[0] ?? null : state.pdf.value,
+    furtherPages: state.kind.value === 'pictures' ? state.pictures.value.slice(1) : [],
     savedFrom: item && keep.value === 'file' ? savedFrom(item) : null,
     pdfMissing: !!item && keep.value === 'file' && !itemFile.value,
     player: item && keep.value === 'player' ? { url: itemAddress(), picture: item.picture_url } : null,
@@ -287,6 +288,14 @@ function readDraft(): NewFileDraft {
 
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
 const uploadKeys = pdfUploadKeys(newRequestId)
+/** The same for each picture of a source: they are sent together. */
+const pictureKeys = new WeakMap<File, ReturnType<typeof pdfUploadKeys>>()
+function keysOf(opening: string, file: PdfOrigin): PdfUploadKeys {
+  if (state.kind.value !== 'pictures' || !(file instanceof File)) return uploadKeys(opening, file)
+  let keys = pictureKeys.get(file)
+  if (!keys) pictureKeys.set(file, keys = pdfUploadKeys(newRequestId))
+  return keys(opening, file)
+}
 
 /** The fields somebody typed in since the PDF was chosen: an emptied field stays empty. */
 const typed = new Set<string>()
@@ -512,7 +521,7 @@ async function onSave(): Promise<void> {
       offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
       waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
       waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
-      uploadKeys: (file: PdfOrigin) => uploadKeys(opening, file),
+      uploadKeys: (file: PdfOrigin) => keysOf(opening, file),
       createPdfWork: createWorkFromPdf,
       showSameFile: (itemId, keys) => {
         details.keep(keys)

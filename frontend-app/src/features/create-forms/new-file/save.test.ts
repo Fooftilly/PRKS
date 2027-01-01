@@ -30,6 +30,7 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
   return {
     kind: 'pdf',
     pdf: new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' }),
+    furtherPages: [],
     savedFrom: null,
     pdfMissing: false,
     player: null,
@@ -479,6 +480,18 @@ describe('saveNewFile', () => {
       expect(r.opened).toEqual([])
       expect(r.requests.map(({ url }) => url)).toEqual(['/api/processing-items/from-source'])
     }
+  })
+
+  it('names the picture that was refused, and says where the ones before it are', async () => {
+    const [one, two] = ['1.jpg', '2.jpg'].map((name) => new File(['x'], name, { type: 'image/jpeg' })) as [File, File]
+    const r = recorder({}, draft({ kind: 'pictures', pdf: one, furtherPages: [two] }))
+    let sent = 0
+    fakeQueue(r, (method, url) => method === 'POST' && url === '/api/processing-items' && ++sent === 2
+      ? Promise.resolve(json(415, { error: 'PROCESSING_NOT_THE_PICTURE', code: 'PROCESSING_NOT_THE_PICTURE', message: 'The upload is not the kind of picture that it was sent as.' }))
+      : null)
+    await saveNewFile(r.deps)
+    expect(r.status.at(-1)).toMatch(/^“2\.jpg”: The upload is not the kind of picture.* The pictures that were sent stay in Files for Processing\./)
+    expect(r.opened).toEqual([])
   })
 
   it('says that the Library has the file, and wants the PDF that a person downloads', async () => {

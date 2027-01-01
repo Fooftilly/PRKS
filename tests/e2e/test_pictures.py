@@ -1,0 +1,225 @@
+"""Pictures as one source (#2371): adding them together, their order, the zoom, and the original."""
+from __future__ import annotations
+
+import io
+import os
+import re
+import unittest
+
+from tests.e2e.fixtures import seed_playlists_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.library_store import library_for
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+COLORS = {"red": (200, 30, 30), "green": (30, 160, 30), "blue": (30, 30, 200)}
+#: The color in the middle of the viewer, by the nearest of COLORS.
+_MIDDLE = """() => {
+    const canvas = document.querySelector('.work-pictures__view canvas');
+    if (!canvas || !canvas.width) return '';
+    const [r, g, b, a] = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    return a < 255 ? '' : r > g && r > b ? 'red' : g > b ? 'green' : 'blue';
+}"""
+
+
+def _picture(color: str, size: tuple[int, int] = (1200, 1600), format: str = "JPEG") -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", size, COLORS[color]).save(out, format=format)
+    return out.getvalue()
+
+
+def _files(**colors: str) -> list[dict]:
+    return [{"name": f"{name.replace('_', ' ')}.jpg", "mimeType": "image/jpeg", "buffer": _picture(color)} for name, color in colors.items()]
+
+
+class PictureTests(unittest.TestCase):
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_playlists_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(self.context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.now = self.page.locator("[data-page-now]")
+
+    def shows(self, color: str) -> None:
+        self.page.wait_for_function(f"color => ({_MIDDLE})() === color", arg=color)
+
+    def choose(self, files: list[dict]) -> None:
+        page = self.page
+        page.locator("#prks-ribbon-new-file").click()
+        with page.expect_file_chooser() as chooser:
+            page.locator("#work-modal").get_by_role("button", name="choose").click()
+        chooser.value.set_files(files)
+        page.locator("#work-modal [data-page-strip]").wait_for()
+
+    def create(self) -> str:
+        self.page.locator("#save-work-btn").click()
+        self.page.locator(".work-pictures").wait_for()
+        return self.page.evaluate("() => String(prksFocusedEntity('work').id)")
+
+    def pages(self, work: str) -> list[str]:
+        return [row["name"] for row in library_for(self.server).query(
+            "SELECT p.name, a.work_id FROM prks.picture_pages p JOIN prks.assets a ON a.id = p.asset_id ORDER BY p.position") if row["work_id"] == work]
+
+    def menu(self, name: str) -> None:
+        self.page.locator("[data-page-menu]").click()
+        self.page.get_by_role("menuitem", name=name).click()
+
+    def test_several_photos_become_one_source_in_the_right_order(self) -> None:
+        page = self.page
+        self.choose(_files(scan_10="blue", scan_1="red", scan_2="green"))
+        form = page.locator("#work-modal")
+        form.get_by_text("3 pictures as one source").wait_for()
+        self.assertEqual(page.locator("#work-title").input_value(), "scan 1")
+        self.assertEqual(form.locator("[data-page]").evaluate_all("all => all.map(one => one.title)"), ["scan 1.jpg", "scan 2.jpg", "scan 10.jpg"])
+        form.locator("[data-picture-later]").click()
+        work = self.create()
+        self.assertEqual(self.pages(work), ["scan 2.jpg", "scan 1.jpg", "scan 10.jpg"])
+        self.now.get_by_text("Page 1 of 3").wait_for()
+        self.shows("green")
+        page.locator("[data-picture-view]").focus()
+        page.keyboard.press("PageDown")
+        self.shows("red")
+        page.keyboard.press("PageDown")
+        self.shows("blue")
+        page.keyboard.press("1")
+        page.locator("[data-zoom]", has_text="100%").wait_for()
+        page.keyboard.press("0")
+        page.locator("[data-zoom]:not(:text-is('100%'))").wait_for()
+        # The file opens again at the page where the reader stopped.
+        page.reload()
+        self.now.get_by_text("Page 3 of 3").wait_for()
+        self.assertEqual(library_for(self.server).query("SELECT count(*) AS n FROM prks.processing_items WHERE status = 'ready'")[0]["n"], 0)
+
+    def test_pages_are_added_ordered_turned_and_deleted(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        work = self.create()
+        strip = page.locator(".work-pictures [data-page-strip]")
+        with page.expect_file_chooser() as chooser:
+            strip.get_by_role("button", name="Add pages").click()
+        chooser.value.set_files(_files(c="blue"))
+        self.now.get_by_text("Page 3 of 3").wait_for()
+        self.shows("blue")
+        # The last page is dragged before the first one.
+        first, last = strip.locator("[data-page]").nth(0).bounding_box(), strip.locator("[data-page]").nth(2).bounding_box()
+        with page.expect_response(lambda one: one.url.endswith("/pages") and one.ok):
+            page.mouse.move(last["x"] + 20, last["y"] + 20)
+            page.mouse.down()
+            page.mouse.move(last["x"] - 20, last["y"] + 20, steps=4)
+            page.mouse.move(first["x"] + 4, first["y"] + 20, steps=4)
+            page.mouse.up()
+        self.now.get_by_text("Page 1 of 3").wait_for()
+        self.assertEqual(self.pages(work), ["c.jpg", "a.jpg", "b.jpg"])
+        page.get_by_role("button", name="Turn right").click()
+        page.wait_for_function("() => { const one = document.querySelector('[aria-current=page] img'); return one.naturalWidth > one.naturalHeight; }")
+        self.menu("Move after the page on the right")
+        self.now.get_by_text("Page 2 of 3").wait_for()
+        self.menu("Delete page")
+        page.locator("#prks-modal-confirm-ok").click()
+        self.now.get_by_text("Page 2 of 2").wait_for()
+        self.assertEqual(self.pages(work), ["a.jpg", "b.jpg"])
+        self.shows("green")
+
+    def test_the_original_is_downloaded_unchanged(self) -> None:
+        page = self.page
+        data = _picture("red", (40, 30), "TIFF")
+        self.choose([{"name": "Pismo č.tif", "mimeType": "image/tiff", "buffer": data}])
+        work = self.create()
+        self.shows("red")
+        with page.expect_download() as download:
+            self.menu("Download the original")
+        self.assertEqual(download.value.suggested_filename, "Pismo č.tif")
+        with open(download.value.path(), "rb") as file:
+            self.assertEqual(file.read(), data)
+        # A link to the page, from the notes toolbar of the same file.
+        page.evaluate("() => { location.hash = '#/recent'; }")
+        page.locator(f".project-card--work-card[data-work-id='{work}'] .work-card__thumb img").wait_for()
+
+    def test_a_picture_that_cannot_be_read_is_named_and_can_be_left_out(self) -> None:
+        page = self.page
+        broken = {"name": "b.jpg", "mimeType": "image/jpeg", "buffer": _picture("red")[:2000]}
+        self.choose([*_files(a="red", c="blue"), broken])
+        page.locator("#save-work-btn").click()
+        page.locator("#upload-status-msg", has_text="“b.jpg”: PRKS cannot read this picture.").wait_for()
+        page.locator("#work-modal [data-page]").nth(1).click()
+        page.locator("[data-picture-remove]").click()
+        self.assertEqual(self.pages(self.create()), ["a.jpg", "c.jpg"])
+
+    def test_a_reader_looks_and_changes_nothing(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        library_for(self.server).execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.reload()
+        self.shows("red")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        self.assertEqual(page.locator(".work-pictures [data-prks-edit]:visible").count(), 0)
+
+    def test_without_a_connection_it_says_so_and_comes_back(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        self.context.set_offline(True)
+        page.get_by_role("button", name="Next page").click()
+        page.get_by_text("PRKS could not get the picture. Check the connection.").wait_for()
+        self.context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.shows("green")
+
+    def test_a_part_that_does_not_come_offers_retry(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        tiles = re.compile(r"/picture/\d+/\d+/\d+")
+        self.context.route(tiles, lambda route: route.fulfill(status=500))
+        page.get_by_role("button", name="Next page").click()
+        problem = page.locator(".work-pictures__problem")
+        problem.wait_for()
+        self.context.unroute(tiles)
+        problem.get_by_role("button", name="Retry").click()
+        self.shows("green")
+        page.get_by_role("button", name="Previous page").click()
+        page.get_by_role("button", name="Next page").click()
+        page.get_by_role("button", name="Previous page").click()
+        self.shows("red")
+        self.assertEqual(problem.count(), 0)
+
+    def test_a_note_leads_to_a_page(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        work = self.create()
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        page.goto(self.server.origin + f"/#/works/{work}")
+        self.shows("red")
+        page.evaluate("""work => {
+            const link = document.createElement('a');
+            link.href = '#/works/' + work; link.dataset.prksPlace = 'page=2'; link.textContent = 'page 2'; link.id = 'to-page';
+            document.querySelector('.work-notes-pane').append(link);
+        }""", work)
+        page.locator("#to-page").click()
+        self.shows("green")
+
+
+if __name__ == "__main__":
+    unittest.main()

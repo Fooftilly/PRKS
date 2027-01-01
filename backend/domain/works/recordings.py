@@ -108,7 +108,7 @@ class MarkChanged(Exception):
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     """The recording of a Work's core row (``projection.work_core``), with its marks; None for another file."""
     media_format = core["media_format"]
-    if media_format is None:
+    if core["source_kind"] != "audio":
         return None
     bars = _bars(scope, core["primary_asset_id"])
     return {

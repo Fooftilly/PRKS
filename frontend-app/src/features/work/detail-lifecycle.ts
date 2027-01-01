@@ -10,6 +10,7 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
+import { picturesOfWork } from '../pictures/pages'
 import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
@@ -197,6 +198,7 @@ export async function mountWorkDetail(
     ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
     sound: described.kind === 'audio' ? soundOfWork(current) : null,
+    pictures: described.kind === 'pictures' ? picturesOfWork(current) : null,
   })
   shells.set(ctx, shell)
 
