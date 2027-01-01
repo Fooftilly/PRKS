@@ -55,6 +55,7 @@ class PlaceElsewhere(BaseModel):
 
 
 class MapPlace(PlaceElsewhere):
+    number: int = Field(description="The number of the place on its page.")
     comment: str
 
 

@@ -21,7 +21,7 @@ import { addPages, importSent, PAGES_MAX, PagesNotRead, PagesUnsure, pictureRefu
 import LibraryLine from './LibraryLine.vue'
 import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
-import { mapPlacesChanged } from './map-places'
+import { mapPlacesChanged, mapsOfSame } from './map-places'
 import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
@@ -318,7 +318,8 @@ async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unkno
   unread.value = false
   unsure.value = null
   // The other maps name the pages of the places that they share with these.
-  const others = new Set(pages.flatMap(({ regions: own }) => own.flatMap(({ same }) => same.map(({ work_id: id }) => id))))
+  const shared = mapsOfSame(pages.flatMap(({ regions: own }) => own))
+  const others = shared instanceof Promise ? await shared : shared
   others.delete(props.workId)
   try {
     putPages(props.workId, await run())

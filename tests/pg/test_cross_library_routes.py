@@ -620,6 +620,8 @@ CASES.update({
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
     "GET /api/map-places": (Case(query={"kind": "person", "id": "@picture.person"}, shows="@picture.name"),
+                            Case(query={"kind": "place", "id": "@picture.place"}, shows="@picture.twin",
+                                 setup=_link("PUT", "/api/assets/@picture/regions/@picture.place/same", {"region_id": "@picture.twin"})),
                             Case(shows="@picture.name")),
     "GET /api/highlights": (
         Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
