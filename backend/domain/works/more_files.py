@@ -89,6 +89,13 @@ _ROLE_SQL: LiteralString = """
 UPDATE prks.assets SET role = %(role)s, manifestation_id = %(manifestation_id)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
+# The player of the item whose PDF the file is: it stays on the Manifestation of that PDF.
+_REPLACED_SQL: LiteralString = """
+UPDATE prks.assets AS old SET manifestation_id = %(manifestation_id)s, updated_at = now()
+FROM prks.assets AS new
+WHERE new.library_id = %(library_id)s AND new.id = %(asset_id)s AND old.library_id = new.library_id
+  AND old.id = new.supersedes_asset_id AND old.manifestation_id <> %(manifestation_id)s
+"""
 _MAIN_SQL: LiteralString = """
 UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
@@ -272,6 +279,7 @@ def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, 
             scope.execute(_KEEP_NAME_SQL, {"asset_id": row["asset_id"], "title": " ".join(str(row["title"] or "").split())[:200]})
             scope.execute(_ROLE_SQL, {**ids, "asset_id": row["asset_id"], "role": "attachment"})
         scope.execute(_ROLE_SQL, {**ids, "asset_id": asset_id, "role": "document"})
+        scope.execute(_REPLACED_SQL, {**ids, "asset_id": asset_id})
         scope.execute(_MAIN_SQL, {**ids, "asset_id": asset_id})
         key = source_rules.scope_key(work_id)
         revisions.lock(scope, source_rules.SCOPE_TYPE, key)

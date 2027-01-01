@@ -324,6 +324,24 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertGreater(now["changed"], before)
         self.ok(self.remove(moved["asset_id"]))
 
+    def test_a_pdf_that_took_the_place_of_a_player_becomes_the_main_file_after_a_merge(self) -> None:
+        other = self.create_pdf_work("The same book", "", "harbour copy.pdf", data=pdf_bytes("A copy"))["id"]
+        saved, player = self.shown(other)["primary_asset_id"], f"AS-{uuid.uuid4().hex.upper()}"
+        self.sql("INSERT INTO prks.assets (library_id, id, work_id, manifestation_id, kind, provider, provider_id, url) "
+                 "SELECT library_id, %s, work_id, manifestation_id, 'external_stream', 'internet_archive', 'harbour', "
+                 "'https://archive.org/details/harbour' FROM prks.assets WHERE id = %s", (player, saved))
+        self.sql("UPDATE prks.assets SET supersedes_asset_id = %s WHERE id = %s", (player, saved))
+        newer = self.added(pdf_bytes("A better copy"), "better.pdf", PDF, work=other)
+        self.ok(self.main_file(newer["asset_id"], saved, work=other))
+        with self.acting() as ctx:
+            plan = work_commands.merge_preview(self.db, ctx, other, self.work)
+            work_commands.merge_works(self.db, ctx, other, self.work, plan["plan_token"],
+                                      {name: "target" for name in plan["choices"]}, key("POST /api/works/{work_id}/merge"))
+        self.ok(self.main_file(saved, self.main))
+        self.assertEqual(self.shown()["primary_asset_id"], saved)
+        self.assertEqual(self.sql("SELECT supersedes_asset_id FROM prks.assets WHERE id = %s", (saved,)),
+                         [{"supersedes_asset_id": player}])
+
     def test_a_merge_never_makes_more_files_than_a_source_holds(self) -> None:
         self.added()
         other = self.create_work("The same book")["id"]
