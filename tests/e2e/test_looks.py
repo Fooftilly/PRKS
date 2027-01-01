@@ -18,7 +18,7 @@ PROJECT_BUTTON = '[data-prks-role="project-look"]'
 WINDOW = '#look-modal[data-prks-dialog-ready]'
 TAB_ICON = '.prks-workspace-tab__activate[aria-selected="true"] .prks-workspace-tab__icon'
 
-_CONTRAST = """() => {
+_CONTRAST = """([within, names]) => {
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
     const light = (color) => {
         canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1)
@@ -26,8 +26,8 @@ _CONTRAST = """() => {
             .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    const probe = document.body.appendChild(document.createElement('span'))
-    const surfaces = ['--surface', '--surface-muted', '--surface-selected', '--bg-color'].map((name) => {
+    const probe = document.querySelector(within).appendChild(document.createElement('span'))
+    const surfaces = names.map((name) => {
         probe.style.background = `var(${name})`
         return light(getComputedStyle(probe).backgroundColor)
     })
@@ -173,12 +173,22 @@ class LookTests(unittest.TestCase):
     def test_a_project_shows_its_look_on_the_page_and_the_tab(self):
         server, page, _context = self.start()
         page.evaluate("id => prksNavigate('#/projects/' + id)", server.ids['project'])
+        page.locator('.prks-pin-button').click()
+        place = page.locator('#sidebar .pinned-places__row')
+        place.locator('.lucide-telescope').wait_for()
         self.choose(page, PROJECT_BUTTON, 'Crimson', 'Globe')
         page.locator('h1.prks-page-title [data-prks-color="crimson"] .lucide-globe').wait_for()
         page.locator(TAB_ICON + '[data-prks-color="crimson"] .lucide-globe').wait_for()
         self.pending(page, 0)
         rows = library_for(server).query('SELECT color, symbol FROM prks.research_projects')
         self.assertEqual([(row['color'], row['symbol']) for row in rows], [('crimson', 'globe')])
+        icon = place.locator('[data-prks-color="crimson"] .lucide-globe')
+        icon.wait_for()
+        color = "el => getComputedStyle(el).color"
+        self.assertNotEqual(icon.evaluate(color), place.locator('.nav-link').evaluate(color))
+        page.set_viewport_size({'width': 820, 'height': 1180})
+        page.reload()
+        page.locator('.rail-pin [data-prks-color="crimson"] .lucide-globe').wait_for()
 
     def test_the_keyboard_chooses_and_escape_keeps_the_saved_look(self):
         server, page, _context = self.start()
@@ -201,7 +211,9 @@ class LookTests(unittest.TestCase):
         _server, page, _context = self.start()
         for theme in ('light', 'dark'):
             page.evaluate("theme => document.documentElement.setAttribute('data-theme', theme)", theme)
-            self.assertEqual(page.evaluate(_CONTRAST), [], theme)
+            for within, surfaces in (('body', ['--surface', '--surface-muted', '--surface-selected', '--bg-color']),
+                                     ('#sidebar', ['--nav-bg', '--surface-muted', '--surface-selected'])):
+                self.assertEqual(page.evaluate(_CONTRAST, [within, surfaces]), [], (theme, within))
 
     def test_a_reader_sees_looks_without_the_control(self):
         server, page, _context = self.start()

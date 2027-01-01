@@ -28,7 +28,8 @@ Pin = tuple[str, str]
 
 _LISTED_SQL: LiteralString = """
 SELECT p.pin->>'type' AS type, p.pin->>'id' AS id,
-       COALESCE(f.title, r.title, v.name, l.title, w.title, btrim(concat_ws(' ', n.first_name, n.last_name))) AS title
+       COALESCE(f.title, r.title, v.name, l.title, w.title, btrim(concat_ws(' ', n.first_name, n.last_name))) AS title,
+       COALESCE(f.color, r.color, '') AS color, COALESCE(f.symbol, r.symbol, '') AS symbol
   FROM prks.pin_lists held
  CROSS JOIN LATERAL jsonb_array_elements(held.pins) WITH ORDINALITY AS p (pin, place)
   LEFT JOIN prks.folders f
