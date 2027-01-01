@@ -155,7 +155,7 @@ describe('Markdown', () => {
     expect(read.at(-1)!.body.textContent).toContain('After | all')
   })
 
-  it.each([['> ', '> '], ['>', '>'], ['> > ', '> > '], ['- ', '  '], ['> - ', '>   ']])('names the columns again for a table in a quotation or a list: %s', (first, next) => {
+  it.each([['> ', '> '], ['>', '>'], ['> > ', '> > '], ['- ', '  '], ['> - ', '>   '], ['100. ', '     '], ['- 1. ', '     '], ['> 100. ', '>      '], ['100. Ships\n\n     ', '     ']])('names the columns again for a table in a quotation or a list: %s', (first, next) => {
     const rows = Array.from({ length: 40 }, (_, number) => `${next}| ship ${number} | ${number} |`)
     const { parts } = markdownParts(`Ships\n\n${first}| Name | Tons |\n${next}|---|---:|\n${rows.join('\n')}\n${next}\n${next}${'After '.repeat(30)}\n${next}\n${next}${'all '.repeat(30)}`, 60, 200)
     const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
