@@ -133,6 +133,10 @@ it('reads the words after !h, and lets the server read a search that also names 
   await wrapper.setProps({ search: '!h sand !a marsh' })
   await vi.waitFor(() => expect(request.mock.lastCall![1].query).toMatchObject({ search: '!h sand !a marsh', any: '1' }))
   expect(request.mock.lastCall![1].query.q).toBeUndefined()
+  await wrapper.setProps({ any: false })
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query).toMatchObject({ search: '!h sand !a marsh' }))
+  await vi.waitFor(() => expect(request.mock.lastCall![1].query.any).toBeUndefined())
+  expect(request.mock.lastCall![1].query.q).toBeUndefined()
   await flushPromises()
   expect(wrapper.findAll('mark').map((mark) => mark.text())).toEqual(['Sand'])
   // What this device keeps does not say who wrote a file.

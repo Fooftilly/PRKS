@@ -50,10 +50,9 @@ LEFT JOIN LATERAL (
   FROM regexp_split_to_table(left(page.body, %(read)s), E'[\\r\\n]+') WITH ORDINALITY AS l (line, at)
   CROSS JOIN LATERAL generate_series(1, greatest(length(l.line) - %(shared)s, 1), %(line)s - %(shared)s) AS start
   CROSS JOIN LATERAL (SELECT substr(l.line, start, %(line)s) AS line) piece
-  CROSS JOIN LATERAL (SELECT count(*) AS held FROM part
-                      WHERE prks.search_holds(prks.search_spellings(piece.line), part.needle, part.tq, part.phrase)) words
-  WHERE words.held > 0
-  ORDER BY words.held DESC, l.at, start
+  JOIN part ON prks.search_holds(prks.search_spellings(piece.line), part.needle, part.tq, part.phrase)
+  GROUP BY l.at, start, piece.line
+  ORDER BY count(*) DESC, l.at, start
   LIMIT 1
 ) best ON true
 ORDER BY page.updated_at DESC, page.kind, page.id COLLATE "C"

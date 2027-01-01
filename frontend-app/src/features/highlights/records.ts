@@ -32,9 +32,10 @@ function invalid(): PrksApiError {
 
 async function fromServer({ scope, words, meaning, search, any, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
   const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
-  if (search) query.search = search
-  if (search && any) query.any = '1'
-  else if (words) query.q = words
+  if (search) {
+    query.search = search
+    if (any) query.any = '1'
+  } else if (words) query.q = words
   if (meaning) query.meaning = meaning
   if (passages) query.passages = '1'
   const value = await prksApiRequest('/api/highlights', { query, signal })
