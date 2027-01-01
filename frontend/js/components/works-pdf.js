@@ -1372,8 +1372,9 @@ window.prksShowHighlightBeside = async function (place, ctx, intent) {
     if (await prksShowOwnPdfAnnotation(ctx, place)) return;
     let shown = null;
     prksForEachLiveTabContext(function (live) {
-        const pdf = prksPaneOnScreen(live) && prksPdfRuntime(live);
-        if (pdf && prksPdfViewer(live) && String(pdf.workId) === place.workId) shown = live;
+        if (!prksPaneOnScreen(live)) return;
+        const reader = prksOpenBook(live) || (prksPdfViewer(live) && prksPdfRuntime(live));
+        if (reader && String(reader.workId) === place.workId) shown = live;
     });
     const last = prksGetTabContext(prksHighlightPanes.get(ctx.tabId));
     if (!shown && last !== ctx && prksPaneOnScreen(last)) shown = last;
