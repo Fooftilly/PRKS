@@ -340,7 +340,7 @@ function fillFromPdf(pdf: ProcessingItemPdf): void {
 const noRoom = ref('')
 /** The opening whose fields are complete and wait only for the server. */
 const creatingFrom = ref('')
-const goingUp = computed(() => largeUploadsOf([state.pdf.value, ...state.pictures.value]))
+const goingUp = computed(() => largeUploadsOf([state.pdf.value, state.itemFile.value, ...state.pictures.value]))
 
 const details = pdfDetails((pdf) => {
   if (state.busy.value || (state.kind.value !== 'pdf' && state.kind.value !== 'ebook')) return
