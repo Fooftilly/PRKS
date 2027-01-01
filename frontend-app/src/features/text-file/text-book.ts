@@ -19,7 +19,40 @@ const MOST = PART * 3
 const HEADING = /^ {0,3}#{1,6}[ \t]/
 /** The line under the names of the columns of a table. */
 const COLUMNS = /^ {0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
-const FENCE = /^ {0,3}(`{3,}|~{3,})/
+/** The signs of the quotations and list entries that a line opens or goes on with. */
+const BOXES = /^(?: *>[ \t]?| *(?:[-+*]|\d{1,9}[.)])[ \t]+)*/
+const LIST = /[-+*.)][ \t]/
+/** The start of a block of code; words between two such signs are code inside a line. */
+const FENCE = /^( *)(`{3,}(?!`)(?!.*`)|~{3,})/
+
+/** A block of code that is open. */
+interface Fence {
+  readonly signs: string
+  /** Its first line, without its boxes when they have a list. */
+  readonly opened: string
+  /** What each line of it starts with in a next part: only a quotation goes on there. */
+  readonly quoted: string
+  /** What stands before its lines here. */
+  readonly pad: string
+  /** Finds what stands before its lines. */
+  readonly inside: RegExp
+}
+
+/** `deep`: where the text of the last list entry starts. */
+function fenceOn(line: string, deep: number): Fence | null {
+  const boxes = BOXES.exec(line)![0]
+  const [all, space, signs] = FENCE.exec(line.slice(boxes.length)) ?? []
+  if (all === undefined || (space!.length > 3 && boxes.length + space!.length > deep + 3)) return null
+  const more = Math.max(0, Math.min(boxes.length + space!.length, deep) - boxes.length)
+  const indent = (width: number) => `(?: {${width}}| {0,3}\\t)`
+  const inside = (boxes.match(/ *>[ \t]?| *[^ \t>]+[ \t]+/g) ?? []).map((box) => (box.includes('>') ? ' *>[ \\t]?' : indent(box.length))).join('')
+    + (more ? indent(more) : '')
+  const listed = more > 0 || LIST.test(boxes)
+  return {
+    signs: signs!, opened: listed ? line.slice(boxes.length + more) : line, quoted: listed ? '' : boxes,
+    pad: boxes.replace(/[^>\s]/g, ' ') + ' '.repeat(more), inside: new RegExp(`^${inside}`),
+  }
+}
 
 interface Part {
   readonly text: string
@@ -91,8 +124,10 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   const numbers = new Map<number, number>()
   let lines: string[] = []
   let long = 0
-  let fence = ''
-  let opened = ''
+  let fence: Fence | null = null
+  /** This part has only the lines of `fence`, without their boxes. */
+  let bare = false
+  let deep = 0
   /** The names of the columns of the table that goes on, with the line under them. */
   let columns: string[] = []
   /** The line of this part where they stand. */
@@ -126,30 +161,55 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   const cutAnywhere = (next: string) => {
     // A quotation, a list and some others end a table without an empty line.
     if (columns.length && noteBlocks().lexer.blockTokens([...lines.slice(named), next].join('\n')).at(-1)?.type !== 'table') columns = []
-    if (fence) lines.push(fence)
+    if (fence) {
+      lines.push((bare ? fence.quoted : fence.pad) + fence.signs)
+      bare = true
+    }
     cut()
-    if (fence) lines.push(opened)
+    if (fence) lines.push(fence.opened)
     named = lines.length
     lines.push(...columns)
     long = columns.join('\n').length
   }
-  for (const line of text.split('\n')) {
-    const mark = FENCE.exec(line)?.[1]
+  for (const whole of text.split('\n')) {
+    let line = whole
+    let own = whole
+    let mark = false
+    // The end of its quotation or list entry ends the code too.
+    if (fence && !fence.inside.test(whole) && (whole.trim() || fence.pad.includes('>'))) {
+      if (bare) lines.push(fence.quoted + fence.signs)
+      fence = null
+      bare = false
+    }
+    if (fence) {
+      own = whole.replace(fence.inside, '')
+      const end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(own)?.[1]
+      if (bare) line = fence.quoted + own
+      if (end?.startsWith(fence.signs)) {
+        fence = null
+        bare = false
+        mark = true
+      }
+    } else {
+      fence = fenceOn(whole, deep)
+      mark = Boolean(fence)
+      const boxes = BOXES.exec(whole)![0]
+      if (LIST.test(boxes)) deep = boxes.length
+      else if (whole.trim()) deep = Math.min(deep, whole.search(/\S/))
+    }
     const heading = !fence && !mark && HEADING.test(line)
-    if (fence ? mark && mark.startsWith(fence) && !line.trim().slice(mark.length).trim() : mark) fence = fence ? '' : mark!
-    if (mark && fence && !opened) opened = line
-    else if (!fence) opened = ''
     if (fence || mark || heading || !line.trim()) columns = []
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) {
       if (heading || !cutList()) cut()
     } else if (!mark && lines.length && long + line.length > most) {
       if (fence || columns.length || !cutList()) cutAnywhere(line)
+      if (fence) line = fence.quoted + own
     }
     const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
     lines.push(first!)
     for (const piece of rest) {
       cutAnywhere(piece)
-      lines.push(piece)
+      lines.push((fence?.quoted ?? '') + piece)
     }
     long += (rest.at(-1) ?? line).length + 1
     const names = lines.at(-2)
