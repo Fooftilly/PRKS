@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf, pdfUploadKeys, SameFileInLibrary, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
+import { createWorkFromPdf, PdfCreatedWithOtherDetails, pdfUploadKeys, SameFileInLibrary, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -601,6 +601,8 @@ describe('saveNewFile', () => {
     expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
     await saveNewFile(closed(() => Promise.reject(new DOMException('stopped', 'AbortError'))).deps)
     expect(message.text).toBe('The upload of atlas.pdf was stopped. No file was created.')
+    await saveNewFile(closed(() => Promise.reject(new PdfCreatedWithOtherDetails('W-7'))).deps)
+    expect(message).toMatchObject({ text: 'atlas.pdf was created without the details of your form. Edit it there.', open: { href: '#/works/W-7' } })
     await saveNewFile(closed((...sent) => {
       sent[6]?.(2)
       return Promise.reject(new DOMException('stopped', 'AbortError'))
