@@ -69,6 +69,9 @@ class ItemTests(unittest.TestCase):
                 self.assertEqual((found.id, found.saving, found.why_not, found.picture_url, found.fields["title"]),
                                  (kept, "none", "issue", "", "Le Figaro (Paris. 1854)"))
 
+    def test_a_day_belongs_to_a_periodical_only(self) -> None:
+        self.assertEqual(known("bpt6k70861t/date1900", "book").id, "bpt6k70861t")
+
     def test_a_sound_has_no_pdf(self) -> None:
         found = known("bpt6k127780h", "sound")
         self.assertEqual((found.medium, found.saving, found.why_not, found.fields["doc_type"]), ("audio", "none", "no_pdf", "online"))

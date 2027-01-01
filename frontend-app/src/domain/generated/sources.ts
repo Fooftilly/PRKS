@@ -108,6 +108,10 @@ export const SOURCES: readonly SourceRules[] = [
     ],
     "written": [
       {
+        "path": "ark:/?12148/([a-z][a-z0-9]{5,39}/date[0-9]{0,8})(?:[^0-9 ][^ ]*)?",
+        "id": "{1}"
+      },
+      {
         "path": "ark:/?12148/(b[a-z0-9]{5,39})(?:[./][^ ]*)?",
         "id": "{1}"
       }

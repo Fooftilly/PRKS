@@ -114,7 +114,7 @@ def describe(identifier: str) -> Optional[Item]:
     saving: Saving = "by_hand" if why == "not_by_program" else "none"
     return Item(
         # The address of one day of a periodical keeps its day.
-        identifier if "/" in identifier else named, medium, _fields(record, kind), rights, pages=_pages(record), saving=saving, why_not=why,
+        identifier if why == "issue" and "/" in identifier else named, medium, _fields(record, kind), rights, pages=_pages(record), saving=saving, why_not=why,
         # A periodical has no picture of its own.
         picture_url="" if why == "issue" else f"https://openapi.bnf.fr/image/gallica/1.0.0/ark:/12148/{name}.lowres")
 
@@ -129,8 +129,9 @@ SOURCE = Source(
         # `.item`, `.texteImage`, `.pdf` and `/f12.image` are views and pages of one document.
         AddressRule(rf"ark%3A/?12148/({_NAME_OF_ARK})(?:[./].*)?", "{1}"),
     ),
-    # Other names of the BnF, such as `cb…` for a record of its catalog, are no items of Gallica.
-    written=(AddressRule(r"ark:/?12148/(b[a-z0-9]{5,39})(?:[./][^ ]*)?", "{1}"),),
+    # `cb…` alone is a record of the catalog of the BnF, and with `/date` a periodical of Gallica.
+    written=(AddressRule(rf"ark:/?12148/({_NAME_OF_ARK}/date[0-9]{{0,8}})(?:[^0-9 ][^ ]*)?", "{1}"),
+             AddressRule(r"ark:/?12148/(b[a-z0-9]{5,39})(?:[./][^ ]*)?", "{1}")),
     pattern=rf"{_NAME_OF_ARK}(?:/date[0-9]{{0,8}})?",
     page="https://gallica.bnf.fr/ark:/12148/{id}", limit=LIMIT, services=(RECORD,), describe=describe, saving="by_hand",
 )

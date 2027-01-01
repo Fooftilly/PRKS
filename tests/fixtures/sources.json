@@ -113,6 +113,10 @@
    "addresses": [
     "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.langFR",
     "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.item"
+   ],
+   "written": [
+    "ark:/12148/cb34355551z/date",
+    "ark:/12148/cb34355551z/date.langFR"
    ]
   },
   {
