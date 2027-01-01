@@ -249,6 +249,10 @@ def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, 
         key = source_rules.scope_key(work_id)
         revisions.lock(scope, source_rules.SCOPE_TYPE, key)
         revisions.advance(scope, source_rules.SCOPE_TYPE, key)
+        # The page of the cover is of the file: a change that waited was chosen on the other one.
+        cover = metadata.scope_id(work_id, "thumb_page")
+        revisions.lock(scope, metadata.SCOPE_TYPE, cover)
+        revisions.advance(scope, metadata.SCOPE_TYPE, cover)
         _touch(scope, work_id)
         return state(scope, work_id)
 
