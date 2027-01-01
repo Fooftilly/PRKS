@@ -133,6 +133,10 @@ def _answer(req: Request, work: "Callable[[], object]") -> Response:
     except regions.TooManyRegions:
         return json_response(req, 409, {
             "error": f"A picture has at most {regions.REGIONS_MAX} regions.", "code": "TOO_MANY_REGIONS"})
+    except regions.TooMuchText:
+        return json_response(req, 409, {
+            "error": f"The names and comments on the pages of one file have at most {regions.MARKS_CHARS:,} characters.",
+            "code": "TOO_MUCH_REGION_TEXT"})
     except regions.RegionChanged as changed:
         return json_response(req, 409, {"error": "The region changed.", "code": "REGION_CHANGED", "pages": changed.pages})
     except regions.TextChanged as changed:
@@ -168,7 +172,8 @@ def write_transcription(req: Request) -> Response:
 def read_transcriptions(req: Request) -> Response:
     from backend.domain.works import picture_regions as regions
 
-    return _answer(req, lambda: {"transcriptions": regions.texts(*req.actor, req.params["work_id"])})
+    return _answer(req, lambda: {"transcriptions": regions.texts(
+        *req.actor, req.params["work_id"], [one for one in (req.query_value("pages") or "").split(",") if one])})
 
 
 def add_place_link(req: Request) -> Response:
@@ -212,8 +217,8 @@ def find_places(req: Request) -> Response:
         return json_response(req, 400, {"error": "offset must be a number from 0."})
     if not kind:
         return json_response(req, 200, map_places.listed(*req.actor, None, most, after))
-    if kind not in map_places.KINDS or not target_id:
-        return json_response(req, 400, {"error": "kind must be work, person, concept or project, with the id of one."})
+    if kind not in map_places.LISTED_KINDS or not target_id:
+        return json_response(req, 400, {"error": "kind must be work, person, concept, project or place, with the id of one."})
     return json_response(req, 200, map_places.listed(*req.actor, (kind, target_id), most, after))
 
 
@@ -253,7 +258,7 @@ ROUTES = (
         "putPictureRegion", "Mark a region of a picture, or change one", "works",
         {200: ok(PageAnswer, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
          409: error("Another write came first (`REGION_CHANGED`), or the picture has too many regions "
-                    "(`TOO_MANY_REGIONS`). Nothing is changed.", RegionConflict)},
+                    "(`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed.", RegionConflict)},
         request=body(RegionDraft), description="The client makes the id of a region: `RG-` and 32 hexadecimal digits.")),
     route("DELETE", _REGION, delete_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePictureRegion", "Delete a region of a picture; deleting it again changes nothing", "works",
@@ -268,10 +273,10 @@ ROUTES = (
         "putSamePlace", "Say that two places on maps are the same one, or that a place is no other", "works", _LINK_ANSWERS,
         request=body(SamePlace), description="Places that are the same have the links of all of them.")),
     route("GET", "/api/map-places", find_places, contract=Operation(
-        "listMapPlaces", "The places on maps, or those that lead to one record", "works",
+        "listMapPlaces", "The places on maps, those that lead to one record, or the same place on other maps", "works",
         {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, no id, or a limit or an offset that is not possible.")},
-        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."),
-                Param("id", description="The record, with ``kind``."),
+        params=(Param("kind", description="``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name."),
+                Param("id", description="The record, or the region of the place, with ``kind``."),
                 Param("limit", description="The most places to answer; 2000 without it, and never more."),
                 Param("offset", description="How many places to leave out at the start; none without it.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
@@ -281,5 +286,6 @@ ROUTES = (
         request=body(TranscriptionDraft))),
     route("GET", "/api/works/{work_id}/transcriptions", read_transcriptions, contract=Operation(
         "listPictureTranscriptions", "The texts that users typed from the pages of a source of pictures", "works",
-        {200: ok(PageTranscriptions, "The texts."), 404: error("The Library has no such Work.")})),
+        {200: ok(PageTranscriptions, "The texts."), 400: error("No pages, or too many."), 404: error("The Library has no such Work.")},
+        params=(Param("pages", required=True, description="The Asset ids of at most 100 pages, with commas."),))),
 )

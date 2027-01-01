@@ -78,6 +78,8 @@
     "sameTitle": "Which place is the same as {{name}}?",
     "part": "Not the same place",
     "alsoOn": "Also on {{map}}: {{place}}",
+    "more_one": "Show {{count}} more map",
+    "more_other": "Show {{count}} more maps",
     "noOther": "There is no other place yet. Add it on the other map first.",
     "notRead": "PRKS could not get the places. Check the connection.",
     "notLinked": "PRKS could not save the link. Check the connection and try again.",

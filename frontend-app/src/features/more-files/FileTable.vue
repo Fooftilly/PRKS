@@ -10,7 +10,7 @@ import { nameFilterKey, nameMatches } from '../name-filter'
 import FileProblem from './FileProblem.vue'
 import { MOST_BYTES } from './kinds'
 import { useFileContent } from './read'
-import { columnKind, MOST, readTable, sortRows, TableTooLarge, type ColumnKind, type Table } from './table'
+import { columnKinds, MOST, readTable, sortRows, TableTooLarge, type ColumnKind, type Table } from './table'
 
 const props = defineProps<{ file: MoreFile }>()
 
@@ -28,7 +28,7 @@ const most = computed(() => {
   return { rows: number(MOST.rows), columns: number(MOST.columns), cells: number(MOST.cells) }
 })
 
-const kinds = computed<ColumnKind[]>(() => table.value?.header.map((_, column) => columnKind(table.value!.rows, column)) ?? [])
+const kinds = computed<ColumnKind[]>(() => (table.value ? columnKinds(table.value.rows, table.value.header.length) : []))
 /** Characters. The widths come from the first rows, so scrolling does not change them. */
 const widths = computed(() => table.value?.header.map((name, column) => {
   const longest = table.value!.rows.slice(0, 200).reduce((most, row) => Math.max(most, row[column]?.length ?? 0), name.length + 3)
