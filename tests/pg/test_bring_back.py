@@ -178,6 +178,19 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         self.bring(archive.path, chosen)
         self.assertEqual(self.sql("SELECT work_id FROM prks.place_links"), [{"work_id": ids["first"]}])
 
+    def test_a_map_that_stayed_is_newer_when_its_place_leads_to_an_entry_that_came_back(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, ids["first"])
+        query = ("SELECT r.revision, p.updated_at FROM prks.picture_regions r JOIN prks.picture_pages p ON p.asset_id = r.asset_id"
+                 " WHERE r.place_id IS NOT NULL")
+        before = self.sql(query)[0]
+        self.bring(archive.path, ("work", ids["first"]))
+        self.assertEqual(self.sql("SELECT work_id FROM prks.place_links"), [{"work_id": ids["first"]}])
+        after = self.sql(query)[0]
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertGreater(after["updated_at"], before["updated_at"])
+
     def test_a_map_that_comes_back_has_the_links_that_its_place_got_meanwhile(self) -> None:
         self.populate()
         place = self.sql("SELECT r.id, r.place_id, r.library_id, a.work_id FROM prks.picture_regions r "

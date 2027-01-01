@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { t } from '../../i18n'
 import type { PictureRegion } from '../../api/pictures'
 import { inPicture, movedBy, onScreen, outlineOf, pointAt, rectBetween, rectInView, screenBox, shapeOf, sizedBy, type Matrix, type Point, type RegionShape } from './region-shape'
@@ -54,9 +54,14 @@ export function useMarking({ matrix, view, done }: MarkingOptions) {
     place.value = named
     line = []
     again.value = region
-    draft.value = region && { shape: region.shape, points: region.points }
     if (region) shape.value = region.shape
+    draft.value = region && { shape: region.shape, points: region.points }
   }
+  // The keys would move or keep what was begun in the other shape.
+  watch(shape, () => {
+    line = []
+    draft.value = null
+  }, { flush: 'sync' })
   function cancel(): void {
     on.value = false
     line = []
