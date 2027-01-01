@@ -221,7 +221,7 @@ class WithoutRecordingsTests(RestoreTestCase):
     def test_a_download_tells_which_recordings_it_cannot_hold(self) -> None:
         self.moved(self.backup(without_recordings=True))
         library = mock.Mock(database=self.db)
-        for without, warnings in ((False, [f"{api.INCOMPLETE_BACKUP} Files: 1."]), (True, [])):
+        for without, warnings in ((False, [f"{api.INCOMPLETE_BACKUP} Files: 1."]), (True, [f"{api.WITHOUT_RECORDINGS} Files: 1."])):
             with self.subTest(without=without):
                 lines: list[dict[str, Any]] = []
                 run = self.backup()
@@ -318,6 +318,17 @@ class WithoutRecordingsTests(RestoreTestCase):
                 self.objects.delete(self.key)
                 run(SOUND)
                 self.assertEqual((self.recorded(), self.left_out_of(self.talk)), ([], False))
+
+    def test_recovery_finds_the_file_that_a_stopped_restore_stored(self) -> None:
+        self.moved(self.backup(without_recordings=True))
+        for data, recorded in ((SOUND[:-1] + b"?", [self.key.name]), (SOUND, [])):
+            with self.subTest(recorded=recorded):
+                self.objects.put_new(self.key, lambda stream, data=data: stream.write(data))
+                self.sql("INSERT INTO prks.restore_runs (library_id, locked_until) VALUES (%s, now() - interval '1 s')",
+                         (self.actor.library_id,))
+                recovered = backup_jobs.recover_now(self.conninfo, self.storage.root, self.objects)
+                self.assertEqual((recovered.restores_failed, self.recorded()), (1, recorded))
+                self.objects.delete(self.key)
 
     def test_a_request_never_follows_a_backup_with_other_contents(self) -> None:
         library, lines = mock.Mock(database=self.db), []
