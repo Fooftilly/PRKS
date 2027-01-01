@@ -314,8 +314,6 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-zoom-in]").click()
         # Each click zooms by 1.4; the percent on the button is rounded.
         page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) >= least", arg=whole_page * 1.96 - 1.5)
-        # The picture can still move when the least is reached, so the most is counted too.
-        most = whole_page * 1.96 + 1.5
         self.add_step("The seal", "It is broken.")
         page.get_by_role("button", name="Next page").click()
         self.shows("green")
@@ -330,12 +328,21 @@ class PictureTests(unittest.TestCase):
         now = page.locator("[data-tour-now]")
         expect(now).to_have_text("Step 1 of 3")
         self.shows("red")
+        # The picture has more room without the panel, so the whole page is larger here than before.
+        page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) > least", arg=whole_page)
+        whole_page = float(zoom.inner_text().rstrip("%"))
         page.keyboard.press("ArrowRight")
         expect(page.locator("[data-tour-card]")).to_contain_text("It is broken.")
-        # The card takes some of the height, so the same part is a little smaller.
-        page.wait_for_function("(most) => { const now = parseFloat(document.querySelector('[data-zoom]').innerText); return now > most * .5 && now <= most }", arg=most)
+        page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) > least", arg=whole_page)
         page.keyboard.press("ArrowRight")
         self.shows("green")
+        panel, before = page.locator("[data-picture-panel]"), page.viewport_size
+        expect(panel).to_be_hidden()
+        page.set_viewport_size({"width": 1900, "height": before["height"]})
+        expect(panel).to_be_visible()
+        page.set_viewport_size(before)
+        expect(panel).to_be_hidden()
+        page.locator("[data-tour-card]").focus()
         page.keyboard.press("Escape")
         expect(page.locator("[data-tour-start]")).to_be_focused()
 
