@@ -124,6 +124,12 @@ describe('Markdown', () => {
     expect(read.at(-1)!.body.textContent).toContain('After | all')
   })
 
+  it.each(['> quoted', '- item', '<div>'])('does not name the columns in the lines after a table: %s', (next) => {
+    const { parts } = markdownParts(`| Name | Tons |\n|---|---:|\n| ship | 1 |\n${`${next} words\n`.repeat(40)}`, 60, 200)
+    expect(parts.length).toBeGreaterThan(2)
+    expect(parts.filter((part) => part.includes('Name'))).toHaveLength(1)
+  })
+
   it('cuts a long text at headings, never in code, and keeps the addresses of its links', async () => {
     const code = `\`\`\`\n${'# no heading\n'.repeat(30)}\`\`\``
     const text = `# A\n${'word '.repeat(20)}\n${code}\n# B\nsee [port][p]\n\n[p]: https://example.org/port\n`

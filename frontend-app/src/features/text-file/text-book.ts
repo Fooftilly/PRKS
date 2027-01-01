@@ -86,15 +86,20 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   let opened = ''
   /** The names of the columns of the table that goes on, with the line under them. */
   let columns: string[] = []
+  /** The line of this part where they stand. */
+  let named = 0
   const cut = () => {
     if (lines.length) parts.push(lines.join('\n'))
     lines = []
     long = 0
   }
-  const cutAnywhere = () => {
+  const cutAnywhere = (next: string) => {
+    // A quotation, a list and some others end a table without an empty line.
+    if (columns.length && noteBlocks().lexer.blockTokens([...lines.slice(named), next].join('\n')).at(-1)?.type !== 'table') columns = []
     if (fence) lines.push(fence)
     cut()
     if (fence) lines.push(opened)
+    named = lines.length
     lines.push(...columns)
     long = columns.join('\n').length
   }
@@ -106,16 +111,19 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     else if (!fence) opened = ''
     if (fence || mark || heading || !line.trim()) columns = []
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
-    else if (!mark && lines.length && long + line.length > most) cutAnywhere()
+    else if (!mark && lines.length && long + line.length > most) cutAnywhere(line)
     const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
     lines.push(first!)
     for (const piece of rest) {
-      cutAnywhere()
+      cutAnywhere(piece)
       lines.push(piece)
     }
     long += (rest.at(-1) ?? line).length + 1
     const names = lines.at(-2)
-    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line) && names.length + line.length < most / 3) columns = [names, line]
+    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line) && names.length + line.length < most / 3) {
+      columns = [names, line]
+      named = lines.length - 2
+    }
   }
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
