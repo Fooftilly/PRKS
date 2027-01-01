@@ -167,6 +167,28 @@ describe('a copy of an outside source for a Work without a PDF', () => {
     expect(to(IMPORT)[0]!.body).toEqual({ work_id: 'W1', revision: 0, saved_from: { source: 'vault', id: 'abc.12', version: '', rights: 'public' } })
   })
 
+  it('shows a large PDF on its way, and says when the user stopped it', async () => {
+    answers['/api/sources/describe'] = { status: 200, body: { ...ITEM, source: 'vault', id: 'abc.12', url: 'https://vault.example/id/abc.12', pdfs: [], saving: 'by_hand', why_not: 'not_by_program' } }
+    await show('https://vault.example/id/abc.12')
+    await press('[data-prks-save-copy-open]')
+    // The reason of Node's own controller is no DOMException of the test page.
+    vi.stubGlobal('AbortController', class extends AbortController {
+      override abort(): void { super.abort(new DOMException('stopped', 'AbortError')) }
+    })
+    const answered = fetch
+    vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => (url.startsWith('/api/storage-space')
+      ? new Promise((_resolve, reject) => { init.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))) })
+      : answered(url, init)))
+    await wrapper.trigger('drop', { dataTransfer: { files: [new File([new Uint8Array(17 * 1024 * 1024)], 'mine.pdf', { type: 'application/pdf' })], types: ['Files'] } })
+    await flushPromises()
+    const row = wrapper.get('[data-large-upload]')
+    expect(row.text()).toContain('mine.pdf')
+    await row.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-large-upload]').exists()).toBe(false)
+    expect(wrapper.get('[data-prks-save-copy-error]').text()).toBe('The upload was stopped. The entry is unchanged.')
+  })
+
   it.each([
     [404, 'no public item of the Internet Archive'], [502, 'No answer from the Internet Archive'], [503, 'PRKS must wait'],
   ])('says what a %i answer means', async (status, said) => {
