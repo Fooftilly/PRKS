@@ -47,6 +47,12 @@ export class BookView {
     this.watcher = new ResizeObserver(() => this.layout())
     this.watcher.observe(host)
     this.watcher.observe(this.book)
+    // On pages of a fixed size a picture that arrives moves the words, and no box changes its size.
+    for (const event of ['load', 'error']) this.book.addEventListener(event, this.onPicture, true)
+  }
+
+  private readonly onPicture = () => {
+    if (this.pages) this.put()
   }
 
   private readonly onScroll = () => {
@@ -284,6 +290,7 @@ export class BookView {
   destroy(): void {
     this.watcher.disconnect()
     this.scroller.removeEventListener('scroll', this.onScroll)
+    for (const event of ['load', 'error']) this.book.removeEventListener(event, this.onPicture, true)
     paint(this, [])
   }
 }
