@@ -243,7 +243,8 @@ function markdownBook(text: string) {
     return id
   }
   const contents: (ContentsEntry & { part: number })[] = headings.map(({ level, label, part }) => (
-    { label, level, part, section: part, id: idFor(slug(label)) }))
+    // Without an id, the entry would lead to the start of the part.
+    { label, level, part, section: part, id: idFor(slug(label) || 'heading') }))
   return {
     parts, contents,
     sizes: parts.map((own, number) => sizeOf(own, notes, definitions[number] ?? [])),
