@@ -194,7 +194,7 @@ def remove_place_link(req: Request) -> Response:
 def same_place(req: Request) -> Response:
     from backend.domain.works import map_places
 
-    other = req.data.get("region_id")
+    other = req.data.get("region_id", False)
     if other is not None and not isinstance(other, str):
         return json_response(req, 400, {"error": "region_id must be the id of a place, or null."})
     return _answer(req, lambda: {"pages": map_places.join(*req.actor, req.params["asset_id"], req.params["region_id"], other)})

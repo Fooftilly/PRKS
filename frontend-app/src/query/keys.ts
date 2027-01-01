@@ -63,7 +63,7 @@ export const prksQueryKeys = {
   mapPlaces: {
     all: () => ['map-places'] as const,
     /** `target` is `<type>:<id>`. */
-    of: (target: string, limit: number) => ['map-places', 'of', target, String(limit)] as const,
+    of: (target: string) => ['map-places', 'of', target] as const,
   },
   copyPlaces: {
     all: () => ['copy-places'] as const,
