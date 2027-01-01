@@ -12,6 +12,7 @@ import { MOST } from './table'
 import FilePane from './FilePane.vue'
 import { closeFile, heldFiles, openFile, putFiles, shownFile } from './files'
 import { viewOf } from './kinds'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import MoreFilesCard from './MoreFilesCard.vue'
 
 enableAutoUnmount(afterEach)
@@ -121,6 +122,21 @@ it('keeps what was typed while the name was saved', async () => {
   await flushPromises()
   expect(requests[1]!.body).toEqual({ name: 'Supplement B', changed: 2 })
   expect(wrapper.find('form').exists()).toBe(false)
+})
+
+it('keeps a typed name while the Details show another source, and warns before the page goes', async () => {
+  const wrapper = show([file(1), file(2)])
+  await choose(wrapper, 'file 1.pdf', 'rename')
+  await choose(wrapper, 'file 2.pdf', 'rename')
+  expect(wrapper.findAll('form')).toHaveLength(2)
+  expect(pageLeaveGuard().held()).toEqual([])
+  await wrapper.get('input.prks-input').setValue('Supplement')
+  expect(pageLeaveGuard().held()).toEqual(['file-name'])
+  wrapper.unmount()
+  const again = mount(MoreFilesCard, { attachTo: document.body, props: { workId: work, ownerTabId: 'T1', sourceKind: 'pdf' } })
+  expect(again.findAll<HTMLInputElement>('input.prks-input').map(({ element }) => element.value)).toEqual(['Supplement'])
+  await again.get('form').trigger('keydown', { key: 'Escape' })
+  expect([again.find('form').exists(), pageLeaveGuard().held()]).toEqual([false, []])
 })
 
 it('says what goes with a deleted file, and shows what another member changed first', async () => {

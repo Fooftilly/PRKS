@@ -263,8 +263,10 @@ watch(() => state.kind.value === 'film' && state.pdf.value instanceof File ? sta
   plays.value = null
   state.triesFilm.value = Boolean(film)
   if (!film) return
+  const pick = sourceChanges
   const found = await browserPlays(film)
-  if (state.pdf.value !== film) return
+  // A form that was closed meanwhile sends no file.
+  if (state.pdf.value !== film || pick !== sourceChanges) return
   plays.value = found
   state.triesFilm.value = false
   props.onPdf(film)
