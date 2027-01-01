@@ -171,23 +171,42 @@ class Drawing {
       }
     } else if (/^SetextHeading\d$/.test(name)) {
       this.look(line, `note-live__heading-${name.at(-1)}`)
-    } else if (name === 'QuoteMark') {
+    } else if (name === 'LinkReference') return false
+    else if (name === 'QuoteMark') {
       if (!this.isLineTouched(line)) this.hide(from, this.pastSpace(to, line))
     } else if (name === 'Blockquote') {
       this.eachLine(node, within, (each) => this.look(each, 'note-live__quote'))
     } else if (name === 'ListItem') this.drawItem(node, line, within)
     else if (name === 'FencedCode' || name === 'CodeBlock') {
-      this.eachLine(node, within, (each) => this.look(each, 'note-live__code'))
+      const indent = from - line.from
+      this.eachLine(node, within, (each) => {
+        this.look(each, 'note-live__code')
+        // The rest of the indent belongs to the code.
+        const around = this.indents.get(each.from)
+        if (around) this.indents.set(each.from, { ...around, to: Math.min(around.to, each.from + indent) })
+      })
       if (name === 'FencedCode' && !this.isTouched(from, to)) {
         for (const fence of node.getChildren('CodeMark')) this.hide(fence.from, doc.lineAt(fence.from).to)
       }
-      return false
+      return this.drawQuoteMarks(node, within)
     } else if (name === 'HorizontalRule') {
       if (!this.isLineTouched(line)) this.ranges.push(RULE.range(from, to))
     } else if (name === 'Escape') {
       if (!this.isTouched(from, to)) this.hide(from, from + 1)
-    } else if (name === 'Table' || name === 'HTMLBlock') return false
+    } else if (name === 'Table' || name === 'HTMLBlock') return this.drawQuoteMarks(node, within)
     return true
+  }
+
+  private drawQuoteMarks(node: SyntaxNode, within: Span): false {
+    for (const mark of node.getChildren('QuoteMark')) if (mark.from >= within.from && mark.from < within.to) this.draw(mark, within)
+    return false
+  }
+
+  /** Where the text of the line starts behind the marks of the quotes around the item. */
+  private pastQuotes(item: SyntaxNode, line: Line): number {
+    let quotes = 0
+    for (let at: SyntaxNode | null = item; at; at = at.parent) if (at.name === 'Blockquote') quotes += 1
+    return line.from + new RegExp(`^(?:[ \\t]*>[ \\t]?){0,${quotes}}`).exec(line.text)![0].length
   }
 
   private drawPiece(node: SyntaxNode, line: Line): boolean {
@@ -207,7 +226,7 @@ class Drawing {
       const names = this.lines.get(each.from)
       if (names) for (const old of names) if (old.startsWith('note-live__item-')) names.delete(old)
       this.look(each, `note-live__item-${Math.min(depth, DEEPEST)}`)
-      if (each.from !== line.from) this.hideIndent(each)
+      if (each.from !== line.from) this.hideIndent(each, this.pastQuotes(node, each))
     })
     const mark = node.getChild('ListMark')
     if (!mark || mark.from < within.from) return
@@ -216,8 +235,8 @@ class Drawing {
     if (marker) this.look(line, 'note-live__todo')
     // An item around this one took the line for its text.
     this.indents.delete(line.from)
-    const before = this.state.sliceDoc(line.from, mark.from)
-    const start = /^\s*$/.test(before) ? line.from : mark.from
+    const first = this.pastQuotes(node, line)
+    const start = /^\s*$/.test(this.state.sliceDoc(first, mark.from)) ? first : mark.from
     if (marker && /x/i.test(this.state.sliceDoc(marker.from, marker.to)) && words < line.to) this.ranges.push(DONE.range(words, line.to))
     // The place before the words belongs to them.
     if (this.isTouched(start, words - 1)) {
@@ -233,16 +252,18 @@ class Drawing {
     else this.ranges.push(MARK.range(mark.from, words))
   }
 
-  private hideIndent(line: Line): void {
-    const indent = /^\s*/.exec(line.text)![0].length
-    if (indent) this.indents.set(line.from, line.from + indent)
+  private hideIndent(line: Line, from: number): void {
+    const indent = /^\s*/.exec(line.text.slice(from - line.from))![0].length
+    if (indent) this.indents.set(line.from, { from, to: from + indent })
   }
 
-  private readonly indents = new Map<number, number>()
+  /** By the start of the line. */
+  private readonly indents = new Map<number, Span>()
 
   finish(): DecorationSet {
     const { doc } = this.state
-    for (const [from, to] of this.indents) {
+    for (const { from, to } of this.indents.values()) {
+      if (from >= to) continue
       if (this.isTouched(from, to - 1)) this.ranges.push(WRITTEN.range(from, to))
       else this.hide(from, to)
     }

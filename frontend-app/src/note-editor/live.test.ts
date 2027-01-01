@@ -48,6 +48,31 @@ describe('Live', () => {
     expect(lines().at(-2)).toBe('end')
   })
 
+  it.each([
+    ['- a\n\n  ```py\n  if b:\n      c\n    d\n  ```', ['if b:', '    c', '  d']],
+    ['1. a\n   - ```\n     if b:\n       c\n     ```', ['if b:', '  c']],
+    ['- a\n\n      if b:\n        c', ['if b:', '  c']],
+  ])('keeps the indent of the code in the item %j', (text, code) => {
+    start(`${text}\n\nend\n`)
+    const seen = lines()
+    const first = seen.indexOf('if b:')
+    expect(seen.slice(first, first + code.length)).toEqual(code)
+  })
+
+  it.each([
+    ['> ```\n> a\n>   b\n> ```', ['', 'a', '  b', '']],
+    ['> | a | b |\n> |---|---|\n> | 1 | 2 |', ['| a | b |', '|---|---|', '| 1 | 2 |']],
+    ['> - a\n>   - b\n>     c', ['•a', '◦b', 'c']],
+  ])('hides the marks of the quote around %j', (text, seen) => {
+    start(`${text}\n\nend\n`)
+    expect(lines().slice(0, seen.length)).toEqual(seen)
+  })
+
+  it('leaves the definitions of footnotes and of links as they are written', () => {
+    start('[^1]: **y**\n[r]: https://x.y\n')
+    expect(lines().slice(0, 2)).toEqual(['[^1]: **y**', '[r]: https://x.y'])
+  })
+
   it('knows a formula as soon as its end is written, and only there', () => {
     start('$$\n\n**a**\n\n')
     expect(lines()[2]).toBe('a')
