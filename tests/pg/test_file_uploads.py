@@ -10,10 +10,12 @@ from typing import Any, Optional
 from unittest import mock
 
 from backend.db.errors import map_database_error
+from backend.domain.entity_ids import generate
 from backend.domain.identity import sessions
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.processing import commands, uploads
 from backend.storage.objects import LocalFilesystemStorage, PartialGone, Space, StorageFull
+from tests.pg.facade_context import provision_actor
 from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_pictures import BLUE, GREEN, picture
@@ -215,3 +217,14 @@ class SpaceTests(PartsTestCase):
         self.assertEqual(sorted((one["work_id"] or "", one["bytes"]) for one in use["largest"]),
                          sorted([(work, len(self.data)), ("", len(MP3)), (album, pictures)]))
         self.assertEqual([one["bytes"] for one in use["largest"]], sorted((one["bytes"] for one in use["largest"]), reverse=True))
+
+    def test_the_pictures_of_another_library_are_not_counted(self) -> None:
+        other = provision_actor(self.db, name="other").context.library_id
+        mine = str(self.sql("SELECT id FROM prks.libraries WHERE id <> %s", (other,))[0]["id"])
+        for library, portrait, image in ((mine, 3, 40), (other, 500, 6000)):
+            self.sql("INSERT INTO prks.persons (library_id, id, last_name, image_url, portrait_source_url, portrait_locator, portrait_sha256, portrait_byte_size)"
+                     " VALUES (%s, %s, 'Kos', 'https://example.test/p', 'https://example.test/p', %s, %s, %s)",
+                     (library, generate("P"), f"portrait-{portrait}.webp", "a" * 64, portrait))
+            self.sql("INSERT INTO prks.remote_images (library_id, source_url, locator, sha256, byte_size)"
+                     " VALUES (%s, 'https://example.test/i', %s, %s, %s)", (library, f"image-{image}.webp", "b" * 64, image))
+        self.assertEqual(self.ok(self.get("/api/storage-use"))["kinds"][-1], {"kind": "other", "files": 2, "bytes": 43})
