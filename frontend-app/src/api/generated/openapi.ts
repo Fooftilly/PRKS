@@ -11187,7 +11187,7 @@ export interface components {
         ReadingPlace: {
             /**
              * Page
-             * @description The position of the page in the file, or the second of a recording, counted from 1. In an e-book: 1,000,000 for each section before, and the character in the section, from 1.
+             * @description The position of the page in the file, or the second of a recording, counted from 1. In an e-book: the unpacked bytes of each section before and one more for each, and the character in the section, from 1.
              */
             page: number;
             /**
