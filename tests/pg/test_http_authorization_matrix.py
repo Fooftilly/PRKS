@@ -118,7 +118,7 @@ ROWS: tuple[Row, ...] = (
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "/same", {"region_id": None}, allowed=(404,)),
     Row("pictures", READ, "GET", "/api/map-places?kind=work&id={work}"),
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/transcription", {"text": "a", "revision": 0}, allowed=(404,)),
-    Row("pictures", READ, "GET", "/api/works/{work}/transcriptions"),
+    Row("pictures", READ, "GET", "/api/works/{work}/transcriptions?pages=none"),
     Row("pictures", EDIT, "PUT", "/api/works/{work}/pages", {"base": [], "pages": []}, allowed=(400,)),
     Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
     Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),
