@@ -299,7 +299,7 @@ hits AS (
     ) named
     WHERE wt.library_id = w.library_id AND wt.work_id = w.id AND (named.by_name OR named.alias IS NOT NULL)
     UNION ALL
-    SELECT 10, CASE WHEN r.name = '' THEN 'region' ELSE 'place' END, coalesce(nullif(r.name, ''), left(r.comment, 200)), NULL, r.id
+    SELECT 10, CASE WHEN r.name = '' THEN 'region' ELSE 'place' END, coalesce(nullif(r.name, ''), r.comment), NULL, r.id
     FROM prks.assets a
     JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
     WHERE a.library_id = w.library_id AND a.manifestation_id = m.id
