@@ -528,17 +528,20 @@
      * @property {number|null} coherent Set revision the cached list is known to equal.
      * @property {number|null} materialized Set revision the managed PDF holds.
      * @property {number|null} claim Set revision the next PDF export must write.
+     * @property {string} asset The Asset these revisions count the changes of, or ''.
      */
+
+    function startRevisions(runtime, asset, exports) {
+        runtime.annotationRevisions = {
+            snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
+            exports, asset,
+        };
+        return runtime.annotationRevisions;
+    }
 
     /** @returns {PrksPdfAnnotationRevisions} */
     function revisionsOf(runtime) {
-        if (!runtime.annotationRevisions) {
-            runtime.annotationRevisions = {
-                snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
-                exports: 0,
-            };
-        }
-        return runtime.annotationRevisions;
+        return runtime.annotationRevisions || startRevisions(runtime, '', 0);
     }
 
     function isSetRevision(value) {
@@ -549,9 +552,13 @@
         return isSetRevision(value) && isSetRevision(floor) && value > floor;
     }
 
-    function snapshotPredatesRuntime(runtime, setRevision) {
+    function snapshotPredatesRuntime(runtime, setRevision, snap, fence) {
         if (!runtime || !isSetRevision(setRevision)) return false;
         const held = revisionsOf(runtime);
+        // Each Asset counts its own changes: only the order of the reads tells which file is the newer one.
+        if (otherFile(pdfAssetOf({ filePath: snap && snap.file_path }), held.asset)) {
+            return isSetRevision(fence) && fence !== held.exports;
+        }
         return above(held.ack, setRevision) || above(held.snapshot, setRevision);
     }
 
@@ -561,7 +568,12 @@
     }
 
     function noteSnapshot(runtime, snap, fence) {
-        const held = revisionsOf(runtime);
+        let held = revisionsOf(runtime);
+        const asset = pdfAssetOf({ filePath: snap && snap.file_path });
+        if (otherFile(asset, held.asset)) {
+            held = startRevisions(runtime, asset, held.exports + 1);
+            fence = held.exports;
+        } else if (asset) held.asset = asset;
         const canonical = snap && snap.canonical_annotation_set_revision;
         const materialized = snap && snap.materialized_pdf_annotation_revision;
         if (isSetRevision(canonical)) {
@@ -798,7 +810,7 @@
      * already holds a later set change than the snapshot was read at. */
     function adoptSnapshot(runtime, snap, docId, workId, fence) {
         if (!isAnnotationsSnapshotShape(snap)) return false;
-        if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision)) return false;
+        if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision, snap, fence)) return false;
         runtime.annotationCache = { items: snap.items, docId: docId, workId: String(workId) };
         runtime.annotationState = snapshotToState(snap);
         noteSnapshot(runtime, snap, fence);
@@ -844,7 +856,7 @@
                 : null;
             if (!runtime || runtime._destroyed) return;
             if (String(runtime.workId) !== String(data.work_id)) return;
-            if (ofOtherFile(op, runtime)) return;
+            if (ofOtherFile(op, runtime) || otherFile(op && op.payload && op.payload.asset_id, revisionsOf(runtime).asset)) return;
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
