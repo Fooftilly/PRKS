@@ -10,12 +10,13 @@ import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchHighlights from './SearchHighlights.vue'
+import SearchNotes from './SearchNotes.vue'
 import SearchBangList from './SearchBangList.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import { newDomId } from '../../components/dom-id'
 import type { SearchIntents, SearchTab } from './intents'
 import type { SearchCriterion } from './types'
-import { bangHints, bangOf, chosenKind, clauseText, parseBangs, withKind, withoutPart } from './bangs'
+import { bangHints, bangOf, chosenKind, clauseText, parseBangs, textToFindIn, withKind, withoutPart } from './bangs'
 import { definitionFromRoute, summaryText } from './codec'
 import { useBangList } from './use-bang-list'
 import { useSourceView } from './use-source-view'
@@ -45,26 +46,37 @@ const fileTotal = computed(() => props.projection.results.rows.length)
 const scopeTotal = computed(() => searchResultCount(props.projection.results))
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
-/* The highlights have words, and no author, publisher or tag of their own. They have an answer of their own when the
-   files have none; words that the search refuses are refused for both. */
+/* Highlights and notes need words. The filters beside the words are for files only, but bangs limit all three.
+   Each has an answer of its own; words that the search refuses are refused for all. */
 const refused = computed(() => props.projection.results.failure?.canRetry === false)
-const hasTabs = computed(() => submitted.value && !refused.value && !!request.value.q && !filtered.value)
-const tab = ref<SearchTab>('files')
-watch(() => props.projection.canonicalHash, () => { tab.value = props.intents.tab }, { immediate: true })
-const files = computed(() => !hasTabs.value || tab.value === 'files')
+const onlyFiles = computed(() => !submitted.value || refused.value || !!request.value.tag || !!request.value.author || !!request.value.publisher || !!request.value.copy_kind)
+const asked = computed(() => {
+  const q = onlyFiles.value ? '' : request.value.q
+  const kinds = new Set(parseBangs(q).clauses.map(({ kind }) => kind).filter((kind) => kind === 'highlights' || kind === 'notes'))
+  return { highlights: !!textToFindIn(q, 'highlights'), notes: !!textToFindIn(q, 'notes'), first: kinds.size === 1 ? [...kinds][0] as SearchTab : 'files' }
+})
+const hasTabs = computed(() => asked.value.highlights || asked.value.notes)
+const chosen = ref<SearchTab>('files')
+watch(() => props.projection.canonicalHash, () => { chosen.value = props.intents.tab ?? asked.value.first }, { immediate: true })
+const tab = computed(() => (chosen.value !== 'files' && asked.value[chosen.value] ? chosen.value : 'files'))
 const highlightCount = ref<number | null>(null)
+const noteCount = ref<number | null>(null)
 const domId = newDomId()
 const tabs = computed(() => [
   { id: 'files' as const, label: t('search.tabs.files'), count: busy.value || failed.value ? null : scopeTotal.value },
-  { id: 'highlights' as const, label: t('search.tabs.highlights'), count: highlightCount.value },
+  ...(asked.value.highlights ? [{ id: 'highlights' as const, label: t('search.tabs.highlights'), count: highlightCount.value }] : []),
+  ...(asked.value.notes ? [{ id: 'notes' as const, label: t('search.tabs.notes'), count: noteCount.value }] : []),
 ])
 
 function onTabKey(event: KeyboardEvent): void {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-  const next = { ArrowLeft: files.value ? 'highlights' : 'files', ArrowRight: files.value ? 'highlights' : 'files', Home: 'files', End: 'highlights' }[event.key]
-  if (!next) return
+  const all = tabs.value.map(({ id }) => id)
+  const at = all.indexOf(tab.value)
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: -1 }[event.key]
+  if (to === undefined) return
   event.preventDefault()
-  tab.value = next as SearchTab
+  const next = all.at(to % all.length)!
+  chosen.value = next
   rootEl.value?.querySelector<HTMLElement>(`[data-search-tab="${next}"]`)?.focus()
 }
 
@@ -305,8 +317,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :text="busy ? t('common.status.loading') : undefined"
           />
         <div class="page-header__actions">
-          <PrksWorkSort v-show="files" list="search" :count="fileTotal" />
-          <div v-show="files && fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
+          <PrksWorkSort v-show="tab === 'files'" list="search" :count="fileTotal" />
+          <div v-show="tab === 'files' && fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="sourceView && canUpdateView"
             icon="check"
@@ -325,7 +337,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :compact-label="sourceView ? t('search.saveNewView') : t('search.saveView')"
             @click="intents.saveView()"
           />
-          <fieldset v-show="files && fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
+          <fieldset v-show="tab === 'files' && fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
       <PrksInlineMessage v-if="updateError()" tone="error" status data-search-update-error>{{ updateError() }}</PrksInlineMessage>
@@ -462,24 +474,37 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         :aria-selected="tab === each.id"
         :aria-controls="`${domId}-${each.id}-results`"
         :tabindex="tab === each.id ? undefined : -1"
-        @click="tab = each.id"
+        @click="chosen = each.id"
       >
         {{ each.label }} <span v-if="each.count !== null" class="search-tabs__count">{{ formatters().number(each.count) }}</span>
       </button>
     </div>
     <SearchHighlights
-      v-if="hasTabs"
-      v-show="!files"
+      v-if="asked.highlights"
+      v-show="tab === 'highlights'"
       :id="`${domId}-highlights-results`"
       v-model:count="highlightCount"
       role="tabpanel"
       :aria-labelledby="`${domId}-highlights`"
-      :words="request.q"
+      :search="request.q"
+      :any="request.any"
+      :generation="projection.generation"
       :open="intents.openHighlight"
+    />
+    <SearchNotes
+      v-if="asked.notes"
+      v-show="tab === 'notes'"
+      :id="`${domId}-notes-results`"
+      v-model:count="noteCount"
+      role="tabpanel"
+      :aria-labelledby="`${domId}-notes`"
+      :search="request.q"
+      :any="request.any"
+      :generation="projection.generation"
     />
     <div
       v-if="submitted"
-      v-show="files"
+      v-show="tab === 'files'"
       :id="`${domId}-files-results`"
       :role="hasTabs ? 'tabpanel' : undefined"
       :aria-labelledby="hasTabs ? `${domId}-files` : undefined"

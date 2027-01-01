@@ -52,6 +52,11 @@ Note is deleted, the link is deleted.
 answers the Notes that hold each word of the query, title matches first.
 `derived.free_notes` holds the folded text that this read uses.
 
+`GET /api/search/notes` answers free Notes and file notes together for a search
+with bangs (`backend/domain/search/found_notes.py`). A bang other than `!n` is
+about files, so it leaves the free Notes out. `limit` (50, at most 200) and
+`offset` read one part: the line to show is looked for only in its notes.
+
 ## Concurrency and offline
 
 Each field has its own revision, so two devices that change the title and the
