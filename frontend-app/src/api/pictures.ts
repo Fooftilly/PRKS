@@ -135,7 +135,13 @@ export function putSamePlace(assetId: string, regionId: string, other: string | 
 
 /** Every place by name. */
 export async function readMapPlaces(): Promise<MapPlace[]> {
-  return (await prksApiRequest('/api/map-places') as MapPlaces).places
+  const all = new Map<string, MapPlace>()
+  for (let offset = 0; ;) {
+    const { places, total } = await prksApiRequest('/api/map-places', { query: { offset: String(offset) } }) as MapPlaces
+    for (const place of places) all.set(place.region_id, place)
+    offset += places.length
+    if (!places.length || offset >= total) return [...all.values()]
+  }
 }
 /** The first places that lead to a record, and how many there are. */
 export async function readPlacesOf({ kind, id }: PlaceTarget, limit: number, signal?: AbortSignal): Promise<MapPlaces> {
