@@ -5579,6 +5579,7 @@ export interface MessageParams {
   'work.saveCopy.saveSize': { size: string | number }
   'work.saveCopy.saving': never
   'work.saveCopy.silent': { site: string | number }
+  'work.saveCopy.stopped': never
   'work.surface.aboutReminders': never
   'work.surface.alwaysOpen': { site: string | number }
   'work.surface.alwaysPlay': { site: string | number }
