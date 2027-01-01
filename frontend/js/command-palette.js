@@ -1483,7 +1483,7 @@
             state.emptyCreate = false;
             return bangRows(bangs);
         }
-        // A bang limits files: no other record has such a field.
+        // A bang limits files and, for `!n`, the Notes. No other record has such a field.
         if (state.scope !== 'create' && hasBang(qRaw)) {
             const files = state.works.concat(searchCommands(qRaw));
             return state.navigationTarget === 'tile' ? files.filter(rowCanBeSecondary) : files;
@@ -2080,6 +2080,29 @@
         }
     }
 
+    /** Whether the search also finds free Notes: `!n` with no limit for files. */
+    function searchesNotes(query) {
+        const codec = bangCodec();
+        const clauses = codec ? codec.parseBangs(query).clauses : [];
+        return clauses.length > 0 && clauses.every(function (clause) { return clause.kind === 'notes'; });
+    }
+
+    function noteRows(notes) {
+        return notes.filter(function (note) { return note && note.id; }).slice(0, MAX_NOTES).map(function (note) {
+            return {
+                id: 'open-note-' + note.id,
+                kind: 'open',
+                entity: 'note',
+                entityId: note.id,
+                label: root.prksNoteName ? root.prksNoteName({ title: note.title, excerpt: note.excerpt }) : note.title,
+                subtitle: '',
+                icon: 'notebook-pen',
+                hash: '#/notes/' + encodeURIComponent(note.id),
+                section: 'open',
+            };
+        });
+    }
+
     function loadWorks(query, gen) {
         const q = String(query || '').trim();
         if (state.scope === 'create' || normalizeQuery(q).length < MIN_DYNAMIC_LEN) {
@@ -2098,8 +2121,11 @@
         state.worksLoading = true;
         if (gen === state.queryGen) publish();
         const errorOwner = {};
-        Promise.resolve(fetchSearch(q, null, { any: '1', errorOwner: errorOwner }))
-            .then(function (data) {
+        Promise.all([
+            fetchSearch(q, null, { any: '1', errorOwner: errorOwner }),
+            searchesNotes(q) && root.fetchFoundFreeNotes ? root.fetchFoundFreeNotes(q, MAX_NOTES, { errorOwner: errorOwner }) : [],
+        ])
+            .then(function ([data, notes]) {
                 if (gen !== state.queryGen) return;
                 const error = root.prksConsumeApiError(errorOwner);
                 if (error) throw new Error(error.message);
@@ -2122,7 +2148,7 @@
                     });
                 }
                 delete state.failedSources.works;
-                state.works = works;
+                state.works = works.concat(noteRows(notes));
                 state.worksLoading = false;
                 publish();
             })

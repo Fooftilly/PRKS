@@ -42,6 +42,8 @@ Streamer = Callable[[Write], None]
 
 _NO_BODY_STATUSES = frozenset({HTTPStatus.NO_CONTENT, HTTPStatus.RESET_CONTENT, HTTPStatus.NOT_MODIFIED})
 
+_MAX_NUMBER_DIGITS = 9
+
 
 class Headers:
     """Request header fields, matched without regard to case; a name may repeat."""
@@ -182,6 +184,16 @@ class Request:
     def query_value(self, name: str) -> str:
         """The first value of query parameter ``name``, else ``""``."""
         return (self.query.get(name) or [""])[0]
+
+    def query_number(self, name: str, missing: int, least: int, most: Optional[int] = None) -> int:
+        """Query parameter ``name`` as a whole number. Raises ``ValueError`` outside ``least`` to ``most``."""
+        raw = self.query_value(name)
+        if not raw:
+            return missing
+        number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= _MAX_NUMBER_DIGITS else -1
+        if number < least or (most is not None and number > most):
+            raise ValueError(f"{name} is not valid.")
+        return number
 
     @property
     def ctx(self) -> "RequestContext":
