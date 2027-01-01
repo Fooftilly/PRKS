@@ -807,7 +807,8 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
         elif year is None and re.match(r"\d{4}", date):
             used.add("date")
             fields["year"] = date
-    if "type" in seen and (entry_type.lower() == "thesis" or written_type.strip().lower() in _WRITTEN_TYPES):
+    kind = entry_type.lower()
+    if "type" in seen and (kind == "thesis" or (kind == "misc" and written_type.strip().lower() in _WRITTEN_TYPES)):
         used.add("type")
     fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)
