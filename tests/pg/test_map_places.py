@@ -130,8 +130,11 @@ class MapPlaceTests(RegionsTestCase):
         part = self.ok(self.get(f"/api/map-places?kind=person&id={self.person}&limit=2"))
         self.assertEqual(([one["name"] for one in part["places"]], part["total"]), (["Attic", "Bay"], 3))
         self.assertEqual(self.ok(self.get("/api/map-places?limit=1"))["total"], 3)
-        for limit in ("0", "2001", "x"):
-            self.assertEqual(self.get(f"/api/map-places?limit={limit}").status, 400)
+        for query in ("", f"kind=person&id={self.person}&"):
+            rest = self.ok(self.get(f"/api/map-places?{query}limit=2&offset=2"))
+            self.assertEqual(([one["name"] for one in rest["places"]], rest["total"]), (["Cellar"], 3))
+        for refused in ("limit=0", "limit=2001", "limit=x", "offset=-1", "offset=x"):
+            self.assertEqual(self.get(f"/api/map-places?{refused}").status, 400)
 
     def test_a_place_without_its_name_has_no_links(self) -> None:
         area = self.place(self.first, "Bay", shape="rect", points=[0, 0, 0.5, 0.5])
