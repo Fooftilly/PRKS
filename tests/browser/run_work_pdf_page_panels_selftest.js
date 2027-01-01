@@ -140,6 +140,23 @@ async function aNotesLinkOpensTheWorkThatHasTheAnnotation() {
         ['asked late', 'jumpToAnnotation late 2'], 'an annotation the reader has not listed yet');
 }
 
+/** The highlights of a book are read after its text, so the server can know one that the list still lacks. */
+async function aNotesLinkUncoversTheBook() {
+    const world = await open({ items: twoPages() });
+    const led = [];
+    const book = { workId: 'W-1', highlights: () => [], showHighlight: (id) => led.push('highlight ' + id) };
+    const held = world.ctx.getResource;
+    world.ctx.getResource = (name) => (name === 'book' ? book : held.call(world.ctx, name));
+    const reveal = window.prksRevealWorkPdf;
+    window.prksRevealWorkPdf = global.prksRevealWorkPdf = () => { led.push('reveal'); return null; };
+    try {
+        await follow(world, 'late', () => ok({ locations: [{ work_id: 'W-1', page_index: 2 }] }));
+    } finally {
+        window.prksRevealWorkPdf = global.prksRevealWorkPdf = reveal;
+    }
+    assert.deepEqual(led, ['reveal', 'highlight late']);
+}
+
 /** A link followed on a page of another Work: its annotation is on page 4 of W-1. */
 async function followFromElsewhere(id, target) {
     const page = await open();
@@ -530,6 +547,7 @@ void run('Work PDF panels', [
     theCopiedLinkNamesTheAnnotation,
     theListOpensAnAnnotationOnItsPage,
     aNotesLinkOpensTheWorkThatHasTheAnnotation,
+    aNotesLinkUncoversTheBook,
     anAnnotationWaitsForItsOwnNavigation,
     anAnnotationThatWentAwayWhileItsTabWaited,
     anUnsentAnnotationShowsWhenItsReaderHasIt,

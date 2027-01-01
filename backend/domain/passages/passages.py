@@ -28,7 +28,6 @@ of ``title``. An edit names the revision its form opened on; any other is
 
 from __future__ import annotations
 
-import sys
 from typing import Any, Callable, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
@@ -228,7 +227,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)
     page_count, label = pages
-    first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), sys.maxsize if page_count is None else page_count)
+    first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), rules.SECTIONS_MAX if page_count is None else page_count)
     geometry = rules.geometry(body.get("geometry"), first, last, method)
     labels = rules.section(first, last, detail) if method == "reader_text" else (label(first), label(last))
     corrects, annotation = body.get("corrects_passage_id"), body.get("annotation_id")
