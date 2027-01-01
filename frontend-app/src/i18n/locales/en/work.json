@@ -319,6 +319,24 @@
     }
   },
   "notes": {
+    "suggestions": "Suggestions",
+    "tools": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "heading": "Heading",
+      "quote": "Quote",
+      "bullets": "Bulleted list",
+      "numbers": "Numbered list",
+      "link": "Link",
+      "image": "Picture",
+      "preview": "Preview",
+      "sideBySide": "Text and preview side by side",
+      "fullscreen": "Full screen"
+    },
+    "status": {
+      "lines": "lines: {{count}}",
+      "words": "words: {{count}}"
+    },
     "find": "Find in notes",
     "findPlaceholder": "Find in notes…",
     "headings": "Jump to heading",

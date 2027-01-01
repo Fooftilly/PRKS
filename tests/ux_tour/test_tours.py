@@ -530,8 +530,8 @@ class WorkPdfTourTest(_UXTour):
             tour.checkpoint(page, "pdf-open")
 
             tour.step("Edit file notes")
-            page.wait_for_selector(".CodeMirror")
-            page.locator(".CodeMirror").click()
+            page.wait_for_selector(".cm-editor")
+            page.locator(".cm-editor").click()
             page.keyboard.press("Control+A")
             note_text = (
                 "# UX Tour Notes\n\nThis note links [[concept:%s]] to the work.\n\n"
@@ -542,7 +542,7 @@ class WorkPdfTourTest(_UXTour):
             tour.checkpoint(page, "research-notes-edit")
 
             tour.step("Edit notes then switch tabs immediately (warm-suspension settlement)")
-            page.locator(".CodeMirror").click()
+            page.locator(".cm-editor").click()
             page.keyboard.press("Control+End")
             page.keyboard.insert_text("\n\nA follow-up sentence typed just before switching away.")
             page.locator("#prks-workspace-new-tab").click()
@@ -554,7 +554,7 @@ class WorkPdfTourTest(_UXTour):
             tour.step("Return to Work A and confirm the note settled")
             page.locator(".prks-workspace-tab", has_text=WORK_A_TITLE).click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-            page.wait_for_selector(".CodeMirror")
+            page.wait_for_selector(".cm-editor")
             page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for()
             saved_text = page.evaluate(
                 """() => {
@@ -568,7 +568,7 @@ class WorkPdfTourTest(_UXTour):
             tour.checkpoint(page, "warm-return")
 
             tour.step("Preview Markdown and follow the Concept link")
-            page.locator(".EasyMDEContainer button.preview").click()
+            page.locator(".note-editor button.preview").click()
             preview = page.locator(".editor-preview, .editor-preview-active").first
             preview.wait_for(state="visible")
             self.assertGreaterEqual(preview.locator("strong", has_text="Bold text").count(), 1)
@@ -582,7 +582,7 @@ class WorkPdfTourTest(_UXTour):
             tour.step("Return to the Work")
             page.go_back()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-            page.wait_for_selector(".CodeMirror")
+            page.wait_for_selector(".cm-editor")
 
             tour.step("Edit metadata, discard a dirty edit")
             page.locator("#panel-content button", has_text="Edit metadata").click()
@@ -878,7 +878,7 @@ class ResearchGraphTourTest(_UXTour):
             page.locator("#prks-graph-open").wait_for()
             page.locator("#prks-graph-open").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-            page.wait_for_selector(".CodeMirror")
+            page.wait_for_selector(".cm-editor")
 
             tour.step("Return to Graph and select the Work again")
             page.locator('#sidebar a.nav-link[href="#/graph"]').click()
@@ -1007,7 +1007,7 @@ class OrganizationProgressTourTest(_UXTour):
             tour.step("Open a Work from the Playlist")
             page.locator(".prks-playlist-item__body--link[data-pl-nav]").first.click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-            page.wait_for_selector(".CodeMirror")
+            page.wait_for_selector(".cm-editor")
 
             tour.step("Visit each Progress status")
             progress_toggle = page.locator('[data-nav-disclosure-toggle="progress"]')

@@ -208,7 +208,7 @@ class RecordingTests(unittest.TestCase):
         page.locator(".editor-preview-active").get_by_role("link", name="3:00").click()
         self.wait_past(181)
         page.locator(".editor-toolbar .preview").click()
-        page.locator(".CodeMirror textarea").focus()
+        page.locator(".cm-content").focus()
         page.keyboard.type("Ask again. ")
         expect(self.play).to_have_accessible_name("Pause")
         now = page.get_by_role("region", name="Now playing")

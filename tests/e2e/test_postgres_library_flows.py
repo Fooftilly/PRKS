@@ -1039,7 +1039,7 @@ class ResearchAckFenceTests(unittest.TestCase):
         # Name the Concept that no note mentioned yet, while its reindex is held.
         o._open_work_from_home(page, WORK_A_TITLE)
         held = self.hold_reindex(server, work_id)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("Fenced research note.\n\n[[concept:%s]]\n" % CONCEPT_UNVISITED_NAME)
         page.evaluate("() => window.prksFlushPendingWorkResearchNotes(window.prksGetFocusedTabContext())")

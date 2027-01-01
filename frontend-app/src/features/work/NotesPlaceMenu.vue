@@ -4,7 +4,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import { openPlaces, type OpenPlace } from '../places/open'
 import { placeMarkup } from '../places/place'
-import type { NoteEditor } from './note-find'
+import type { NoteEditor } from '../../note-editor/types'
 import { placeNotesPopover } from './notes-popover'
 
 const props = defineProps<{ currentEditor: () => NoteEditor | null }>()

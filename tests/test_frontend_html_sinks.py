@@ -3,8 +3,7 @@
 A sink parses a string as HTML: ``innerHTML``, ``outerHTML``,
 ``insertAdjacentHTML``, ``document.write``, ``createContextualFragment``,
 ``DOMParser.parseFromString``, ``srcdoc``, an ``innerHTML`` property in a
-render function or a Vue binding, Vue ``v-html``, and an EasyMDE editor,
-whose preview is written as HTML. Clearing an element
+render function or a Vue binding, and Vue ``v-html``. Clearing an element
 (``innerHTML = ''``) parses nothing and is not listed.
 
 A sink that is not listed fails, and so does a listed sink that is gone, so
@@ -71,8 +70,6 @@ JS_SINK = re.compile(
     # A render-function or `Object.assign` property: keyed, quoted, or shorthand.
     r"|\bsrcdoc\s*:|['\"](?:inner|outer)HTML|srcdoc['\"]\s*(?::|\]\s*\+?=(?!=))"
     r"|(?:^|[{,])\s*(?:(?:inner|outer)HTML|srcdoc)\s*(?=[,}]|$)"
-    # EasyMDE writes its preview to `innerHTML`, unsanitized without `previewRender`.
-    r"|\bnew\s+(?:[\w$]+\s*\.\s*)*EasyMDE\s*\(|\bpreviewRender\b"
 )
 JS_CLEAR = re.compile(r"\b(?:inner|outer)HTML\s*[=:]\s*(?:''|\"\")(?=\s*(?:[;,})]|$))")
 _VUE_VALUE = r"""\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)"""
@@ -117,10 +114,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('overlay.innerHTML =', ESCAPED),
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
-        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
         ('preview.innerHTML = html;', SANITIZED),
-        ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText, preview) => {', SANITIZED),
     ),
     "frontend/js/doc-types.js": (
         ('b.innerHTML =', ESCAPED),
@@ -244,17 +238,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/work/clipboard-markdown.ts": (
         ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
-    ),
-    # The preview is already sanitized. Find only counts its headings.
-    "frontend-app/src/features/work/WorkNotesFind.vue": (
-        (
-            """const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0]"""
-            ".match(/<h[1-6][\\s>]/g)?.length ?? 0",
-            SANITIZED,
-        ),
-    ),
-    "frontend-app/src/features/work/note-find.ts": (
-        ("options?: { previewRender?(text: string): string }", SANITIZED),
     ),
     "frontend-app/src/modal/ModalHost.vue": (
         ('v-html="messageHtml"', CONSTANT),
@@ -432,15 +415,7 @@ class HtmlSinkInventoryTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(sinks_in("frontend/js/x.js", line), [line.strip()])
 
-    def test_the_scan_finds_editor_previews_and_vue_same_name_bindings(self) -> None:
-        for line in (
-            "const editor = new EasyMDE({ element });",
-            "const editor = new window.EasyMDE({ element });",
-            "const editor = new root . EasyMDE({ element });",
-            "previewRender: (text) => text,",
-        ):
-            with self.subTest(line=line):
-                self.assertEqual(sinks_in("frontend/js/x.js", line), [line])
+    def test_the_scan_finds_vue_same_name_bindings(self) -> None:
         vue = '<iframe :srcdoc></iframe><b :innerHTML></b><i v-bind:outerHTML /><p :title="srcdoc"></p>'
         self.assertEqual(sinks_in("frontend-app/src/X.vue", vue), [":srcdoc", ":innerHTML", "v-bind:outerHTML"])
 

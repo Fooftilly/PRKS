@@ -1277,9 +1277,6 @@ const prksPdfPageColor = (function () {
 })();
 
 /**
- * Rows for CodeMirror hints: { id, displayText } from the current annotation list cache.
- */
-/**
  * Mount the PRKS PDF viewer read-only ('preview' mode: no annotation
  * mutation, nothing persisted) for a PDF that is not a Work yet, such as a
  * Processing queue item. Resolves the viewer; the caller destroys it.

@@ -239,31 +239,19 @@ class DesignSystemContractTests(unittest.TestCase):
                     _contrast(tokens["--text-inverse"], tokens[fill]), 4.5, fill
                 )
 
-    def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
+    def test_note_editor_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
         rule = _group(
-            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-link,\s*"
-            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-url,\s*"
-            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-quote\s*\{([^}]*)\}",
+            r"\.note-editor \.note-editor__text \.cm-link,\s*"
+            r"\.note-editor \.note-editor__text \.cm-url,\s*"
+            r"\.note-editor \.note-editor__text \.cm-quote\s*\{([^}]*)\}",
             css,
-            "Light theme EasyMDE link/URL/quote color rule",
+            "link/URL/quote color rule of the notes editor",
         )
         self.assertIn("color: var(--text-secondary);", rule)
         light_secondary = _group(r"--text-secondary:\s*(#[0-9a-f]{6})", css, "Light --text-secondary token")
-        vendor = _read(os.path.join(_PROJECT_DIR, "frontend", "vendor", "easymde", "easymde.min.css"))
-        editor_bg = _group(
-            r"\.CodeMirror\{position:relative;overflow:hidden;background:(#[0-9a-f]{3,6})\}",
-            vendor,
-            "EasyMDE editor background",
-        )
-        if len(editor_bg) == 4:
-            editor_bg = "#" + "".join(c * 2 for c in editor_bg[1:])
-        self.assertGreaterEqual(_contrast(light_secondary, editor_bg), 4.5)
-        for token in ("cm-link", "cm-url", "cm-quote"):
-            vendor_color = _group(
-                r"\.cm-s-easymde \." + token + r"\{color:(#[0-9a-f]{6})", vendor, "EasyMDE " + token + " color"
-            )
-            self.assertLess(_contrast(vendor_color, editor_bg), 4.5, token + " no longer needs the override")
+        surface = _group(r"--surface:\s*(#[0-9a-f]{6})", css, "Light --surface token")
+        self.assertGreaterEqual(_contrast(light_secondary, surface), 4.5)
 
     def test_border_longhand_is_never_written_before_a_border_shorthand(self):
         """A PRKS stylesheet convention, not a law of CSS.

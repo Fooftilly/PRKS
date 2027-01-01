@@ -70,7 +70,7 @@ class NoteMarkdownTests(unittest.TestCase):
 
     def open_work(self, page, server):
         page.evaluate("h => { prksNavigate(h); }", "#/works/" + server.ids["work_a"])
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
 
     def write_server_note(self, server, text):
         from backend.domain.works import notes
@@ -109,7 +109,7 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), both)
         self.assertTrue(self.box(page, "Ask the library").evaluate("el => el === document.activeElement"))
 
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
         self.assertEqual(page.evaluate(VALUE), done)
         page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
         wait_for_async(
@@ -121,7 +121,7 @@ class NoteMarkdownTests(unittest.TestCase):
         _server, page = self.start(TASKS)
         self.preview(page)
         page.evaluate("""() => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.replaceRange('A new line\\n\\n', { line: 0, ch: 0 });
         }""")
         self.box(page, "Check page 214").click()
@@ -130,7 +130,7 @@ class NoteMarkdownTests(unittest.TestCase):
     def test_the_editor_continues_a_list_of_tasks_and_the_toolbar_makes_one(self):
         _server, page = self.start("Read")
         page.evaluate("""() => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.focus();
             cm.setCursor({ line: 0, ch: 4 });
         }""")
@@ -148,7 +148,7 @@ class NoteMarkdownTests(unittest.TestCase):
         _server, page = self.start("1. First\n2. Second\n\nText")
         toolbar = page.locator(".editor-toolbar")
         deeper, back = (toolbar.locator("button.prks-" + name) for name in ("indent", "outdent"))
-        put = "([line, ch]) => { const cm = document.querySelector('.CodeMirror').CodeMirror; cm.focus(); cm.setCursor({ line, ch }); }"
+        put = "([line, ch]) => { const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror; cm.focus(); cm.setCursor({ line, ch }); }"
         page.evaluate(put, [3, 1])
         self.assertTrue(deeper.is_disabled() and back.is_disabled())
         page.evaluate(put, [1, 9])
@@ -158,7 +158,7 @@ class NoteMarkdownTests(unittest.TestCase):
         deeper.evaluate("el => el.click()")
         nested = "1. First\n   1. Second\n\nText"
         self.assertEqual(page.evaluate(VALUE), nested)
-        self.assertTrue(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"))
+        self.assertTrue(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()"))
         page.keyboard.press(LEVEL_KEYS + "ArrowLeft")
         self.assertEqual(page.evaluate(VALUE), "1. First\n2. Second\n\nText")
         page.keyboard.press(LEVEL_KEYS + "ArrowRight")
@@ -166,11 +166,29 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
 
+    def test_an_input_method_writes_a_word_once_and_undo_takes_it_back(self):
+        _server, page = self.start("- one")
+        page.evaluate("""() => {
+            const { codemirror } = prksGetFocusedTabContext().getResource('workNotes').editor;
+            codemirror.focus();
+            codemirror.setCursor({ line: 0, ch: 5 });
+        }""")
+        keys = page.context.new_cdp_session(page)
+        for typed in ("に", "にほ", "にほん"):
+            keys.send("Input.imeSetComposition", {"text": typed, "selectionStart": len(typed), "selectionEnd": len(typed)})
+        keys.send("Input.insertText", {"text": "日本"})
+        page.wait_for_function(f"() => ({VALUE})() === '- one日本'")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(VALUE), "- one日本\n- ")
+        page.keyboard.press("Control+Z" if not MAC else "Meta+Z")
+        page.keyboard.press("Control+Z" if not MAC else "Meta+Z")
+        self.assertEqual(page.evaluate(VALUE), "- one")
+
     def test_text_from_right_to_left_begins_at_the_right(self):
         from backend.domain.works import work_commands
 
         server, page = self.start("# مقدمة\n\nفقرة قصيرة.\n\nAn English paragraph.\n\n- كتاب\n\n> اقتباس\n>\n> It is.")
-        editor = "() => document.querySelector('.CodeMirror').CodeMirror.getOption('direction')"
+        editor = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getDirection()"
         self.assertEqual(page.evaluate(editor), "rtl")
         # The space on each side of the text of a block, and the side of its quote line.
         places = self.preview(page).evaluate("""(preview) => [...preview.querySelectorAll(':scope > *, blockquote p')].map((block) => {
@@ -185,8 +203,8 @@ class NoteMarkdownTests(unittest.TestCase):
                                   ["P", "right"], ["P", "left"]])
         page.locator(".editor-toolbar button.preview").click()
 
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('An English note that names مقدمة once')")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getOption('direction') === 'ltr'")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue('An English note that names مقدمة once')")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getDirection() === 'ltr'")
 
         library_for(server).run(work_commands.update_metadata, server.ids["work_b"], {
             "title": "Ibn Khaldun, مقدمة, 1377", "author_text": "ابن خلدون", "year": "1377"})
@@ -265,7 +283,7 @@ class NoteMarkdownTests(unittest.TestCase):
 
     def test_paper_shows_boxes_and_formulas(self):
         _server, page = self.start("Nothing yet")
-        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", FORMS + "\n" + TASKS)
+        page.evaluate("text => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(text)", FORMS + "\n" + TASKS)
         page.wait_for_function("() => !!window.katex")
         page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
         paper = page.locator(".work-print")

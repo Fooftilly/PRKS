@@ -1,16 +1,10 @@
 import { t } from '../../i18n'
 import { escapeNoteText } from './clipboard-markdown'
-import { inNoteCode, type PasteEditor, type Position } from './note-paste'
+import type { NoteText } from '../../note-editor/types'
+import { inNoteCode, type PasteEditor } from './note-paste'
 import { PictureUnreadable, savePicture, type SavedPicture } from './pasted-picture'
 
-interface Mark<Place> { find(): Place | undefined; clear(): void }
-
-export interface PictureEditor extends PasteEditor {
-  markText(from: Position, to: Position, options: object): Mark<{ from: Position; to: Position }>
-  setBookmark(at: Position, options: { widget: HTMLElement }): Mark<Position>
-  getRange(from: Position, to: Position): string
-  replaceRange(text: string, from: Position, to: Position, origin: string): void
-}
+export type PictureEditor = PasteEditor & Pick<NoteText, 'markText' | 'setBookmark' | 'getRange' | 'replaceRange'>
 
 export interface PictureMessage { tone: 'neutral' | 'error'; text: string }
 
@@ -43,12 +37,12 @@ const pixels = ({ width, height }: { width: number; height: number }) => `${widt
 export async function pastePictures(cm: PictureEditor, files: File[], live: () => boolean): Promise<PictureMessage | null> {
   if (inNoteCode(cm, cm.getCursor('from'))) return { tone: 'error', text: t('work.notes.picture.code') }
   const selected = cm.getSelection()
-  const replaced = selected ? cm.markText(cm.getCursor('from'), cm.getCursor('to'), {}) : null
+  const replaced = selected ? cm.markText(cm.getCursor('from'), cm.getCursor('to')) : null
   const widget = document.createElement('span')
   widget.className = 'notes-picture-wait'
   widget.setAttribute('role', 'status')
   widget.textContent = t('work.notes.picture.saving')
-  const wait = cm.setBookmark(cm.getCursor('to'), { widget })
+  const wait = cm.setBookmark(cm.getCursor('to'), widget)
   const written: string[] = []
   const messages: string[] = []
   let failed = false

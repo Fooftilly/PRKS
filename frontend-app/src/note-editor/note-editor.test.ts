@@ -1,0 +1,258 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { openNoteEditor } from './test-support/open-note-editor'
+import type { NoteEditor, NoteEditorOptions, NoteSuggestions } from './types'
+
+const open: NoteEditor[] = []
+afterEach(() => {
+  open.splice(0).forEach((editor) => editor.destroy())
+  document.body.innerHTML = ''
+})
+
+function start(text = '', options: Partial<NoteEditorOptions> = {}): NoteEditor {
+  const editor = openNoteEditor(text, {
+    tools: ['bold', 'heading', 'preview', 'side-by-side', 'fullscreen', { name: 'own', icon: 'map-pin', title: 'Own tool', always: true }],
+    showPreview: (preview, markdown) => { preview.textContent = `shown ${markdown}` },
+    ...options,
+  })
+  open.push(editor)
+  return editor
+}
+
+const content = () => document.querySelector<HTMLElement>('.cm-content')!
+function press(key: string, held: Partial<KeyboardEventInit> & { keyCode?: number } = {}): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...held })
+  content().dispatchEvent(event)
+  return event
+}
+const button = (name: string) => document.querySelector<HTMLButtonElement>(`.editor-toolbar .${name}`)!
+
+describe('the text of a note', () => {
+  it('comes back as it was written', () => {
+    const text = '\ufeff# A\n\n\t- b  \n\u00a0c\u2028d\n\n```\n  code\n```\n\n😀 é e\u0301\n'
+    expect(start(text).value()).toBe(text)
+  })
+
+  it('has one kind of line end', () => {
+    const { codemirror } = start('a\r\nb\rc')
+    expect(codemirror.getValue()).toBe('a\nb\nc')
+    codemirror.replaceRange('x\r\ny', { line: 0, ch: 1 })
+    expect(codemirror.getValue()).toBe('ax\ny\nb\nc')
+  })
+
+  it('changes places outside of it to the nearest one', () => {
+    const { codemirror } = start('one\ntwo')
+    codemirror.setCursor({ line: 9, ch: 9 })
+    expect(codemirror.getCursor()).toEqual({ line: 1, ch: 3 })
+    codemirror.setCursor({ line: 0, ch: 99 })
+    expect(codemirror.getCursor()).toEqual({ line: 0, ch: 3 })
+  })
+
+  it('goes back to its field when the editor closes', () => {
+    const editor = start('a')
+    editor.value('b')
+    open.pop()
+    editor.destroy()
+    expect(document.querySelector('textarea')!.value).toBe('b')
+    expect(document.querySelector('.note-editor')).toBeNull()
+  })
+})
+
+describe('Undo', () => {
+  it('takes back an operation of several changes in one step', () => {
+    const { codemirror } = start('one two')
+    codemirror.operation(() => {
+      codemirror.replaceRange('1', { line: 0, ch: 0 }, { line: 0, ch: 3 })
+      expect(codemirror.getValue()).toBe('1 two')
+      codemirror.replaceRange('2', { line: 0, ch: 2 }, { line: 0, ch: 5 })
+    })
+    expect(codemirror.getValue()).toBe('1 2')
+    codemirror.undo()
+    expect(codemirror.getValue()).toBe('one two')
+    codemirror.redo()
+    expect(codemirror.getValue()).toBe('1 2')
+  })
+
+  it('tells of an operation once', () => {
+    const { codemirror } = start('one')
+    const heard = vi.fn()
+    codemirror.on('change', heard)
+    codemirror.operation(() => {
+      codemirror.replaceRange('a', { line: 0, ch: 0 })
+      codemirror.replaceRange('b', { line: 0, ch: 0 })
+    })
+    expect(heard).toHaveBeenCalledTimes(1)
+    codemirror.operation(() => undefined)
+    expect(heard).toHaveBeenCalledTimes(1)
+    codemirror.off('change', heard)
+    codemirror.setValue('two')
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the words of another window and takes back the own ones', () => {
+    const { codemirror } = start('first\nlast')
+    codemirror.replaceRange(' own', { line: 1, ch: 4 })
+    codemirror.applyForeign([{ from: 0, to: 0, text: 'theirs\n' }])
+    expect(codemirror.getValue()).toBe('theirs\nfirst\nlast own')
+    codemirror.undo()
+    expect(codemirror.getValue()).toBe('theirs\nfirst\nlast')
+  })
+
+  it('ends where the text of another window replaced what was written here', () => {
+    const { codemirror } = start('Initial notes')
+    codemirror.setValue('My long text')
+    codemirror.applyForeign([{ from: 0, to: 12, text: 'Theirs' }])
+    codemirror.undo()
+    expect(codemirror.getValue()).toBe('Theirs')
+  })
+})
+
+describe('marks', () => {
+  it('leaves a bookmark before what is written at its place', () => {
+    const { codemirror } = start('ab')
+    const mark = codemirror.setBookmark({ line: 0, ch: 1 }, document.createElement('span'))
+    codemirror.replaceRange('typed', { line: 0, ch: 1 })
+    expect(mark.find()).toEqual({ line: 0, ch: 1 })
+    codemirror.replaceRange('xx', { line: 0, ch: 0 })
+    expect(mark.find()).toEqual({ line: 0, ch: 3 })
+    mark.clear()
+    expect(mark.find()).toBeUndefined()
+  })
+
+  it('moves marked text, and loses it with its text', () => {
+    const { codemirror } = start('one two')
+    const mark = codemirror.markText({ line: 0, ch: 4 }, { line: 0, ch: 7 }, { className: 'found' })
+    expect(document.querySelector('.found')!.textContent).toBe('two')
+    codemirror.replaceRange('a\n', { line: 0, ch: 0 })
+    expect(mark.find()).toEqual({ from: { line: 1, ch: 4 }, to: { line: 1, ch: 7 } })
+    codemirror.setValue('')
+    expect(mark.find()).toBeUndefined()
+  })
+})
+
+describe('what the text is', () => {
+  it('knows headings, code and links', () => {
+    const { codemirror } = start('# A\n\nx `c` [w](https://example.org)\n\n```\n# no\n```')
+    expect(codemirror.isHeading(0)).toBe(true)
+    expect(codemirror.isHeading(5)).toBe(false)
+    expect(codemirror.inCodeSpan({ line: 2, ch: 3 })).toBe(true)
+    expect(codemirror.inCodeSpan({ line: 2, ch: 1 })).toBe(false)
+    expect(codemirror.inLink({ line: 2, ch: 7 })).toBe(true)
+  })
+
+  it('shows the formats at the caret on the tools', () => {
+    const { codemirror } = start('## Title\n\n**bold** text')
+    codemirror.setCursor({ line: 2, ch: 4 })
+    expect(button('bold').classList.contains('active')).toBe(true)
+    expect(button('heading').classList.contains('active')).toBe(false)
+    codemirror.setCursor({ line: 0, ch: 5 })
+    expect(button('bold').classList.contains('active')).toBe(false)
+    expect(button('heading').classList.contains('active')).toBe(true)
+  })
+
+  it('underlines the words of a link, a bare address and the link to a record, not the address behind the words', () => {
+    start('[words](https://example.org) https://example.com [[work:W-1|File]] [no link]')
+    expect([...document.querySelectorAll('.cm-link')].map((link) => link.textContent)).toEqual([
+      '[words]', 'https://example.com', '[[work:W-1|File]]',
+    ])
+    expect(document.querySelector('.cm-url')!.textContent).toBe('(https://example.org)')
+  })
+})
+
+describe('keys', () => {
+  it('formats with the tools, and not while the preview covers the text or a Reader looks at it', () => {
+    const editor = start('word')
+    editor.codemirror.setSelection({ line: 0, ch: 0 }, { line: 0, ch: 4 })
+    expect(press('b', { ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(editor.value()).toBe('**word**')
+    press('b', { ctrlKey: true })
+    expect(editor.value()).toBe('word')
+    editor.togglePreview()
+    press('b', { ctrlKey: true })
+    expect(editor.value()).toBe('word')
+    editor.togglePreview()
+    editor.codemirror.setReadOnly(true)
+    press('b', { ctrlKey: true })
+    expect(editor.value()).toBe('word')
+  })
+
+  it('gives the keys of its owner the editor', () => {
+    const own = vi.fn()
+    const editor = start('', { keys: { 'Shift-Alt-ArrowRight': own } })
+    press('ArrowRight', { shiftKey: true, altKey: true })
+    expect(own).toHaveBeenCalledWith(editor)
+    expect(editor.keys).toContain('Shift-Alt-ArrowRight')
+    expect(editor.keys).toContain('Mod-b')
+  })
+
+  it.each([
+    ['- one', '- one\n- '],
+    ['  * one', '  * one\n  * '],
+    ['3. one', '3. one\n4. '],
+    ['- [x] one', '- [x] one\n- [ ] '],
+    ['> one', '> one\n> '],
+    ['one', 'one\n'],
+    ['- one\n- ', '- one\n\n'],
+  ])('goes on with the list %j on Enter', (before, after) => {
+    const { codemirror } = start(before)
+    codemirror.setCursor({ line: codemirror.lastLine(), ch: 99 })
+    press('Enter')
+    expect(codemirror.getValue()).toBe(after)
+  })
+
+  it('leaves Tab to the page', () => {
+    start('a')
+    expect(press('Tab').defaultPrevented).toBe(false)
+  })
+})
+
+describe('preview and full screen', () => {
+  it('shows the note, and only one of the two previews', () => {
+    const editor = start('text')
+    button('preview').click()
+    expect(document.querySelector('.editor-preview-active')!.textContent).toBe('shown text')
+    expect(button('preview').classList.contains('active')).toBe(true)
+    expect(document.querySelector('.editor-toolbar')!.classList.contains('disabled-for-preview')).toBe(true)
+    editor.value('newer')
+    expect(document.querySelector('.editor-preview-active')!.textContent).toBe('shown newer')
+    button('side-by-side').click()
+    expect(editor.isPreviewActive()).toBe(false)
+    expect(editor.isFullscreenActive()).toBe(true)
+    editor.codemirror.replaceRange('!', { line: 0, ch: 5 })
+    expect(document.querySelector('.editor-preview-active-side')!.textContent).toBe('shown newer!')
+  })
+
+  it('gives the page back its scroll when full screen ends, by Escape or with the editor', () => {
+    document.body.style.overflow = 'clip'
+    const editor = start('text')
+    editor.toggleSideBySide()
+    expect(document.body.style.overflow).toBe('hidden')
+    press('Escape')
+    expect(editor.isFullscreenActive()).toBe(false)
+    expect(editor.isSideBySideActive()).toBe(false)
+    expect(document.body.style.overflow).toBe('clip')
+    editor.toggleFullScreen()
+    open.pop()
+    editor.destroy()
+    expect(document.body.style.overflow).toBe('clip')
+    document.body.style.removeProperty('overflow')
+  })
+})
+
+describe('suggestions', () => {
+  it('lists what its owner offers and lets it put the link in', async () => {
+    const pick = vi.fn()
+    const suggest = vi.fn((): NoteSuggestions => ({
+      from: { line: 0, ch: 2 }, to: { line: 0, ch: 3 },
+      list: [{ name: 'Kelp', icon: 'file-text', detail: () => 'Person', pick }],
+    }))
+    const { codemirror } = start('[[', { suggest })
+    codemirror.setCursor({ line: 0, ch: 2 })
+    codemirror.focus()
+    codemirror.replaceSelection('K', 'type')
+    await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    const row = document.querySelector('[role=option]')!
+    expect(row.textContent).toBe('Kelp, Person')
+    press('Enter')
+    expect(pick).toHaveBeenCalledWith({ from: { line: 0, ch: 2 }, to: { line: 0, ch: 3 } })
+  })
+})

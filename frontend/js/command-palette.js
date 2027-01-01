@@ -1191,14 +1191,8 @@
         const ce = el.getAttribute && el.getAttribute('contenteditable');
         if (ce && String(ce).toLowerCase() !== 'false') return true;
         if (el.closest) {
-            if (el.closest('.CodeMirror')) return true;
-            if (el.closest('.EasyMDE')) return true;
-            if (el.closest('.EasyMDEContainer')) return true;
-            if (el.closest('.editor-toolbar')) return true;
+            if (el.closest('.note-editor')) return true;
         }
-        const cls = String(el.className || '');
-        if (cls.indexOf('CodeMirror') >= 0) return true;
-        if (cls.indexOf('EasyMDE') >= 0) return true;
         return false;
     }
 

@@ -4,7 +4,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { formatters, t } from '../../i18n'
-import { noteFinder, noteHeadings, noteWordCount, type NoteEditor } from './note-find'
+import type { NoteEditor } from '../../note-editor/types'
+import { noteFinder, noteHeadings, noteWordCount } from './note-find'
 
 const props = defineProps<{
   editor: NoteEditor
@@ -16,7 +17,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const cm = props.editor.codemirror
-const original = cm.getScrollInfo()
+const original = cm.topLine()
 const preview = props.editor.isPreviewActive()
 const root = ref<HTMLElement>()
 const field = ref<HTMLInputElement>()
@@ -66,9 +67,7 @@ let pane: HTMLElement | null = null
 
 function center(): boolean {
   if (!marker || changed || !count.value) return false
-  const pos = cm.posFromIndex(matches.value[index.value].from)
-  const box = cm.charCoords(pos, 'local')
-  cm.scrollTo(null, (box.top + box.bottom - cm.getScrollInfo().clientHeight) / 2)
+  cm.center(cm.posFromIndex(matches.value[index.value].from))
   return true
 }
 
@@ -76,7 +75,7 @@ function showMatch() {
   marker?.clear()
   marker = undefined
   if (!count.value) {
-    cm.scrollTo(original.left, original.top)
+    cm.showTopLine(original)
     return
   }
   const { from, to } = matches.value[index.value]
@@ -84,7 +83,6 @@ function showMatch() {
   center()
 }
 
-watch(browsing, () => cm.refresh(), { flush: 'post' })
 watch([query, replacing, anySpelling], () => {
   index.value = 0
   replaced.value = 0
@@ -170,7 +168,7 @@ function headingInPreview(): HTMLElement | undefined {
   if (shown.length === headings.value.length) return shown[place]
   // The preview also shows underlined headings, which the list leaves out. Count what the note shows up to this one.
   const above = draft.value.split('\n').slice(0, headings.value[place].line + 1).join('\n')
-  const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0].match(/<h[1-6][\s>]/g)?.length ?? 0
+  const count = props.editor.previewHtml(above).split('<ol class="note-footnotes"')[0].match(/<h[1-6][\s>]/g)?.length ?? 0
   return shown[count - 1]
 }
 
@@ -224,7 +222,6 @@ onMounted(() => {
   const noKeyboard = texts.length > 0 && window.matchMedia('(pointer: coarse)').matches
   if (preview) props.editor.togglePreview()
   cm.on('change', invalidate)
-  cm.refresh()
   const initial = (props.browseFirst || outlineOnly) && browsing.value
     ? (outlineOnly && (outline.value?.querySelector<HTMLElement>('[aria-current]') ?? outline.value?.querySelector('button'))) || outline.value
     : noKeyboard ? root.value : field.value
@@ -239,32 +236,28 @@ onBeforeUnmount(() => {
   cm.off('change', invalidate)
   marker?.clear()
   marker = undefined
-  const wrapper = pane?.querySelector('.CodeMirror')
+  const wrapper = props.editor.element
   const restoreFocus = root.value?.contains(document.activeElement)
   void nextTick(() => {
-    if (!pane?.isConnected || !wrapper || !pane.contains(wrapper)) return
-    cm.refresh()
+    if (!pane?.isConnected || !pane.contains(wrapper)) return
     if (changed) return
     if (destination) {
       cm.focus()
       cm.setCursor(destination)
-      cm.scrollIntoView(destination, 16)
+      cm.reveal(destination, 16)
       return
     }
     if (preview) props.editor.togglePreview()
     if (place >= 0) {
-      // EasyMDE shows its preview after a timer of the same length, so this one runs next.
-      setTimeout(() => {
-        const heading = headingInPreview()
-        if (!heading) return
-        heading.scrollIntoView({ block: 'start' })
-        heading.tabIndex = -1
-        heading.focus({ preventScroll: true })
-      }, 1)
+      const heading = headingInPreview()
+      if (!heading) return
+      heading.scrollIntoView({ block: 'start' })
+      heading.tabIndex = -1
+      heading.focus({ preventScroll: true })
       return
     }
     if (props.start === 'text' && !preview && restoreFocus) cm.focus()
-    cm.scrollTo(original.left, original.top)
+    cm.showTopLine(original)
     if (props.start === 'text' && !preview) return
     if (restoreFocus) pane.querySelector<HTMLElement>(outlineOnly
       ? '.prks-notes-outline:not([data-closed] *), .prks-notes-more' : '[data-notes-find-open]')?.focus({ preventScroll: true })

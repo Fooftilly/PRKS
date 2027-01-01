@@ -634,7 +634,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _wait_sw_active(page)
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_entity_cached(page, "work", work_a)
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("offline coherence research note")
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -647,7 +647,7 @@ class OfflineFoundationTests(unittest.TestCase):
 
         context.set_offline(True)
         page.reload(wait_until="domcontentloaded")
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         self.assertIn(work_a, page.evaluate("() => location.hash"))
         self.assertEqual(
             page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES),
@@ -828,7 +828,7 @@ class OfflineFoundationTests(unittest.TestCase):
 
         page.route("**/api/sync/operations", reject_sync)
         try:
-            page.locator(".CodeMirror").click()
+            page.locator(".cm-editor").click()
             page.keyboard.press("Control+A")
             page.keyboard.insert_text("failed offline coherence note")
             page.evaluate("""() => {
@@ -1609,12 +1609,12 @@ class OfflineFoundationTests(unittest.TestCase):
         _wait_sw_active(page)
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_entity_cached(page, "work", work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
 
         context.set_offline(True)
         page.reload(wait_until="domcontentloaded")
         self.assertIn(work_a, page.evaluate("() => location.hash"))
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
 
         self.assertFalse(
             page.evaluate(
@@ -1622,11 +1622,11 @@ class OfflineFoundationTests(unittest.TestCase):
                     const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                     const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                     const cm = notes && notes.editor && notes.editor.codemirror;
-                    return !!(cm && cm.getOption('readOnly'));
+                    return !!(cm && cm.isReadOnly());
                 }"""
             )
         )
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.type(" OFFLINE-EDIT")
         page.wait_for_timeout(200)
         self.assertIn("OFFLINE-EDIT", page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES))
@@ -1812,7 +1812,7 @@ class OfflineFoundationTests(unittest.TestCase):
 
     def test_offline_research_notes_toolbar_and_pickers_stay_live(self):
         """Reopening a cached Work offline leaves Research Notes editable
-        through every PRKS-owned edit path: keyboard, mutating EasyMDE
+        through every PRKS-owned edit path: keyboard, mutating editor
         toolbar buttons, and Concept/Argument pickers. Creating an
         Argument from the picker is durable, so it never POSTs
         /api/arguments while unreachable."""
@@ -1822,7 +1822,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _wait_sw_active(page)
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_entity_cached(page, "work", work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         original_text = page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES)
 
         argument_posts = []
@@ -1836,24 +1836,24 @@ class OfflineFoundationTests(unittest.TestCase):
         context.set_offline(True)
         page.reload(wait_until="domcontentloaded")
         self.assertIn(work_a, page.evaluate("() => location.hash"))
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         self.assertFalse(
             page.evaluate(
                 """() => {
                     const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                     const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                     const cm = notes && notes.editor && notes.editor.codemirror;
-                    return !!(cm && cm.getOption('readOnly'));
+                    return !!(cm && cm.isReadOnly());
                 }"""
             )
         )
 
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.type(" OFFLINE-LIVE")
         page.wait_for_timeout(150)
         self.assertIn("OFFLINE-LIVE", page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES))
 
-        # PRKS paints every toolbar icon itself; EasyMDE's own come from a font on another site.
+        # Every tool has its icon.
         self.assertEqual(
             page.evaluate(
                 "() => [...document.querySelectorAll('.editor-toolbar button')].filter(b => !b.querySelector('svg')).length"
@@ -2351,7 +2351,7 @@ class OfflineFoundationTests(unittest.TestCase):
         context.set_offline(False)
 
     def test_ctrl_b_shortcut_alters_notes_while_offline(self):
-        """EasyMDE's Ctrl/Cmd-B calls `cm.replaceSelection()` directly.
+        """Ctrl/Cmd-B writes into the editor directly.
         Research Notes are durable, so the shortcut must still apply while
         unreachable -- there is no beforeChange connectivity barrier."""
         server, page, context, _collector = self._start()
@@ -2360,7 +2360,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _wait_sw_active(page)
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_entity_cached(page, "work", work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         original_text = page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES)
 
         context.set_offline(True)
@@ -2374,12 +2374,12 @@ class OfflineFoundationTests(unittest.TestCase):
                     const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                     const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                     const cm = notes && notes.editor && notes.editor.codemirror;
-                    return !!(cm && cm.getOption('readOnly'));
+                    return !!(cm && cm.isReadOnly());
                 }"""
             )
         )
 
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.evaluate(
             """() => {
                 const ctx = window.prksGetFocusedTabContext();
@@ -2405,7 +2405,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         _wait_entity_cached(page, "work", work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
 
         # A real PDF annotation must exist server-side for the [[pdf: ...
         # completion to have a real candidate; commit one online first and
@@ -2458,13 +2458,13 @@ class OfflineFoundationTests(unittest.TestCase):
             ("pdf-annotation", "[[pdf:"),
         ):
             self.assertEqual(_connectivity_state(page), "online", "expected online before %s trigger" % label)
-            page.locator(".CodeMirror").click()
+            page.locator(".cm-editor").click()
             cm_set_cursor_to_end()
             before_trigger = notes_text()
             page.keyboard.press("Enter")
             page.keyboard.type(trigger_text)
             try:
-                page.wait_for_selector(".CodeMirror-hints .CodeMirror-hint", timeout=8000)
+                page.wait_for_selector(".cm-tooltip-autocomplete [role=option]", timeout=8000)
             except Exception as exc:
                 # The pdf-annotation case fails rarely (about 1 run in 100
                 # locally) and has not reproduced with logging on. Record the
@@ -2485,7 +2485,7 @@ class OfflineFoundationTests(unittest.TestCase):
                             pdfHints: hints,
                             lineBeforeCursor: cm.getLine(cur.line).slice(0, cur.ch),
                             editorFocused: cm.hasFocus(),
-                            readOnly: cm.getOption('readOnly'),
+                            readOnly: cm.isReadOnly(),
                             completionActive: !!(cm.state && cm.state.completionActive),
                             connectivity: typeof prksOfflineRuntimeState === 'function'
                                 ? prksOfflineRuntimeState() : null,
@@ -2504,14 +2504,14 @@ class OfflineFoundationTests(unittest.TestCase):
                 timeout=20000,
             )
 
-            hint_item = page.locator(".CodeMirror-hints .CodeMirror-hint").first
+            hint_item = page.locator(".cm-tooltip-autocomplete [role=option]").first
             self.assertGreater(
                 hint_item.count(),
                 0,
                 "%s autocomplete dropdown closed before an offline pick could be attempted" % label,
             )
             hint_item.click()
-            page.wait_for_function("() => !document.querySelector('.CodeMirror-hints')")
+            page.wait_for_function("() => !document.querySelector('.cm-tooltip-autocomplete')")
             self.assertNotEqual(
                 notes_text(),
                 text_with_dropdown_open,
@@ -2991,7 +2991,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _wait_pdf_viewer(page)
         _wait_pdf_whole_file_cached(page, pdf_path)
         _wait_entity_cached(page, "work", work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.wait_for_function(
             """() => {
                 const pdf = (window.prksGetFocusedTabContext &&
@@ -3046,7 +3046,7 @@ class OfflineFoundationTests(unittest.TestCase):
                         const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                         const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                         const cm = notes && notes.editor && notes.editor.codemirror;
-                        return !!(cm && cm.getOption('readOnly'));
+                        return !!(cm && cm.isReadOnly());
                     }"""
                 )
             )
@@ -3083,7 +3083,7 @@ class OfflineFoundationTests(unittest.TestCase):
                 const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                 const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                 const cm = notes && notes.editor && notes.editor.codemirror;
-                return !!(cm && !cm.getOption('readOnly'));
+                return !!(cm && !cm.isReadOnly());
             }""",
             timeout=20000,
         )
@@ -3133,7 +3133,7 @@ class OfflineFoundationTests(unittest.TestCase):
                         const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
                         const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                         const cm = notes && notes.editor && notes.editor.codemirror;
-                        return !!(cm && cm.getOption('readOnly'));
+                        return !!(cm && cm.isReadOnly());
                     }"""
                 )
             )
@@ -3772,7 +3772,7 @@ class OfflineConceptTests(unittest.TestCase):
         _open_concept(page, child)
         _wait_entity_cached(page, "concept", child)
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("[[concept:%s]] plus a new note line" % CONCEPT_PARENT_NAME)
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -3790,7 +3790,7 @@ class OfflineConceptTests(unittest.TestCase):
         _open_concept(page, child)
         _wait_entity_cached(page, "concept", child)
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("first save that really commits")
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -3801,7 +3801,7 @@ class OfflineConceptTests(unittest.TestCase):
 
         page.route("**/api/sync/operations", reject_sync)
         try:
-            page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+            page.locator(".work-notes-editor-wrap .cm-editor").first.click()
             page.keyboard.press("Control+A")
             page.keyboard.insert_text("second save that stays local")
             page.evaluate("""() => {
@@ -5941,7 +5941,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         concepts_before = _domain_generation(page, "concepts")
 
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("[[argument:%s|mention]] and a note line" % server.ids["argument_a"])
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -5954,7 +5954,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
 
         self._cache_arguments(page, server)
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("first save that really commits")
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -5966,7 +5966,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
 
         page.route("**/api/sync/operations", reject_sync)
         try:
-            page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+            page.locator(".work-notes-editor-wrap .cm-editor").first.click()
             page.keyboard.press("Control+A")
             page.keyboard.insert_text("second save that stays local")
             page.evaluate("""() => {
@@ -7423,7 +7423,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         # Research Notes drive Concept and Argument mentions, not People.
         before = _domain_generation(page, "people")
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text("a note that touches no Person data")
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)

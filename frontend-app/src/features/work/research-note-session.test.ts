@@ -7,10 +7,11 @@ import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
-import easyMdeVendorSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
 import { presentWorkResearchNotes, readyWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
 import type { NoteSave, noteSaveView } from '../../lifecycle/note-save'
-import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
+import { createNoteEditor } from '../../note-editor/editor'
+import { registerNoteMarkdownBridge } from '../../note-markdown/bridge'
+import type { NoteEditor } from '../../note-editor/types'
 
 // The notes state loads the shared ACK core as the page does, from its global.
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -63,11 +64,8 @@ type NotesWindow = {
   prksDestroyWorkNotesEditor: (ctx: WorkCtx) => void
   prksResetResearchDraftsForTest: () => void
   prksEnqueueWorkResearchNotesSave: (ctx: WorkCtx, workId: string) => Promise<{ code: string }>
-  initEasyMDE: (ctx: WorkCtx, work: { id: string }, ticket: unknown) => void
-  EasyMDE?: new (options: { element: HTMLTextAreaElement }) => {
-    codemirror: { getInputField: () => HTMLElement; on: (event: string, handler: () => void) => void }
-    value: () => string
-  }
+  prksStartNotesEditor: (ctx: WorkCtx, work: { id: string }, ticket: unknown) => void
+  prksCreateNoteEditor: typeof createNoteEditor
   prksSaveWorkNoteDurably: (
     workId: string,
     kind: string,
@@ -125,7 +123,7 @@ function holdResearchNotesSave(workId = 'work-a') {
   }
 }
 
-/* A refreshed editor reads its state from the session, as initEasyMDE's resource does. */
+/* A refreshed editor reads its state from the session, as prksStartNotesEditor's resource does. */
 function sessionNotes(ctx: { ui: { workResearchNoteSession: unknown } }, extra: object = {}) {
   const session = () => ctx.ui.workResearchNoteSession as NoteSave
   const view = () => notesWindow.prksNoteSave.noteSaveView(session())
@@ -148,6 +146,10 @@ function installRefreshedNotes(held: ReturnType<typeof holdResearchNotesSave>) {
 }
 
 beforeAll(() => {
+  // jsdom has no layout.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  notesWindow.prksCreateNoteEditor = createNoteEditor
+  registerNoteMarkdownBridge(window)
   notesWindow.eval(ownerResourceSource)
   notesWindow.eval(tabContextSource)
   notesWindow.eval(noteSaveSource)
@@ -384,34 +386,18 @@ describe('work research notes session', () => {
     await second
   })
 
-  it('names the interactive CodeMirror input File notes', () => {
+  it('names the text of the editor File notes', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
     ctx.root.innerHTML = `
       <div class="work-notes-editor-wrap">
         <textarea data-prks-role="research-notes-editor"></textarea>
       </div>`
-    const input = document.createElement('textarea')
-    const options = codeMirrorOptions()
-    const previous = notesWindow.EasyMDE
-    notesWindow.EasyMDE = class {
-      codemirror: { getInputField: () => HTMLElement; on: (event: string, handler: () => void) => void } & CodeMirrorOptions
-      constructor() {
-        this.codemirror = {
-          ...options,
-          getInputField: () => input,
-          on: () => {},
-        }
-      }
-      value() { return '' }
-    }
-    try {
-      notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
-      expect(input.getAttribute('aria-label')).toBe('File notes')
-      expect(options.getOption('extraKeys')).toMatchObject({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
-    } finally {
-      notesWindow.EasyMDE = previous
-    }
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ctx.resourceTicket())
+    const input = ctx.root.querySelector('.cm-content')!
+    expect(input.getAttribute('role')).toBe('textbox')
+    expect(input.getAttribute('aria-label')).toBe('File notes')
+    ctx.unmount('park')
   })
 
   it('keeps Work B base when a deferred Work A queue read completes', async () => {
@@ -551,23 +537,21 @@ describe('work research notes session', () => {
     await nextTick()
     const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
     const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
-    const refresh = vi.fn()
-    const scrollTo = vi.fn()
-    const lines = { getScrollInfo: () => ({ top: 25, clientHeight: 100 }), cursorCoords: () => ({ top: 30, bottom: 50 }), scrollIntoView: vi.fn(), lineAtHeight: () => 1, heightAtLine: (line: number) => line * 20, scrollTo, changeGeneration: () => 1, getCursor: () => ({ line: 0, ch: 0 }) }
-    const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh, ...lines } })
-    editor.after(cm)
-    editor.value = 'Updated draft'
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ctx.resourceTicket())
+    const notes = ctx.getResource('workNotes') as { editor: NoteEditor }
+    const showTopLine = vi.spyOn(notes.editor.codemirror, 'showTopLine')
+    vi.spyOn(notes.editor.codemirror, 'topLine').mockReturnValue({ line: 1, fraction: 0.25 })
+    notes.editor.value('Updated draft')
     focus.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('true')
-    expect(refresh).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenLastCalledWith(null, 25)
+    expect(showTopLine).toHaveBeenLastCalledWith({ line: 1, fraction: 0.25 })
     ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('false')
-    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(showTopLine).toHaveBeenCalledTimes(2)
     expect(ctx.root.querySelector('[data-prks-role="research-notes-editor"]')).toBe(editor)
-    expect(editor.value).toBe('Updated draft')
+    expect(notes.editor.value()).toBe('Updated draft')
   })
 
   it('mounts one Research Notes pane and keeps the unsaved text', async () => {
@@ -627,58 +611,41 @@ describe('work research notes session', () => {
   })
 })
 
-type FakeEasyMDE = {
-  element: HTMLTextAreaElement
-  handlers: Map<string, () => void>
-  destroyed: number
-  text: string
-  documentKeydowns: number
-}
+interface BuiltEditor { editor: NoteEditor; handlers: Map<string, () => void>; destroyed: number }
 
 type LiveNotes = { workId: string; editor: { value: () => string } }
 
 describe('Research Notes owner lifetime', () => {
-  const built: FakeEasyMDE[] = []
+  const built: BuiltEditor[] = []
   let subscribed = 0
   let stopped = 0
-  let previousEasyMDE: NotesWindow['EasyMDE']
   let previousSync: unknown
 
   function installFakes() {
     built.length = 0
     subscribed = 0
     stopped = 0
-    previousEasyMDE = notesWindow.EasyMDE
     previousSync = (window as unknown as { prksSync?: unknown }).prksSync
-    const input = document.createElement('textarea')
-    ;(notesWindow as unknown as { EasyMDE: unknown }).EasyMDE = class {
-      record: FakeEasyMDE
-      codemirror: {
-        getInputField: () => HTMLElement
-        on: (event: string, handler: () => void) => void
-        off: (event: string, handler: () => void) => void
-      } & CodeMirrorOptions
-      constructor(options: { element: HTMLTextAreaElement }) {
-        const record: FakeEasyMDE = { element: options.element, handlers: new Map(), destroyed: 0, text: '', documentKeydowns: 0 }
-        this.record = record
-        built.push(record)
-        // Like vendored EasyMDE 2.21: render() binds a document keydown that
-        // toTextArea() leaves in place and only cleanup() removes.
-        this.documentOnKeyDown = () => { record.documentKeydowns += 1 }
-        document.addEventListener('keydown', this.documentOnKeyDown, false)
-        this.codemirror = {
-          ...codeMirrorOptions(),
-          getInputField: () => input,
-          on: (event, handler) => { record.handlers.set(event, handler) },
-          off: (event, handler) => {
-            if (record.handlers.get(event) === handler) record.handlers.delete(event)
-          },
-        }
+    notesWindow.prksCreateNoteEditor = (options) => {
+      const editor = createNoteEditor(options)
+      const record: BuiltEditor = { editor, handlers: new Map(), destroyed: 0 }
+      const { destroy } = editor
+      editor.destroy = () => {
+        record.destroyed += 1
+        destroy()
       }
-      documentOnKeyDown: () => void
-      value() { return this.record.text }
-      toTextArea() { this.record.destroyed += 1 }
-      cleanup() { document.removeEventListener('keydown', this.documentOnKeyDown) }
+      const on = editor.codemirror.on.bind(editor.codemirror)
+      editor.codemirror.on = (event, heard) => {
+        record.handlers.set(event, heard)
+        on(event, heard)
+      }
+      const off = editor.codemirror.off.bind(editor.codemirror)
+      editor.codemirror.off = (event, heard) => {
+        if (record.handlers.get(event) === heard) record.handlers.delete(event)
+        off(event, heard)
+      }
+      built.push(record)
+      return editor
     }
     ;(window as unknown as { prksSync: unknown }).prksSync = {
       subscribe: () => {
@@ -689,7 +656,7 @@ describe('Research Notes owner lifetime', () => {
   }
 
   function restoreFakes() {
-    ;(notesWindow as unknown as { EasyMDE: unknown }).EasyMDE = previousEasyMDE
+    notesWindow.prksCreateNoteEditor = createNoteEditor
     ;(window as unknown as { prksSync: unknown }).prksSync = previousSync
   }
 
@@ -726,7 +693,7 @@ describe('Research Notes owner lifetime', () => {
     const ticket = ctx.resourceTicket()
     ctx.beginRoute({ name: 'work', params: { workId: 'work-a' } })
     ctx.setEntity('work', { id: 'work-a' })
-    notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ticket)
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ticket)
     expect(built).toHaveLength(0)
     expect(live(ctx)).toBeUndefined()
     expect(subscribed).toBe(0)
@@ -743,7 +710,7 @@ describe('Research Notes owner lifetime', () => {
     const again = notesWindow.prksGetTabContext('main')
     again.setEntity('work', { id: 'work-a' })
     again.root.innerHTML = '<textarea data-prks-role="research-notes-editor"></textarea>'
-    notesWindow.initEasyMDE(again, { id: 'work-a' }, ticket)
+    notesWindow.prksStartNotesEditor(again, { id: 'work-a' }, ticket)
     expect(built).toHaveLength(0)
     expect(live(again)).toBeUndefined()
   })
@@ -751,13 +718,12 @@ describe('Research Notes owner lifetime', () => {
   it('keeps the same editor and debounce across warm park and destroys it once on cold release', () => {
     installFakes()
     const ctx = paneOwner('main')
-    notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ctx.resourceTicket())
     const notes = live(ctx)
     expect(notes?.workId).toBe('work-a')
     expect(built).toHaveLength(1)
     expect(subscribed).toBe(1)
-    built[0].text = 'typed'
-    built[0].handlers.get('change')?.()
+    built[0].editor.value('typed')
     expect(ctx.timers.has('saveNotesTimeout')).toBe(true)
 
     expect(ctx.suspend(parking())).toBe(true)
@@ -771,24 +737,17 @@ describe('Research Notes owner lifetime', () => {
     ctx.unmount('park')
     expect(live(ctx)).toBeUndefined()
     expect(built[0].destroyed).toBe(1)
-    expect(built[0].handlers.has('change')).toBe(false)
+    built[0].editor.value('late')
     expect(stopped).toBe(1)
     expect(ctx.timers.has('saveNotesTimeout')).toBe(false)
-  })
-
-  it('models the vendored EasyMDE document keydown pairing', () => {
-    expect(easyMdeVendorSource).toContain('easymde v2.21.0')
-    expect(easyMdeVendorSource).toContain('document.addEventListener("keydown",this.documentOnKeyDown,!1)')
-    expect(easyMdeVendorSource).toContain(
-      'cleanup=function(){document.removeEventListener("keydown",this.documentOnKeyDown)}',
-    )
-    expect(easyMdeVendorSource.split('document.removeEventListener("keydown"')).toHaveLength(2)
   })
 
   it('releases every editor document keydown across repeated Work mounts (#459)', () => {
     installFakes()
     const ctx = paneOwner('main')
-    const keydown = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    const listeners = new Set<unknown>()
+    const add = vi.spyOn(document, 'addEventListener').mockImplementation((name, heard) => { if (name === 'keydown') listeners.add(heard) })
+    const remove = vi.spyOn(document, 'removeEventListener').mockImplementation((name, heard) => { if (name === 'keydown') listeners.delete(heard) })
     for (let cycle = 0; cycle < 3; cycle += 1) {
       const started = ctx.generation
       if (cycle > 0) {
@@ -799,17 +758,17 @@ describe('Research Notes owner lifetime', () => {
           '<div data-prks-role="editor-status"></div><div class="work-notes-editor-wrap">' +
           '<textarea data-prks-role="research-notes-editor"></textarea></div></div>'
       }
-      notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
+      notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ctx.resourceTicket())
     }
     expect(built).toHaveLength(3)
     expect(built.slice(0, 2).map((r) => r.destroyed)).toEqual([1, 1])
-    keydown()
-    expect(built.map((r) => r.documentKeydowns)).toEqual([0, 0, 1])
+    expect(listeners.size).toBe(1)
 
     ctx.unmount('park')
     expect(built[2].destroyed).toBe(1)
-    keydown()
-    expect(built.map((r) => r.documentKeydowns)).toEqual([0, 0, 1])
+    expect(listeners.size).toBe(0)
+    add.mockRestore()
+    remove.mockRestore()
   })
 
   it('attaches already suspended when deferred setup lands during warm park', () => {
@@ -817,7 +776,7 @@ describe('Research Notes owner lifetime', () => {
     const ctx = paneOwner('main')
     const ticket = ctx.resourceTicket()
     expect(ctx.suspend(parking())).toBe(true)
-    notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ticket)
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ticket)
     expect(built).toHaveLength(1)
     const notes = live(ctx)
     expect(notes).toBeTruthy()
@@ -829,8 +788,8 @@ describe('Research Notes owner lifetime', () => {
     installFakes()
     const main = paneOwner('main')
     const side = paneOwner('side')
-    notesWindow.initEasyMDE(main, { id: 'work-a' }, main.resourceTicket())
-    notesWindow.initEasyMDE(side, { id: 'work-a' }, side.resourceTicket())
+    notesWindow.prksStartNotesEditor(main, { id: 'work-a' }, main.resourceTicket())
+    notesWindow.prksStartNotesEditor(side, { id: 'work-a' }, side.resourceTicket())
     const sideNotes = live(side)
     expect(built).toHaveLength(2)
     main.unmount('park')
@@ -844,7 +803,7 @@ describe('Research Notes owner lifetime', () => {
     installFakes()
     const ctx = paneOwner('main')
     const ticket = ctx.resourceTicket()
-    notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ticket)
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ticket)
     const staleHandler = built[0].handlers.get('change')
     ctx.root.innerHTML = `
       <div class="work-workspace" data-work-id="work-a">
@@ -853,12 +812,11 @@ describe('Research Notes owner lifetime', () => {
           <textarea data-prks-role="research-notes-editor"></textarea>
         </div>
       </div>`
-    notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ticket)
+    notesWindow.prksStartNotesEditor(ctx, { id: 'work-a' }, ticket)
     expect(built).toHaveLength(2)
     expect(built[0].destroyed).toBe(1)
     const replacement = live(ctx)
     expect(replacement?.editor).not.toBeUndefined()
-    built[0].text = 'stale buffer'
     staleHandler?.()
     const status = ctx.root.querySelector('[data-prks-role="editor-status"]') as HTMLElement
     expect(status.textContent).toBe('Replacement ready')

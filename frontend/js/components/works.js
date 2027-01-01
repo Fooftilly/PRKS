@@ -567,8 +567,7 @@ function prksResearchNotesRecoveryPublishFor(entry) {
 function prksResearchNotesApplyText(notes, text) {
     /* A new value moves the caret to the start: text that is there already only needs its links painted. */
     if (window.prksNoteSave.noteText(notes.editor.value()) === window.prksNoteSave.noteText(text)) {
-        const cm = notes.editor.codemirror;
-        if (cm && cm.getWrapperElement) prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+        prksRefreshResearchNotesPreview(notes.editor.element, notes);
         return;
     }
     notes.applyingRecovery = true;
@@ -584,31 +583,16 @@ function prksResearchNotesApplyText(notes, text) {
  * line at the top and the undo steps of this window stay.
  */
 function prksResearchNotesApplyInPlace(notes, text) {
-    const editor = notes.editor;
-    const cm = editor.codemirror;
-    const next = cm.getDoc().splitLines(text).join('\n');
-    const top = cm.getScrollInfo().top;
-    const line = cm.lineAtHeight(top, 'local');
-    const handle = cm.getLineHandle(line);
-    const below = top - cm.heightAtLine(line, 'local');
-    /* Undo in this window must not take back another window's text. A change that
-     * comes from a linked document without shared history moves the undo steps and adds none. */
-    const from = cm.getDoc().linkedDoc({ sharedHist: false });
+    const cm = notes.editor.codemirror;
+    const next = String(text).replace(/\r\n?/g, '\n');
     notes.applyingRecovery = true;
     try {
-        cm.operation(function () {
-            for (const change of window.prksNoteSave.textChanges(cm.getValue(), next)) {
-                from.replaceRange(change.text, from.posFromIndex(change.from), from.posFromIndex(change.to));
-            }
-        });
+        cm.applyForeign(window.prksNoteSave.textChanges(cm.getValue(), next));
     } finally {
         notes.applyingRecovery = false;
-        cm.getDoc().unlinkDoc(from);
     }
-    const now = handle ? cm.getLineNumber(handle) : null;
-    cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
     prksNotesFollowDirection(cm, next);
-    prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+    prksRefreshResearchNotesPreview(notes.editor.element, notes);
 }
 
 /** The HTML that each open preview shows. */
@@ -621,12 +605,16 @@ const prksNotesPreviewHtml = new WeakMap();
 function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
     if (!preview) return;
-    const html = notes.editor.options.previewRender(notes.editor.value());
+    const html = notes.editor.previewHtml(notes.editor.value());
     if (!always && prksNotesPreviewHtml.get(preview) === html) return;
     const place = preview.scrollTop ? prksPreviewPlace(preview) : null;
+    prksPaintNotePreview(preview, html);
+    if (place) place.restore();
+}
+
+function prksPaintNotePreview(preview, html) {
     preview.innerHTML = html;
     prksNotesPreviewHtml.set(preview, html);
-    if (place) place.restore();
 }
 
 /** Keeps the block at the top of a preview there after its HTML was replaced. */
@@ -796,27 +784,6 @@ window.prksResetResearchDraftsForTest = function () {
     }
 };
 
-/** EasyMDE does not set window.CodeMirror; show-hint registers on the CDN global. Copy hint APIs onto the editor's bundled CodeMirror constructor. */
-function prksEnsureEasyMDECodeMirrorHints(cm) {
-    const internal = cm && cm.constructor;
-    const globalCM = typeof window !== 'undefined' ? window.CodeMirror : undefined;
-    if (!internal) return false;
-    if (typeof internal.showHint === 'function' && typeof internal.prototype.showHint === 'function') {
-        return true;
-    }
-    if (!globalCM || typeof globalCM.showHint !== 'function') return false;
-    if (globalCM.prototype.showHint && !internal.prototype.showHint) {
-        internal.prototype.showHint = globalCM.prototype.showHint;
-    }
-    if (globalCM.prototype.closeHint && !internal.prototype.closeHint) {
-        internal.prototype.closeHint = globalCM.prototype.closeHint;
-    }
-    if (globalCM.showHint && !internal.showHint) {
-        internal.showHint = globalCM.showHint;
-    }
-    return typeof internal.showHint === 'function' && typeof internal.prototype.showHint === 'function';
-}
-
 function prksGetWikiLinkAutocompleteContext(cm) {
     const cur = cm.getCursor();
     const lineText = cm.getLine(cur.line);
@@ -833,10 +800,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
     if (/^(pdf:|passage:|concept:|concept-encoded:|argument:|work:W-|person:P-|note:N-)/i.test(query)) return null;
-    const CM = cm.constructor;
-    const from = CM.Pos(cur.line, startCh);
-    const to = cur;
-    return { from, to, query };
+    return { from: { line: cur.line, ch: startCh }, to: cur, query };
 }
 
 /** The files opened last, before the others. */
@@ -858,62 +822,35 @@ function prksWikiRecordMarkup(row) {
     return (row.person ? 'person:' : row.note ? 'note:' : 'work:') + row.id + '|' + name;
 }
 
-/** CodeMirror hint pick: replace the query with the record and close the link. */
-function prksWikiLinkCompletionPick(cm, data, completion) {
+/** Replaces the query with the record and closes the link. */
+function prksWikiLinkCompletionPick(cm, { from, to }, row) {
     if (!prksWorkNotesMutationAllowed(prksHintOwnerCtx(cm), cm)) return;
-    const from = completion.from != null ? completion.from : data.from;
-    const to = completion.to != null ? completion.to : data.to;
-    cm.replaceRange(completion.text + ']]', from, to, 'complete');
+    cm.replaceRange(row.text + ']]', from, to, 'complete');
 }
 
-/** Draws one row of a suggestion list: its icon, its name, and what tells it from a row with the same name. */
-function prksRenderNoteHint(li, _data, completion) {
-    const icon = document.createElement('i');
-    icon.className = 'prks-icon prks-icon--sm';
-    icon.setAttribute('data-lucide', completion.icon);
-    icon.setAttribute('aria-hidden', 'true');
-    const name = document.createElement('span');
-    name.className = 'prks-note-hint__name';
-    name.textContent = completion.name;
-    li.replaceChildren(icon, name);
-    const text = completion.detail();
-    li.setAttribute('aria-label', text ? completion.name + ', ' + text : completion.name);
-    if (!text) return;
-    const detail = document.createElement('span');
-    detail.className = 'prks-note-hint__detail';
-    detail.textContent = text;
-    li.append(detail);
-}
-
-function prksNoteHints(cm, ctx, rows) {
+/** The rows of a suggestion list. `pick` writes the link of a row into the text. */
+function prksNoteHints(cm, ctx, rows, pick) {
     if (!rows.length) return null;
-    const hints = {
+    return {
         from: ctx.from,
         to: ctx.to,
-        list: rows.map((row) => Object.assign({ className: 'prks-note-hint', render: prksRenderNoteHint }, row)),
+        list: rows.map((row) => Object.assign({ pick: (range) => pick(cm, range, row) }, row)),
     };
-    cm.constructor.on(hints, 'shown', prksRefreshIcons);
-    return hints;
 }
 
 /** Folder names for the suggestions, read once for this editor. An open list gets them when they arrive. */
 function prksWikiFolderNames(cm) {
     const owner = prksHintOwnerCtx(cm);
-    if (!owner || typeof owner.getResource !== 'function') return new Map();
+    if (!owner || typeof owner.getResource !== 'function') return { names: new Map() };
     const held = owner.getResource('wikiFolderNames');
     if (held) return held;
     const names = new Map();
-    owner.setResource('wikiFolderNames', names);
-    void fetchFolders().then((folders) => {
+    const read = { names };
+    owner.setResource('wikiFolderNames', read);
+    read.later = fetchFolders().then((folders) => {
         for (const folder of folders || []) names.set(folder.id, String(folder.title || '').trim());
-        const open = cm.state && cm.state.completionActive;
-        if (!names.size || !open || !open.widget) return;
-        open.data.list.forEach((completion, index) => {
-            if (completion.render) completion.render(open.widget.hints.children[index], open.data, completion);
-        });
-        prksRefreshIcons();
     });
-    return names;
+    return read;
 }
 
 function prksHintOwnerCtx(cm) {
@@ -944,57 +881,14 @@ function prksWikiLinkHint(cm) {
         detail: () => row.person
             ? prksI18n.t('work.notes.hintPerson')
             : row.note ? prksI18n.t('work.notes.hintNote')
-            : prksI18n.joinFacts([row.author, row.year, folders.get(row.folderId)]),
-        hint: prksWikiLinkCompletionPick,
-    })));
+            : prksI18n.joinFacts([row.author, row.year, folders.names.get(row.folderId)]),
+        later: folders.later,
+    })), prksWikiLinkCompletionPick);
 }
 
-function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
-    if (cm && ownerCtx) cm.__prksOwnerCtx = ownerCtx;
-    const hintPatched = cm ? prksEnsureEasyMDECodeMirrorHints(cm) : false;
-    const CM = cm && cm.constructor;
-    if (!cm || !hintPatched || typeof CM.showHint !== 'function') {
-        return;
-    }
-
-    cm.on('inputRead', function (editor, change) {
-        if (!change) return;
-        if (change.origin === 'setValue' || change.origin === 'complete') return;
-        requestAnimationFrame(function () {
-            if (prksGetPdfAnnLinkAutocompleteContext(editor)) {
-                CM.showHint(editor, prksPdfAnnLinkHint, { completeSingle: false });
-                return;
-            }
-            if (prksGetConceptLinkAutocompleteContext(editor)) {
-                CM.showHint(editor, prksConceptLinkHint, { completeSingle: false });
-                return;
-            }
-            if (!prksGetWikiLinkAutocompleteContext(editor)) return;
-            CM.showHint(editor, prksWikiLinkHint, { completeSingle: false });
-        });
-    });
-
-    const keys = cm.getOption('extraKeys') || {};
-    const openWikiHint = function (editor) {
-        if (prksGetPdfAnnLinkAutocompleteContext(editor)) {
-            CM.showHint(editor, prksPdfAnnLinkHint, { completeSingle: false });
-            return;
-        }
-        if (prksGetConceptLinkAutocompleteContext(editor)) {
-            CM.showHint(editor, prksConceptLinkHint, { completeSingle: false });
-            return;
-        }
-        if (prksGetWikiLinkAutocompleteContext(editor)) {
-            CM.showHint(editor, prksWikiLinkHint, { completeSingle: false });
-        }
-    };
-    cm.setOption(
-        'extraKeys',
-        Object.assign({}, keys, {
-            // Manual trigger removed (Ctrl-Space conflicts in many browsers / IME).
-            // Keep autocomplete via typing `[[` and `[[pdf:` only.
-        })
-    );
+/** What the list at the caret offers, or null when no link is being typed there. */
+function prksNoteSuggestions(cm) {
+    return prksPdfAnnLinkHint(cm) || prksConceptLinkHint(cm) || prksWikiLinkHint(cm);
 }
 
 /**
@@ -1157,10 +1051,7 @@ function prksGetPdfAnnLinkAutocompleteContext(cm) {
     const m = before.match(/\[\[pdf:([^\]|]*)$/);
     if (!m) return null;
     const startCh = before.lastIndexOf('[[pdf:') + '[[pdf:'.length;
-    const CM = cm.constructor;
-    const from = CM.Pos(cur.line, startCh);
-    const to = cur;
-    return { from, to, query: m[1] || '' };
+    return { from: { line: cur.line, ch: startCh }, to: cur, query: m[1] || '' };
 }
 
 function prksFilterPdfAnnForHint(rows, query) {
@@ -1180,14 +1071,10 @@ function prksFilterPdfAnnForHint(rows, query) {
     return pref.concat(sub.slice(0, need));
 }
 
-function prksPdfAnnLinkCompletionPick(cm, data, completion) {
+function prksPdfAnnLinkCompletionPick(cm, { from, to }, row) {
     if (!prksWorkNotesMutationAllowed(prksHintOwnerCtx(cm), cm)) return;
-    const from = completion.from != null ? completion.from : data.from;
-    const to = completion.to != null ? completion.to : data.to;
-    const id = typeof completion.text === 'string' ? completion.text : '';
-    const lab = (completion.displayLabel || '').trim();
-    const suffix = lab ? id + '|' + lab + ']]' : id + ']]';
-    cm.replaceRange(suffix, from, to, 'complete');
+    const label = (row.name || '').trim();
+    cm.replaceRange(row.text + (label ? '|' + label : '') + ']]', from, to, 'complete');
 }
 
 function prksPdfAnnLinkHint(cm) {
@@ -1199,9 +1086,7 @@ function prksPdfAnnLinkHint(cm) {
         name: w.displayText,
         icon: 'message-square',
         detail: () => '',
-        displayLabel: w.displayText,
-        hint: prksPdfAnnLinkCompletionPick,
-    })));
+    })), prksPdfAnnLinkCompletionPick);
 }
 
 function prksGetConceptLinkAutocompleteContext(cm) {
@@ -1211,8 +1096,7 @@ function prksGetConceptLinkAutocompleteContext(cm) {
     const m = before.match(/\[\[concept:([^\]|]*)$/);
     if (!m) return null;
     const startCh = before.lastIndexOf('[[concept:') + '[[concept:'.length;
-    const CM = cm.constructor;
-    return { from: CM.Pos(cur.line, startCh), to: cur, query: m[1] || '' };
+    return { from: { line: cur.line, ch: startCh }, to: cur, query: m[1] || '' };
 }
 
 function prksConceptHintRows(cm) {
@@ -1304,7 +1188,7 @@ function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
         ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
     const { editor } = ctx.getResource('workNotes') || {};
-    const locked = !!(editor && editor.codemirror && editor.codemirror.getOption('readOnly'));
+    const locked = !!(editor && editor.codemirror.isReadOnly());
     return window.prksRenderNoteMarkdown(linked, {
         source: markdown,
         editable: !locked && !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
@@ -1314,7 +1198,7 @@ function prksRenderResearchNotes(ctx, work, markdown) {
 /** What follows from the text of a note: the direction of the editor, and the formula program. */
 function prksNotesFollowDirection(cm, text) {
     const direction = prksI18n.mainDirection(text);
-    if (cm.getOption('direction') !== direction) cm.setOption('direction', direction);
+    if (cm.getDirection() !== direction) cm.setDirection(direction);
 }
 
 function prksNotesFollowText(ctx, work, editor) {
@@ -1407,16 +1291,12 @@ function prksFormatConceptMarkup(name) {
         : '[[concept:' + value + ']]';
 }
 
-function prksConceptLinkCompletionPick(cm, data, completion) {
+function prksConceptLinkCompletionPick(cm, { from, to }, row) {
     if (!prksWorkNotesMutationAllowed(prksHintOwnerCtx(cm), cm)) return;
-    const from = completion.from != null ? completion.from : data.from;
-    const to = completion.to != null ? completion.to : data.to;
-    const name = typeof completion.text === 'string' ? completion.text : '';
     /* Replace the opening marker too: a delimiter-heavy Concept is encoded
      * with a different prefix, not as raw text after [[concept:. */
-    const prefixLength = '[[concept:'.length;
-    const fromMarker = cm.constructor.Pos(from.line, from.ch - prefixLength);
-    cm.replaceRange(prksFormatConceptMarkup(name), fromMarker, to, 'complete');
+    const marker = { line: from.line, ch: from.ch - '[[concept:'.length };
+    cm.replaceRange(prksFormatConceptMarkup(row.text), marker, to, 'complete');
 }
 
 function prksConceptLinkHint(cm) {
@@ -1427,22 +1307,21 @@ function prksConceptLinkHint(cm) {
         name: w.name,
         icon: 'lightbulb',
         detail: () => w.haystack === w.name ? '' : prksI18n.t('work.notes.hintAlias', { name: w.haystack }),
-        hint: prksConceptLinkCompletionPick,
-    })));
+    })), prksConceptLinkCompletionPick);
 }
 
 /**
- * CodeMirror's own `readOnly` option is not enough: PRKS's toolbar-driven
+ * The editor's own read-only state is not enough: PRKS's toolbar-driven
  * insert paths (Concept picker, Argument picker, wiki-link/PDF-annotation/
  * Concept autocomplete picks) call this directly and none of them consult
- * CodeMirror state first. This is the one predicate every PRKS-owned
+ * it first. This is the one predicate every PRKS-owned
  * programmatic Research Notes edit boundary must check before mutating
  * anything. It requires:
  *   - `ctx` (the resolved owner TabContext) is still live/current
  *   - a live `workNotes` resource on that ctx
- *   - when a CodeMirror instance `cm` is supplied (every real caller has
+ *   - when the text `cm` of an editor is supplied (every real caller has
  *     one), it is the *exact* live instance still installed at
- *     notes.editor.codemirror -- never a detached CodeMirror from a picker/
+ *     notes.editor.codemirror -- never a detached one from a picker/
  *     autocomplete callback that outlived a navigation to a different Work
  * Connectivity is not part of this predicate: Research Notes are durable.
  */
@@ -1492,15 +1371,17 @@ window.prksInsertNoteParagraphs = function (ctx, text) {
     const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length)) : '';
     const tail = '\n'.repeat(Math.max(0, 2 - /^\n*/.exec(after)[0].length));
     cm.operation(function () {
-        cm.replaceRange(lead + text + tail, at, at, '+insert');
+        cm.replaceRange(lead + text + tail, at);
         cm.setCursor(cm.posFromIndex(before.length + lead.length + text.length + 2));
-        cm.scrollIntoView(null, 40);
     });
     const workspace = ctx.query('.work-workspace');
     if (workspace) workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'));
     prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
-    // A finger that marks text reads on: focus would bring up the keyboard.
-    if (!window.matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => cm.focus());
+    requestAnimationFrame(() => {
+        cm.reveal(null, 40);
+        // A finger that marks text reads on: focus would bring up the keyboard.
+        if (!window.matchMedia('(pointer: coarse)').matches) cm.focus();
+    });
     return placed ? 'caret' : 'end';
 };
 
@@ -1903,34 +1784,6 @@ async function deleteWork(w_id, ownerCtx) {
     }
 }
 
-/** EasyMDE toolbar uses Font Awesome class names; PRKS does not load that webfont. Map buttons to Lucide. */
-const PRKS_EASYMDE_TOOLBAR_ICONS = {
-    bold: 'bold',
-    italic: 'italic',
-    heading: 'heading',
-    quote: 'quote',
-    'unordered-list': 'list',
-    'ordered-list': 'list-ordered',
-    'prks-task-list': 'list-checks',
-    'prks-indent': 'list-indent-increase',
-    'prks-outdent': 'list-indent-decrease',
-    link: 'link',
-    image: 'image',
-    'prks-insert-concept': 'lightbulb',
-    'prks-insert-argument': 'message-square',
-    'prks-insert-highlight': 'highlighter',
-    'prks-notes-place': 'map-pin',
-    preview: 'eye',
-    'side-by-side': 'columns-2',
-    fullscreen: 'maximize-2',
-    'prks-notes-look': 'a-large-small',
-    'prks-notes-template': 'layout-template',
-    'prks-notes-export': 'file-down',
-    'prks-notes-outline': 'list-tree',
-    'prks-notes-help': 'circle-help',
-    'prks-notes-more': 'ellipsis',
-};
-
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
     'prks-notes-template', 'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
@@ -1938,11 +1791,10 @@ const PRKS_NOTES_TOOLS_OVERFLOW = [
     'prks-insert-highlight',
 ];
 
-// EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
-// delegate activation to the original buttons, including their mutation locks.
+// Every tool starts with tabindex=-1. Keep one entry point per pane.
 function prksNotesToolbarTabStop(toolbar, preferred) {
     const buttons = Array.from(toolbar.querySelectorAll('button'));
-    // EasyMDE blocks pointer events in Preview. Mirror that state for keyboard
+    // The styles block pointer events in Preview. Mirror that state for keyboard
     // users without overwriting the editor's independent write restrictions.
     const preview = toolbar.classList.contains('disabled-for-preview');
     for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
@@ -2022,7 +1874,10 @@ function prksNotesMoreTools(toolbar) {
     more.setAttribute('aria-label', label);
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('data-i18n-attr', 'aria-label:work.notes.moreTools;title:work.notes.moreTools');
-    more.append(document.createElement('i'));
+    const dots = document.createElement('i');
+    dots.className = 'prks-icon prks-icon--sm';
+    dots.dataset.lucide = 'ellipsis';
+    more.append(dots);
     const menu = document.createElement('div');
     menu.className = 'work-notes-more-tools';
     menu.setAttribute('popover', 'auto');
@@ -2059,6 +1914,7 @@ function prksNotesMoreTools(toolbar) {
     // Before the tool acts: it can move focus to the editor or open a dialog that returns focus.
     menu.addEventListener('click', close, true);
     toolbar.append(more, menu);
+    window.prksRefreshIcons?.();
 
     let shown = tools.length;
     const fit = () => {
@@ -2086,24 +1942,6 @@ function prksNotesMoreTools(toolbar) {
     return fit;
 }
 
-function prksPaintEasyMDEToolbarIcons(toolbar) {
-    if (!toolbar) return;
-    toolbar.querySelectorAll('button').forEach((btn) => {
-        const el = btn.querySelector('i:not(.separator)');
-        if (!el || el.getAttribute('data-lucide') || el.querySelector('svg, [data-lucide]')) return;
-        let lucideName = '';
-        btn.classList.forEach((cls) => {
-            if (!lucideName && PRKS_EASYMDE_TOOLBAR_ICONS[cls]) {
-                lucideName = PRKS_EASYMDE_TOOLBAR_ICONS[cls];
-            }
-        });
-        if (!lucideName) return;
-        el.setAttribute('data-lucide', lucideName);
-        el.classList.add('prks-icon', 'prks-icon--sm');
-    });
-    if (typeof prksRefreshIcons === 'function') prksRefreshIcons(toolbar);
-}
-
 /**
  * Research Notes liveness: the owner generation and Work still match, and
  * this exact session is the installed `workNotes` slot. A same-generation
@@ -2123,23 +1961,29 @@ function prksNoteLevelKey(arrow) {
 }
 
 function prksMoveNotesLevel(ctx, cm, step) {
-    if (!cm.getOption('readOnly') && prksWorkNotesMutationAllowed(ctx, cm)) window.prksMoveNoteLevel(cm, step);
+    if (!cm.isReadOnly() && prksWorkNotesMutationAllowed(ctx, cm)) window.prksMoveNoteLevel(cm, step);
     cm.focus();
 }
 
-function prksInsertPlace(ctx, cm) {
-    if (cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
-    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true }));
+function prksToggleNotesTasks(ctx, cm) {
+    if (!prksWorkNotesMutationAllowed(ctx, cm)) return;
+    window.prksToggleTaskList(cm);
+    cm.focus();
+}
+
+function prksInsertPlace(ctx, editor, workId) {
+    const cm = editor.codemirror;
+    if (cm.isReadOnly() || !prksWorkNotesMutationAllowed(ctx, cm)) return false;
+    editor.element.dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true, detail: workId }));
+    return true;
 }
 
 /** The player `el` puts the time of the file `workId` into the notes beside it. */
 window.prksInsertPlaceInNotes = function (el, workId) {
     const ctx = window.prksContextFromElement(el);
     prksShowWorkNotes(el.closest('.work-workspace'), true);
-    const cm = prksWorkNotesEditor(ctx)?.codemirror;
-    if (!cm || cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
-    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true, detail: workId }));
-    cm.focus();
+    const editor = prksWorkNotesEditor(ctx);
+    if (editor && prksInsertPlace(ctx, editor, workId)) editor.codemirror.focus();
 };
 
 /** The level tools are for list items and quotes only. */
@@ -2216,183 +2060,109 @@ function prksNotesHelpHtml() {
         lines.map(line => '<li>' + line + '</li>').join('') + '</ul></div>').join('');
 }
 
+/** The tools of the notes toolbar, in their order. A narrow toolbar moves some into its More tools menu. */
+function prksNotesTools(ctx, work) {
+    const held = () => prksWorkNotesEditor(ctx)?.codemirror;
+    return [
+        'bold', 'italic', 'heading', 'quote', 'unordered-list', 'ordered-list',
+        {
+            name: 'prks-task-list', icon: 'list-checks', title: prksI18n.t('work.notes.taskList'),
+            action: ({ codemirror }) => prksToggleNotesTasks(ctx, codemirror),
+        },
+        {
+            name: 'prks-outdent', icon: 'list-indent-decrease', title: prksI18n.t('work.notes.outdent', { keys: prksNoteLevelKey('←') }),
+            action: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, -1),
+        },
+        {
+            name: 'prks-indent', icon: 'list-indent-increase', title: prksI18n.t('work.notes.indent', { keys: prksNoteLevelKey('→') }),
+            action: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, 1),
+        },
+        'link', 'image',
+        {
+            name: 'prks-insert-concept', className: 'prks-notes-concept', icon: 'lightbulb', title: prksI18n.t('common.kind.concept'),
+            action: () => { const cm = held(); if (cm) prksOpenConceptPicker(cm); },
+        },
+        {
+            name: 'prks-insert-argument', className: 'prks-notes-argument', icon: 'message-square', title: prksI18n.t('work.notes.argument'),
+            action: () => { const cm = held(); if (cm) prksOpenArgumentPicker(cm, work); },
+        },
+        // The menu is `NoteTemplateMenu.vue`.
+        { name: 'prks-notes-template', icon: 'layout-template', title: prksI18n.t('work.notes.templates.tool') },
+        // A Note has no Highlights tab.
+        ...(prksIsNoteId(work.id) ? [] : [{
+            name: 'prks-insert-highlight', className: 'prks-notes-highlight', icon: 'highlighter',
+            title: prksI18n.t('highlights.panel.insertTool'),
+            action: (editor) => {
+                if (editor.isFullscreenActive()) editor.toggleFullScreen();
+                window.prksShowHighlightsTab(ctx);
+            },
+        }]),
+        // The menu is `NotesPlaceMenu.vue`.
+        {
+            name: 'prks-notes-place', icon: 'map-pin',
+            title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
+            action: (editor) => prksInsertPlace(ctx, editor),
+        },
+        'preview', 'side-by-side', 'fullscreen',
+        // The list is `WorkNotesFind.vue`.
+        { name: 'prks-notes-outline', icon: 'list-tree', title: prksI18n.t('work.notes.outline'), always: true },
+        // The menu is `NotesLookMenu.vue`.
+        { name: 'prks-notes-look', icon: 'a-large-small', title: prksI18n.t('work.notes.look.title'), always: true },
+        // The panel is `NoteExport.vue`.
+        { name: 'prks-notes-export', icon: 'file-down', title: prksI18n.t('work.notes.export.title'), always: true },
+        {
+            name: 'prks-notes-help', icon: 'circle-help', title: prksI18n.t('work.notes.helpTooltip'),
+            action: () => {
+                if (typeof prksAlertDialog === 'function') {
+                    void prksAlertDialog({
+                        title: prksI18n.t('work.notes.helpTitle'),
+                        messageHtml: prksNotesHelpHtml(),
+                        okLabel: prksI18n.t('common.action.close'),
+                    });
+                    return;
+                }
+                window.alert(prksI18n.t('work.notes.helpFallback'));
+            },
+        },
+    ];
+}
+
 /**
- * Builds the pane-local EasyMDE session and registers it as the `workNotes`
+ * Builds the pane-local editor session and registers it as the `workNotes`
  * owner resource with `ticket`, captured when the Work paint began. The
  * session is warm-suspendable: it lives in the parked pane DOM beside the
  * PDF, keeps its buffer and undo history, and its `saveNotesTimeout`
  * debounce stays a TabContext timer. Cold release destroys it. A stale or
  * rejected ticket builds nothing.
  */
-function initEasyMDE(ctx, work, ticket) {
+function prksStartNotesEditor(ctx, work, ticket) {
     if (!ctx || !work || !ctx.resourceRegistry || !ctx.resourceRegistry.accepts(ticket)) return;
-    try {
-        localStorage.removeItem('smde_work-notes-' + work.id);
-    } catch (_e) {
-        /* ignore */
-    }
     const notesEl = ctx.query ? ctx.query('[data-prks-role="research-notes-editor"]') : null;
     if (!notesEl) return;
-    const easyMDE = new EasyMDE({
-        element: notesEl,
-        spellChecker: false,
-        autoDownloadFontAwesome: false,
-        /* Durable store is the source of truth; EasyMDE localStorage autosave would restore stale drafts after reload. */
-        autosave: { enabled: false },
-        /* Ctrl/Cmd+K opens the command palette, and Ctrl+H replaces. */
-        shortcuts: { drawLink: null, toggleHeadingSmaller: null, toggleHeadingBigger: null },
-        toolbar: [
-            "bold",
-            "italic",
-            "heading",
-            "|",
-            "quote",
-            "unordered-list",
-            "ordered-list",
-            {
-                name: "prks-task-list",
-                className: "fa fa-tasks prks-task-list",
-                title: prksI18n.t('work.notes.taskList'),
-                action: (editor) => {
-                    if (!prksWorkNotesMutationAllowed(ctx, editor.codemirror)) return;
-                    window.prksToggleTaskList(editor.codemirror);
-                    editor.codemirror.focus();
-                },
-            },
-            {
-                name: "prks-outdent",
-                className: "fa fa-outdent prks-outdent",
-                title: prksI18n.t('work.notes.outdent', { keys: prksNoteLevelKey('←') }),
-                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, -1),
-            },
-            {
-                name: "prks-indent",
-                className: "fa fa-indent prks-indent",
-                title: prksI18n.t('work.notes.indent', { keys: prksNoteLevelKey('→') }),
-                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, 1),
-            },
-            "|",
-            "link",
-            "image",
-            "|",
-            {
-                name: "prks-insert-concept",
-                className: "fa fa-lightbulb-o prks-notes-concept",
-                title: prksI18n.t('common.kind.concept'),
-                action: () => {
-                    const _mde = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
-                    const editor = _mde && _mde.editor ? _mde.editor : _mde;
-                    const cm = editor && editor.codemirror;
-                    if (cm) prksOpenConceptPicker(cm);
-                },
-            },
-            {
-                name: "prks-insert-argument",
-                className: "fa fa-comment prks-notes-argument",
-                title: prksI18n.t('work.notes.argument'),
-                action: () => {
-                    const _mde = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
-                    const editor = _mde && _mde.editor ? _mde.editor : _mde;
-                    const cm = editor && editor.codemirror;
-                    if (cm) prksOpenArgumentPicker(cm, work);
-                },
-            },
-            {
-                // The menu is `NoteTemplateMenu.vue`.
-                name: "prks-notes-template",
-                className: "fa fa-file-text-o prks-notes-template",
-                title: prksI18n.t('work.notes.templates.tool'),
-            },
-            // A Note has no Highlights tab.
-            ...(prksIsNoteId(work.id) ? [] : [{
-                name: "prks-insert-highlight",
-                className: "fa fa-paint-brush prks-notes-highlight",
-                title: prksI18n.t('highlights.panel.insertTool'),
-                action: (mde) => {
-                    if (mde.isFullscreenActive()) mde.toggleFullScreen();
-                    window.prksShowHighlightsTab(ctx);
-                },
-            }]),
-            {
-                // The menu is `NotesPlaceMenu.vue`.
-                name: "prks-notes-place",
-                className: "fa fa-map-marker prks-notes-place",
-                title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
-                action: (editor) => prksInsertPlace(ctx, editor.codemirror),
-            },
-            "|",
-            "preview",
-            "side-by-side",
-            "fullscreen",
-            "|",
-            {
-                // The list is `WorkNotesFind.vue`.
-                name: "prks-notes-outline",
-                className: "fa fa-list prks-notes-outline no-disable",
-                title: prksI18n.t('work.notes.outline'),
-                action: () => {},
-            },
-            {
-                // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
-                name: "prks-notes-look",
-                className: "fa fa-font prks-notes-look no-disable",
-                title: prksI18n.t('work.notes.look.title'),
-            },
-            {
-                // The panel is `NoteExport.vue`.
-                name: "prks-notes-export",
-                className: "fa fa-download prks-notes-export no-disable",
-                title: prksI18n.t('work.notes.export.title'),
-            },
-            {
-                name: "prks-notes-help",
-                className: "fa fa-question-circle prks-notes-help",
-                title: prksI18n.t('work.notes.helpTooltip'),
-                action: () => {
-                    if (typeof prksAlertDialog === 'function') {
-                        void prksAlertDialog({
-                            title: prksI18n.t('work.notes.helpTitle'),
-                            messageHtml: prksNotesHelpHtml(),
-                            okLabel: prksI18n.t('common.action.close'),
-                        });
-                        return;
-                    }
-                    window.alert(prksI18n.t('work.notes.helpFallback'));
-                },
-            },
-        ],
-        status: ["lines", "words", "cursor"],
-        minHeight: "120px",
-        // The editor names the element that it is about to fill; other callers only read the HTML.
-        previewRender: (plainText, preview) => {
-            const html = prksRenderResearchNotes(ctx, work, plainText);
-            if (preview) prksNotesPreviewHtml.set(preview, html);
-            return html;
-        },
-    });
-
     // Tab belongs to the page: it leaves the editor.
-    const levelKey = prksNotesOnMac() ? 'Cmd-Ctrl-' : 'Shift-Alt-';
-    easyMDE.codemirror.setOption('extraKeys', {
-        ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
-        [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
-        [levelKey + 'Left']: (cm) => prksMoveNotesLevel(ctx, cm, -1),
-        [levelKey + 'Enter']: (cm) => prksInsertPlace(ctx, cm),
-        [levelKey + 'Down']: () => EasyMDE.toggleHeadingSmaller(easyMDE),
-        [levelKey + 'Up']: () => EasyMDE.toggleHeadingBigger(easyMDE),
+    const levelKey = prksNotesOnMac() ? 'Ctrl-Cmd-' : 'Shift-Alt-';
+    const editor = window.prksCreateNoteEditor({
+        field: notesEl,
+        label: prksI18n.t(prksNotesLabelKey(work.id)),
+        tools: prksNotesTools(ctx, work),
+        keys: {
+            [levelKey + 'ArrowRight']: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, 1),
+            [levelKey + 'ArrowLeft']: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, -1),
+            'Shift-Mod-l': ({ codemirror }) => prksToggleNotesTasks(ctx, codemirror),
+            [levelKey + 'Enter']: (own) => prksInsertPlace(ctx, own),
+            [levelKey + 'ArrowDown']: (own) => own.changeHeading(1),
+            [levelKey + 'ArrowUp']: (own) => own.changeHeading(-1),
+        },
+        previewHtml: (text) => prksRenderResearchNotes(ctx, work, text),
+        showPreview: (preview, text) => prksPaintNotePreview(preview, prksRenderResearchNotes(ctx, work, text)),
+        suggest: prksNoteSuggestions,
     });
-
-    const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
-        ? easyMDE.codemirror.getInputField()
-        : null;
-    if (cmInput && typeof cmInput.setAttribute === 'function') {
-        cmInput.setAttribute('aria-label', prksI18n.t(prksNotesLabelKey(work.id)));
-    }
+    editor.codemirror.__prksOwnerCtx = ctx;
 
     const transient = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id));
     const workNotes = {
         workId: String(work.id),
-        editor: easyMDE,
+        editor,
         /* What this editor's session may claim; derived, never stored here. */
         saveView: function () {
             return window.prksNoteSave.noteSaveView(prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id)));
@@ -2402,18 +2172,7 @@ function initEasyMDE(ctx, work, ticket) {
         get saveError() { return this.saveView().error; },
         destroy: function () {
             workNotes.toolbarObserver?.disconnect();
-            try {
-                const cm = easyMDE.codemirror;
-                const handler = easyMDE.__notesChangeHandler;
-                if (cm && handler) cm.off('change', handler);
-            } catch (_e) {}
-            try {
-                if (typeof easyMDE.toTextArea === 'function') easyMDE.toTextArea();
-            } catch (_e) {}
-            try {
-                /* toTextArea() keeps EasyMDE's document keydown; cleanup() is its pair (#459). */
-                if (typeof easyMDE.cleanup === 'function') easyMDE.cleanup();
-            } catch (_e) {}
+            editor.destroy();
         },
     };
     const attached = ctx.registerResource(ticket, {
@@ -2470,12 +2229,9 @@ function initEasyMDE(ctx, work, ticket) {
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
     void prksPaintResearchNotesQueue(ctx, workNotes, notesGeneration).catch(function () {});
-    prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
-    prksNotesFollowText(ctx, work, easyMDE);
-    const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
-    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost, prksNotesLabelKey(work.id));
-    prksPaintEasyMDEToolbarIcons(toolbarHost);
-    prksBindNotesLevelTools(easyMDE.codemirror, toolbarHost);
+    prksNotesFollowText(ctx, work, editor);
+    workNotes.toolbarObserver = prksBindNotesToolbar(editor.toolbar, prksNotesLabelKey(work.id));
+    prksBindNotesLevelTools(editor.codemirror, editor.toolbar);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2497,7 +2253,7 @@ function initEasyMDE(ctx, work, ticket) {
         wrap.addEventListener('change', (e) => {
             const box = e.target;
             if (!box.matches('[data-prks-task]')) return;
-            const cm = easyMDE.codemirror;
+            const cm = editor.codemirror;
             const line = prksWorkNotesMutationAllowed(ctx, cm) && !cm.isReadOnly()
                 ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
             // The box already shows the new state, also when the text did not take it.
@@ -2510,7 +2266,7 @@ function initEasyMDE(ctx, work, ticket) {
     const tellNoteText = () => document.dispatchEvent(new CustomEvent('prks:work-notes-text', {
         detail: { tabId: String((ctx && ctx.tabId) || '') },
     }));
-    easyMDE.codemirror.on('change', tellNoteText);
+    editor.codemirror.on('change', tellNoteText);
     tellNoteText();
 
     const notesChangeHandler = () => {
@@ -2519,21 +2275,20 @@ function initEasyMDE(ctx, work, ticket) {
         if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
         const statusEl = ctx && ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
         if (statusEl) prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.drafting'));
-        prksWorkNotesMarkEdit(workNotes, work.id, easyMDE.value(), ctx);
+        prksWorkNotesMarkEdit(workNotes, work.id, editor.value(), ctx);
         if (ctx && ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     };
-    easyMDE.codemirror.on("change", notesChangeHandler);
-    easyMDE.codemirror.on('focus', () => { workNotes.caretPlaced = true; });
-    easyMDE.__notesChangeHandler = notesChangeHandler;
+    editor.codemirror.on('change', notesChangeHandler);
+    editor.codemirror.on('focus', () => { workNotes.caretPlaced = true; });
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
     const workspace = wrap && wrap.closest('.work-workspace');
-    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), ctx ? ctx.tabId : '', easyMDE, workspace);
+    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), ctx ? ctx.tabId : '', editor, workspace);
 }
 
-window.initEasyMDE = initEasyMDE;
+window.prksStartNotesEditor = prksStartNotesEditor;
 
 function prksResearchNotesEditOwner(notes, ctx) {
     if (ctx) return ctx;
@@ -3044,13 +2799,6 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
             : prksI18n.t('work.notes.resizeHeight')
     );
     prksSyncWorkNotesSplitAria(ws, handle, prksWorkNotesMobileSideActive(ctx));
-
-    requestAnimationFrame(() => {
-        const _mde = prksWorkNotesEditor(ctx);
-        if (_mde && _mde.codemirror) {
-            _mde.codemirror.refresh();
-        }
-    });
 }
 
 function prksWorkNotesForcedBeside() {
@@ -3247,13 +2995,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
     );
     prksSyncWorkNotesSplitAria(ws, handle, prksWorkNotesMobileSideActive(ctx));
 
-    function refreshNotesEditor() {
-        const _mde = prksWorkNotesEditor(ctx);
-        if (_mde && _mde.codemirror) {
-            _mde.codemirror.refresh();
-        }
-    }
-
     const collapsed = () => ws.classList.contains('work-workspace--notes-collapsed');
     handle.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || collapsed()) return;
@@ -3288,7 +3029,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 ws.style.setProperty('--work-notes-height', next + 'px');
             }
             prksSyncWorkNotesSplitAria(ws, handle, side);
-            refreshNotesEditor();
         }
 
         function endDrag() {
@@ -3315,7 +3055,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 const h = parseInt(raw, 10);
                 if (!Number.isNaN(h)) prksWriteWorkLayoutPref(storageKeyH, String(h));
             }
-            refreshNotesEditor();
         }
 
         if (ctx && typeof ctx.registerCleanup === 'function') unregisterCleanup = ctx.registerCleanup(endDrag);
@@ -3339,7 +3078,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 ws.style.setProperty('--work-notes-width', next + 'px');
                 prksWriteWorkLayoutPref(storageKeyW, String(next));
                 prksSyncWorkNotesSplitAria(ws, handle, side);
-                refreshNotesEditor();
             }
         } else {
             const raw = ws.style.getPropertyValue('--work-notes-height').trim();
@@ -3351,7 +3089,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 ws.style.setProperty('--work-notes-height', next + 'px');
                 prksWriteWorkLayoutPref(storageKeyH, String(next));
                 prksSyncWorkNotesSplitAria(ws, handle, side);
-                refreshNotesEditor();
             }
         }
     });
@@ -3386,7 +3123,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
     }
 
     requestAnimationFrame(() => {
-        refreshNotesEditor();
         const activeNotesPane = ws.querySelector('.work-notes-pane');
         if (!activeNotesPane) return;
         const nRect = activeNotesPane.getBoundingClientRect();
@@ -3407,7 +3143,6 @@ function setupWorkNotesSplitResize(ctx, workId) {
             try {
                 localStorage.setItem(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId, '0');
             } catch (_e) {}
-            requestAnimationFrame(() => refreshNotesEditor());
         }
     });
 }
@@ -3446,12 +3181,6 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
         }
         syncToggleUi();
         prksSyncMobileToggleButtons();
-        requestAnimationFrame(() => {
-            const _mdeC = prksWorkNotesEditor(ctx);
-            if (_mdeC && _mdeC.codemirror) {
-                _mdeC.codemirror.refresh();
-            }
-        });
     }
 
     syncToggleUi();

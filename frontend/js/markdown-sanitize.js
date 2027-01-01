@@ -1,7 +1,7 @@
 /**
  * Research-notes Markdown preview sanitizer.
  *
- * Last HTML-producing transform before EasyMDE inserts preview markup.
+ * Last HTML-producing transform before the notes editor shows preview markup.
  * Raw Markdown stays canonical storage; this module only sanitizes rendered HTML.
  */
 (function () {
