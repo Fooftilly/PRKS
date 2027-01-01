@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import { t } from '../i18n'
 
-/** Use the same clipboard fallback on LAN and HTTPS. Only the most recent
+/** Copies with `prksCopyTextToClipboard` and shows the result for a short time. Only the most recent
  * attempt can publish a result; every attempt answers with its own. Never keep the copied text in feedback.
  * `message` is for one status region that stays mounted with the view. */
 export function useCopyFeedback(

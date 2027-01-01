@@ -281,7 +281,8 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         self._name(page, "Synthetic testimony is reliable")
         expect(title).to_have_text("Synthetic testimony is reliable")
         page.locator("#prks-position-edit-desc").click()
-        self._name(page, "A *synthetic* description")
+        page.locator("[data-prks-role='research-text-form'] textarea").fill("A *synthetic* description")
+        page.locator("[data-prks-role='research-text-save']").click()
         expect(page.locator("[data-prks-position-detail-view] .research-md em")).to_have_text("synthetic")
 
         # The new Stance names its target and direction before any reload.

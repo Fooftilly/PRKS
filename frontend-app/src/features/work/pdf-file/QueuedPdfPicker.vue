@@ -36,7 +36,7 @@ async function load(): Promise<void> {
     let cursor: string | null = null
     do {
       const page = await listProcessingItems({ cursor, signal: request.signal })
-      all.push(...page.items)
+      all.push(...page.items.filter((item) => item.media_format === null))
       cursor = page.nextCursor
     } while (cursor)
     items.value = all

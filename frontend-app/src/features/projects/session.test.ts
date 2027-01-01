@@ -1346,7 +1346,7 @@ describe('Research Projects session', () => {
     edit().click()
     await flush()
     expect(el.querySelectorAll('#prks-project-overview-h')).toHaveLength(1)
-    const cancel = el.querySelector<HTMLButtonElement>('[data-project-editor=overview] button[type=button]')!
+    const cancel = el.querySelector<HTMLButtonElement>('[data-project-editor=overview] .prks-project-form__actions button[type=button]')!
     cancel.focus()
     cancel.click()
     await flush()

@@ -258,9 +258,12 @@ export function entriesById(items: readonly CslItem[], resources: CitationResour
   const made = engine.makeBibliography()
   if (!made) return new Map()
   const [{ entry_ids: ids = [], bibliography_errors: unlisted }, entries] = made
-  const html = new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
-  for (const item of items) if (unlisted.some(({ itemID }) => itemID === item.id)) html.set(item.id, citedInText(item, resources))
-  return html
+  const byId = new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
+  for (const { itemID } of unlisted) {
+    const item = items.find(({ id }) => id === itemID)
+    if (item) byId.set(itemID, citedInText(item, resources))
+  }
+  return byId
 }
 
 /** Load what the style needs, then format. */

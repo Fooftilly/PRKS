@@ -139,10 +139,16 @@ class PushSetTests(unittest.TestCase):
         # The other shard ran lines of the same file.
         other = {"tests": ["late"], "sets": [[0]], "files": {"a.js": [[40, 60, 0]]}}
         seconds = {"smoke": 2.0, "wide_slow": 9.0, "wide_fast": 3.0, "same_as_smoke": 1.0, "narrow": 1.0, "late": 5.0}
-        with mock.patch.object(cm.policy, "SMOKE_TEST_IDS", ("smoke",)):
+        with (mock.patch.object(cm.policy, "SMOKE_TEST_IDS", ("smoke",)),
+              mock.patch.object(cm.policy, "PUSH_SET_ALWAYS", ())):
             self.assertEqual(cm.choose_push_set([shard, other], seconds, 100), ["smoke", "wide_fast", "late", "narrow"])
             # "late" does not fit, and the shorter test after it does.
             self.assertEqual(cm.choose_push_set([shard, other], seconds, 6), ["smoke", "wide_fast", "narrow"])
+            with mock.patch.object(cm.policy, "PUSH_SET_ALWAYS", ("same_as_smoke",)):
+                self.assertEqual(cm.choose_push_set([shard, other], seconds, 6), ["smoke", "same_as_smoke", "wide_fast"])
+
+    def test_the_push_set_holds_the_tests_it_always_runs(self):
+        self.assertLessEqual({*cm.policy.SMOKE_TEST_IDS, *cm.policy.PUSH_SET_ALWAYS}, set(cm.policy.push_set_ids()))
 
 
 class RunnerStatusTests(unittest.TestCase):

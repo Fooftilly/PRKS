@@ -1,0 +1,233 @@
+{
+ "items": [
+  {
+   "source": "archive",
+   "id": "goody",
+   "page": "https://archive.org/details/goody",
+   "player": "https://archive.org/embed/goody?playlist=1",
+   "addresses": [
+    "https://archive.org/details/goody",
+    "http://www.archive.org/details/goody/",
+    "https://archive.org/details/goody/page/n5/mode/2up?q=shoes",
+    "https://archive.org/stream/goody/goody_djvu.txt",
+    "https://archive.org/download/goody/goody.pdf",
+    "https://archive.org/embed/goody?autoplay=1"
+   ]
+  },
+  {
+   "source": "archive",
+   "id": "art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "page": "https://archive.org/details/art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "player": "https://archive.org/embed/art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "addresses": [
+    "https://archive.org/details/art_of_war.x-1/disc 1/01 - Plans (a).mp3",
+    "https://archive.org/details/art_of_war.x-1/disc%201/%30%31%20-%20Plans%20(a).mp3"
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "2410.11112v5",
+   "page": "https://arxiv.org/abs/2410.11112v5",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/pdf/2410.11112v5",
+    "https://arxiv.org/pdf/2410.11112v5.pdf",
+    "http://www.arxiv.org/abs/2410.11112v5/?context=cs",
+    "https://export.arxiv.org/abs/2410.11112v5",
+    "https://arxiv.org/html/2410.11112v5#S1"
+   ],
+   "written": [
+    "2410.11112v5",
+    "arXiv:2410.11112v5",
+    " ARXIV: 2410.11112v5 "
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "0706.0001",
+   "page": "https://arxiv.org/abs/0706.0001",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/pdf/0706.0001"
+   ],
+   "written": [
+    "arXiv:0706.0001",
+    "10.48550/arXiv.0706.0001",
+    "https://doi.org/10.48550/arxiv.0706.0001",
+    "doi:10.48550/ARXIV.0706.0001",
+    "DOI:  10.48550/arXiv.0706.0001",
+    "https://doi.org/10.48550%2FarXiv.0706%2E0001",
+    "dx.doi.org/10.48550/arXiv.0706.0001"
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "math/0309136v1",
+   "page": "https://arxiv.org/abs/math/0309136v1",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/abs/math.GT/0309136v1",
+    "https://arxiv.org/pdf/math/0309136v1.pdf"
+   ],
+   "written": [
+    "math/0309136v1",
+    "math.GT/0309136v1",
+    "arXiv:math.GT/0309136v1"
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "cond-mat/9901001",
+   "page": "https://arxiv.org/abs/cond-mat/9901001",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/abs/cond-mat.mes-hall/9901001"
+   ],
+   "written": [
+    "cond-mat/9901001",
+    "10.48550/arXiv.cond-mat/9901001"
+   ]
+  },
+  {
+   "source": "gallica",
+   "id": "bpt6k70861t",
+   "page": "https://gallica.bnf.fr/ark:/12148/bpt6k70861t",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t.texteImage",
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t/f12.item.r=albatros?rk=21459;2",
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t.pdf",
+    "http://gallica.bnf.fr/ark%3A/12148/bpt6k70861t/",
+    "https://gallica.bnf.fr/ark:12148/bpt6k70861t/f1n258.pdf"
+   ],
+   "written": [
+    "ark:/12148/bpt6k70861t",
+    " ark:12148/bpt6k70861t/f12.item "
+   ]
+  },
+  {
+   "source": "gallica",
+   "id": "cb34355551z/date",
+   "page": "https://gallica.bnf.fr/ark:/12148/cb34355551z/date",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.langFR",
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.item"
+   ],
+   "written": [
+    "ark:/12148/cb34355551z/date",
+    "ark:/12148/cb34355551z/date.langFR"
+   ]
+  },
+  {
+   "source": "gallica",
+   "id": "cb34355551z/date19000101",
+   "page": "https://gallica.bnf.fr/ark:/12148/cb34355551z/date19000101",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date19000101.item"
+   ]
+  },
+  {
+   "source": "hathitrust",
+   "id": "mdp.39015067258833",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=mdp.39015067258833",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=mdp.39015067258833&seq=7",
+    "https://babel.hathitrust.org/cgi/pt?seq=5;view=1up;id=mdp.39015067258833;size=100",
+    "https://babel.hathitrust.org/cgi/pt/search?q1=ice&id=mdp.39015067258833",
+    "https://babel.hathitrust.org/Shcgi/pt?id=mdp.39015067258833",
+    "https://hdl.handle.net/2027/mdp.39015067258833",
+    "http://hdl.handle.net/2027/mdp.39015067258833?urlappend=%3Bseq=9"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "loc.ark:/13960/t8z89nm2r",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=loc.ark:/13960/t8z89nm2r",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=loc.ark%3A%2F13960%2Ft8z89nm2r&seq=5",
+    "https://hdl.handle.net/2027/loc.ark:/13960/t8z89nm2r"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "uc1.$b33751",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=uc1.$b33751",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=uc1.%24b33751",
+    "https://hdl.handle.net/2027/uc1.$b33751",
+    "https://hdl.handle.net/2027/uc1.%24b33751"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "001509778",
+   "page": "https://catalog.hathitrust.org/Record/001509778",
+   "player": null,
+   "addresses": [
+    "https://catalog.hathitrust.org/Record/001509778?type%5B%5D=all&lookfor%5B%5D=nansen",
+    "https://catalog.hathitrust.org/Record/001509778.html"
+   ],
+   "written": []
+  }
+ ],
+ "others": [
+  "https://archive.org/",
+  "https://archive.org/details/",
+  "https://archive.org/search?query=goody",
+  "https://archive.org/details/@somebody",
+  "https://archive.org/details/good%20y",
+  "https://archive.org/details/goody/%ff",
+  "https://archive.org/details/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "https://web.archive.org/details/goody",
+  "https://blog.archive.org/details/goody",
+  "https://example.com/details/goody",
+  "https://arxiv.org/",
+  "https://arxiv.org/list/cs/new",
+  "https://arxiv.org/abs/2410.111",
+  "https://arxiv.org/abs/2410.11112v0",
+  "https://arxiv.org/abs/2410.11112/v5",
+  "https://arxiv.org/a/one_a_1",
+  "https://blog.arxiv.org/abs/2410.11112",
+  "https://arxiv.org.example/abs/2410.11112",
+  "ftp://archive.org/details/goody",
+  "https://gallica.bnf.fr/",
+  "https://gallica.bnf.fr/services/engine/search/sru?operation=searchRetrieve",
+  "https://gallica.bnf.fr/ark:/12148/",
+  "https://gallica.bnf.fr/ark:/12148/BPT6K70861T",
+  "https://gallica.bnf.fr/ark:/99999/bpt6k70861t",
+  "https://catalogue.bnf.fr/ark:/12148/cb37367035f",
+  "https://openapi.bnf.fr/document/oaidc/gallica/1.0.0/OAIRecord?ark=bpt6k70861t",
+  "https://gallica.bnf.fr.example/ark:/12148/bpt6k70861t",
+  "https://babel.hathitrust.org/",
+  "https://babel.hathitrust.org/cgi/pt",
+  "https://babel.hathitrust.org/cgi/pt?id=mdp",
+  "https://babel.hathitrust.org/cgi/pt?id=mdp.1/../2",
+  "https://babel.hathitrust.org/cgi/ls?q1=ice&id=mdp.39015067258833",
+  "https://babel.hathitrust.org/cgi/imgsrv/download/pdf?id=mdp.39015067258833&seq=1",
+  "https://catalog.hathitrust.org/Search/Home?lookfor=ice",
+  "https://www.hathitrust.org/",
+  "https://hdl.handle.net/1813/12345",
+  "https://babel.hathitrust.org.example/cgi/pt?id=mdp.39015067258833",
+  "http://hdl.handle.net/2027/heb.01234.0001.001",
+  "https://hdl.handle.net/2027/fulcrum.kk91fm144"
+ ],
+ "not_written": [
+  "2410.111",
+  "2410.11112v0",
+  "10.1000/2410.11112",
+  "9780306406157",
+  "arXiv:goody",
+  "math/12",
+  "https://doi.org/10.48550/goody",
+  "ark:/12148/cb37367035f",
+  "ark:/99999/bpt6k70861t"
+ ]
+}

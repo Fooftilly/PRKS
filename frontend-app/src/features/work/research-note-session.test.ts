@@ -57,7 +57,8 @@ type NotesWindow = {
   prksGetTabContext: (tabId: string) => WorkCtx
   prksDestroyAllTabContexts: () => void
   prksWorkNotesMarkEdit: (notes: { editGeneration?: number; drafting?: boolean; workId?: string }, workId: string, text: string, ctx?: WorkCtx) => number
-  prksResearchNotesTextForWork: (workId: string, serverText: string, ctx: WorkCtx) => string
+  prksResearchNotesTextForWork: (workId: string, serverText: string, ctx: WorkCtx, serverRevision?: number) => string
+  prksResearchNotesAcknowledged: (op: { operation: string; entity_id: string; payload: { text: string } }, revision: number) => void
   prksResearchNotesMayPaint: (owner: WorkCtx, workId: string, generation?: number) => boolean
   prksDestroyWorkNotesEditor: (ctx: WorkCtx) => void
   prksResetResearchDraftsForTest: () => void
@@ -151,6 +152,9 @@ beforeAll(() => {
   notesWindow.eval(tabContextSource)
   notesWindow.eval(noteSaveSource)
   notesWindow.eval(syncDiagnosticsSource)
+  // A page without the durable queue, except for what every pane asks.
+  notesWindow.eval("window.prksNoteOwner = (ctx) => ctx && ctx.getEntity ? ctx.getEntity('work') : null; window.prksIsNoteId = () => false")
+  notesWindow.eval(syncReconcileSource)
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })
@@ -163,6 +167,44 @@ afterEach(() => {
 })
 
 describe('work research notes session', () => {
+  it('gives a saved text up only for a note of a later revision', async () => {
+    const page = window as unknown as Record<string, unknown>
+    const before = [page.prksIsNoteBodyOperation, page.prksNoteBodyOf]
+    page.prksIsNoteBodyOperation = () => true
+    page.prksNoteBodyOf = (op: { payload: { text: string } }) => op.payload.text
+    try {
+      const held = holdResearchNotesSave()
+      const shown = (text: string, revision?: number) => notesWindow.prksResearchNotesTextForWork('work-a', text, held.ctx, revision)
+      const answer = (text: string, revision: number) => notesWindow.prksResearchNotesAcknowledged(
+        { operation: 'SET_WORK_RESEARCH_NOTE', entity_id: 'work-a', payload: { text } }, revision)
+      held.releases[0]({ code: 'saved' })
+      await held.pending
+      const notes = sessionNotes(held.ctx, { workId: 'work-a', editor: { value: () => 'Mine' } })
+      held.ctx.registerResource(held.ctx.resourceTicket(), { kind: 'workNotes', value: notes, suspendable: true, dispose: function () {} })
+      const saved = notesWindow.prksEnqueueWorkResearchNotesSave(held.ctx, 'work-a')
+      await vi.waitFor(() => { expect(held.releases).toHaveLength(2) })
+      held.releases[1]({ code: 'saved' })
+      await saved
+      await vi.waitFor(() => { expect(held.ctx.ui.workResearchNoteSession?.state).toBe('committed') })
+
+      expect(shown('Read before the save', 1)).toBe('Mine')
+      answer('Another text', 2)
+      expect(shown('Newer', 3)).toBe('Mine')
+      answer('Mine', 2)
+      expect(shown('Read before the save', 1)).toBe('Mine')
+      answer('Mine', 4)
+      answer('Mine', 2)
+      expect(shown('Read before the second save', 3)).toBe('Mine')
+      expect(shown('Newer', 5)).toBe('Newer')
+
+      notesWindow.prksWorkNotesMarkEdit({ workId: 'work-a' }, 'work-a', 'Typed again', held.ctx)
+      answer('Typed again', 6)
+      expect(shown('Newest', 7)).toBe('Typed again')
+    } finally {
+      [page.prksIsNoteBodyOperation, page.prksNoteBodyOf] = before
+    }
+  })
+
   it('keeps each owner draft when two panes show the same Work', () => {
     const main = mount('main')
     const side = mount('side')
@@ -342,7 +384,7 @@ describe('work research notes session', () => {
     await second
   })
 
-  it('names the interactive CodeMirror input Research Notes', () => {
+  it('names the interactive CodeMirror input File notes', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
     ctx.root.innerHTML = `
@@ -365,7 +407,7 @@ describe('work research notes session', () => {
     }
     try {
       notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
-      expect(input.getAttribute('aria-label')).toBe('Research Notes')
+      expect(input.getAttribute('aria-label')).toBe('File notes')
       expect(options.getOption('extraKeys')).toMatchObject({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
     } finally {
       notesWindow.EasyMDE = previous
@@ -546,8 +588,8 @@ describe('work research notes session', () => {
     const notesEditorId = `${ctx.domId('work-notes-editor-region')}-field`
     expect(field.value).toBe('Kept buffer')
     expect(field.id).toBe(notesEditorId)
-    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
-    expect(ctx.root.querySelector('.work-notes-title')?.textContent).toBe('Research Notes')
+    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('File notes')
+    expect(ctx.root.querySelector('.work-notes-title')?.textContent).toBe('File notes')
     expect(ctx.root.querySelector('[data-prks-role="work-notes-collapse-btn"]')).toBeInstanceOf(HTMLButtonElement)
     expect(ctx.root.querySelector('[data-prks-role="editor-status"]')).toBeInstanceOf(HTMLElement)
     expect(ctx.root.querySelector('.work-workspace')?.classList.contains('work-workspace--notes-collapsed')).toBe(false)
@@ -578,8 +620,8 @@ describe('work research notes session', () => {
     expect(mainField.id).toBe(mainEditorId)
     expect(sideField.id).toBe(sideEditorId)
     expect(mainEditorId).not.toBe(sideEditorId)
-    expect(main.root.querySelector(`label[for="${mainEditorId}"]`)?.textContent).toBe('Research Notes')
-    expect(side.root.querySelector(`label[for="${sideEditorId}"]`)?.textContent).toBe('Research Notes')
+    expect(main.root.querySelector(`label[for="${mainEditorId}"]`)?.textContent).toBe('File notes')
+    expect(side.root.querySelector(`label[for="${sideEditorId}"]`)?.textContent).toBe('File notes')
     expect(main.root.querySelectorAll('.work-notes-pane')).toHaveLength(1)
     expect(side.root.querySelectorAll('.work-notes-pane')).toHaveLength(1)
   })
