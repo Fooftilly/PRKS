@@ -108,11 +108,12 @@ async function show(side: Which): Promise<void> {
         own.matrix = matrix
         follow()
         const box = own.wanted
-        if (!box) return
-        own.wanted = null
         // The viewer is still at work on the picture that it opened.
-        const shown = own.page
-        requestAnimationFrame(() => { if (own.page === shown) showPart(side, box) })
+        if (box) requestAnimationFrame(() => {
+          if (own.wanted !== box) return
+          own.wanted = null
+          showPart(side, box)
+        })
       },
       draws: () => false,
       pressed: () => {}, dragged: () => {}, released: () => {}, pinched: () => {},
@@ -157,8 +158,8 @@ defineExpose({
     const own = sides[1]
     const by = page - 1 - own.at
     if (by) step(1, by)
+    own.wanted = own.matrix ? null : box
     if (box && own.matrix) showPart(1, box)
-    else own.wanted = box
   },
 })
 // Another pane or member can move, turn, delete or save the pages meanwhile.
@@ -379,7 +380,7 @@ onBeforeUnmount(() => {
 .compare__view { position: absolute; inset: 0; background: var(--surface-muted); }
 .compare__view--waits > :deep(*) { visibility: hidden; }
 .compare__view--points :deep(*) { cursor: crosshair; }
-.compare__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.compare__view:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The arrow keys move the picture under the cross, and Enter takes the point there. */
 .compare__cross { position: absolute; top: 50%; left: 50%; display: none; width: 25px; height: 25px; translate: -50% -50%; background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat, linear-gradient(var(--accent), var(--accent)) center / 100% 1px no-repeat; pointer-events: none; }
 .compare__view:focus-visible ~ .compare__cross { display: block; }

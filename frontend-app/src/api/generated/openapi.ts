@@ -27657,7 +27657,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description Another write came first (`TOUR_CHANGED`), or the source has too many tours (`TOO_MANY_TOURS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Another write came first (`TOUR_CHANGED`), or the source has too many tours or too much text in them (`TOO_MANY_TOURS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
