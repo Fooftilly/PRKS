@@ -422,6 +422,11 @@ def render_reference() -> str:
         " secrets hidden. It checks the data root read-only (its path and placement) without leasing, marking"
         " or creating it: a start can still refuse a root for its filesystem or its contents.",
         "",
+        "A small computer needs 2 GB of memory for the Compose stack (database, web and worker). With 100 PDFs"
+        " added at once (20 to 1,000 pages each, 108 MB together), then searched and backed up, the three services"
+        " held at most 320 MB beside the file cache. The document parsers of web and of worker can each hold"
+        " more for a harder PDF, by default up to a quarter of the memory (`PRKS_DOCUMENT_MEMORY_BYTES`).",
+        "",
     ]
     for scope in Scope:
         title, text = _SCOPE_TEXT[scope]

@@ -9074,8 +9074,18 @@ export interface components {
             width: number;
         };
         Pin: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Id */
             id: string;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /**
              * Title
              * @description Empty for a record without a name.
