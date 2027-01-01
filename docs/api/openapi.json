@@ -4138,7 +4138,7 @@
             }
           },
           "409": {
-            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8797,7 +8797,7 @@
     "/api/map-places": {
       "get": {
         "operationId": "listMapPlaces",
-        "summary": "The places on maps, or those that lead to one record",
+        "summary": "The places on maps, those that lead to one record, or the same place on other maps",
         "tags": [
           "works"
         ],
@@ -8809,7 +8809,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."
+            "description": "``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name."
           },
           {
             "name": "id",
@@ -8818,7 +8818,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The record, with ``kind``."
+            "description": "The record, or the region of the place, with ``kind``."
           },
           {
             "name": "limit",
@@ -24348,6 +24348,17 @@
         "tags": [
           "works"
         ],
+        "parameters": [
+          {
+            "name": "pages",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Asset ids of at most 100 pages, with commas."
+          }
+        ],
         "responses": {
           "200": {
             "description": "The texts.",
@@ -24355,6 +24366,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageTranscriptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No pages, or too many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -30904,7 +30925,6 @@
       },
       "MapPlace": {
         "additionalProperties": false,
-        "description": "A place, and the map that it is on.",
         "properties": {
           "region_id": {
             "title": "Region Id",
@@ -30912,10 +30932,6 @@
           },
           "name": {
             "title": "Name",
-            "type": "string"
-          },
-          "comment": {
-            "title": "Comment",
             "type": "string"
           },
           "work_id": {
@@ -30931,15 +30947,19 @@
             "description": "The page of the map that has the place, from 1.",
             "title": "Page",
             "type": "integer"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
           }
         },
         "required": [
           "region_id",
           "name",
-          "comment",
           "work_id",
           "title",
-          "page"
+          "page",
+          "comment"
         ],
         "type": "object"
       },
@@ -32742,7 +32762,7 @@
         "additionalProperties": false,
         "properties": {
           "transcriptions": {
-            "description": "In the order of the pages. A page without a text has none.",
+            "description": "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.",
             "items": {
               "$ref": "#/components/schemas/PageTranscription"
             },
@@ -36258,12 +36278,17 @@
             "type": "array"
           },
           "same": {
-            "description": "The same place on other maps. All of them have the same links.",
+            "description": "The first of the same place on other maps. All of them have the same links.",
             "items": {
-              "$ref": "#/components/schemas/MapPlace"
+              "$ref": "#/components/schemas/PlaceElsewhere"
             },
             "title": "Same",
             "type": "array"
+          },
+          "same_total": {
+            "description": "How many there are. `listMapPlaces` has the rest.",
+            "title": "Same Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -36276,7 +36301,8 @@
           "comment",
           "revision",
           "links",
-          "same"
+          "same",
+          "same_total"
         ],
         "type": "object"
       },
@@ -36332,6 +36358,42 @@
           "frames",
           "place",
           "has_copy"
+        ],
+        "type": "object"
+      },
+      "PlaceElsewhere": {
+        "additionalProperties": false,
+        "description": "A place, and the map that it is on.",
+        "properties": {
+          "region_id": {
+            "title": "Region Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the map.",
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page of the map that has the place, from 1.",
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "region_id",
+          "name",
+          "work_id",
+          "title",
+          "page"
         ],
         "type": "object"
       },
@@ -41100,7 +41162,8 @@
             "enum": [
               "REGION_CHANGED",
               "TOO_MANY_REGIONS",
-              "TOO_MANY_LINKS"
+              "TOO_MANY_LINKS",
+              "TOO_MUCH_REGION_TEXT"
             ],
             "title": "Code",
             "type": "string"
@@ -41118,7 +41181,7 @@
               }
             ],
             "default": null,
-            "description": "Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.",
+            "description": "Only for `REGION_CHANGED`.",
             "title": "Pages"
           }
         },

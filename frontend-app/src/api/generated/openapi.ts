@@ -1418,7 +1418,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The places on maps, or those that lead to one record */
+        /** The places on maps, those that lead to one record, or the same place on other maps */
         get: operations["listMapPlaces"];
         put?: never;
         post?: never;
@@ -6626,7 +6626,6 @@ export interface components {
              */
             name: string;
         };
-        /** @description A place, and the map that it is on. */
         MapPlace: {
             /** Comment */
             comment: string;
@@ -7357,7 +7356,7 @@ export interface components {
         PageTranscriptions: {
             /**
              * Transcriptions
-             * @description In the order of the pages. A page without a text has none.
+             * @description In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.
              */
             transcriptions: components["schemas"]["PageTranscription"][];
         };
@@ -8615,9 +8614,14 @@ export interface components {
             revision: number;
             /**
              * Same
-             * @description The same place on other maps. All of them have the same links.
+             * @description The first of the same place on other maps. All of them have the same links.
              */
-            same: components["schemas"]["MapPlace"][];
+            same: components["schemas"]["PlaceElsewhere"][];
+            /**
+             * Same Total
+             * @description How many there are. `listMapPlaces` has the rest.
+             */
+            same_total: number;
             /**
              * Shape
              * @enum {string}
@@ -8659,6 +8663,25 @@ export interface components {
              * @description Pixels, with the picture upright and before the turn of its page.
              */
             width: number;
+        };
+        /** @description A place, and the map that it is on. */
+        PlaceElsewhere: {
+            /** Name */
+            name: string;
+            /**
+             * Page
+             * @description The page of the map that has the place, from 1.
+             */
+            page: number;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Title
+             * @description The title of the map.
+             */
+            title: string;
+            /** Work Id */
+            work_id: string;
         };
         /** @description A record that a place on a map leads to. */
         PlaceLink: {
@@ -10327,12 +10350,12 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "REGION_CHANGED" | "TOO_MANY_REGIONS" | "TOO_MANY_LINKS";
+            code: "REGION_CHANGED" | "TOO_MANY_REGIONS" | "TOO_MANY_LINKS" | "TOO_MUCH_REGION_TEXT";
             /** Error */
             error: string;
             /**
              * Pages
-             * @description Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.
+             * @description Only for `REGION_CHANGED`.
              * @default null
              */
             pages?: components["schemas"]["AnsweredPage"][] | null;
@@ -12989,6 +13012,7 @@ export type PicturePagesConflict = components['schemas']['PicturePagesConflict']
 export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
 export type PictureRegion = components['schemas']['PictureRegion'];
 export type PictureSize = components['schemas']['PictureSize'];
+export type PlaceElsewhere = components['schemas']['PlaceElsewhere'];
 export type PlaceLink = components['schemas']['PlaceLink'];
 export type PlayerSite = components['schemas']['PlayerSite'];
 export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
@@ -15619,7 +15643,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18263,9 +18287,9 @@ export interface operations {
     listMapPlaces: {
         parameters: {
             query?: {
-                /** @description The record, with ``kind``. */
+                /** @description The record, or the region of the place, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name. */
+                /** @description ``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name. */
                 kind?: string;
                 /** @description The most places to answer; 2000 without it, and never more. */
                 limit?: string;
@@ -26201,7 +26225,10 @@ export interface operations {
     };
     listPictureTranscriptions: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The Asset ids of at most 100 pages, with commas. */
+                pages: string;
+            };
             header?: never;
             path: {
                 work_id: string;
@@ -26217,6 +26244,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageTranscriptions"];
+                };
+            };
+            /** @description No pages, or too many. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             401: components["responses"]["NotAuthenticated"];
