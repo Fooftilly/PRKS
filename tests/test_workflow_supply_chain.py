@@ -39,8 +39,11 @@ ACTIONS_READERS = {
     ("review-aware-ci-resume.yml", "resume"): "re-runs deferred pull request runs (scripts/ci/review_gate.py)",
 }
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
-# The one job that signs: it attests the tested image and files, then publishes them.
+# It attests the tested image and files of a release, then publishes them.
 ATTESTING_JOB = ("release.yml", "publish")
+# It attests the tested image of a night, then publishes it. Its caller must hold the same rights.
+NIGHTLY_JOB = ("nightly.yml", "publish")
+NIGHTLY_CALLER = ("master-ci.yml", "nightly")
 PAGES_JOB = ("ci-stats.yml", "deploy")
 RELEASE_SBOMS = ("${{ runner.temp }}/sbom/prks-runtime-amd64.spdx.json",
                  "${{ runner.temp }}/sbom/prks-runtime-arm64.spdx.json")
@@ -182,7 +185,7 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                 for event in re.findall(r"github\.event_name == '([a-z_]+)'", condition):
                     self.assertIn(event, ("schedule", "workflow_dispatch"))
 
-    def test_only_the_release_publish_job_signs_or_pushes_packages(self):
+    def test_only_the_publish_jobs_sign_or_push_packages(self):
         signers = set()
         for name, workflow in self.workflows.items():
             for job_name, job in workflow["jobs"].items():
@@ -191,7 +194,9 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                     permissions.get("id-token"), permissions.get("attestations"), permissions.get("packages")
                 ):
                     signers.add((name, job_name))
-        self.assertEqual(signers, {ATTESTING_JOB, PAGES_JOB})
+        self.assertEqual(signers, {ATTESTING_JOB, PAGES_JOB, NIGHTLY_JOB, NIGHTLY_CALLER})
+        self.assertEqual(self.workflows[NIGHTLY_CALLER[0]]["jobs"][NIGHTLY_CALLER[1]]["uses"],
+                         "./.github/workflows/" + NIGHTLY_JOB[0])
 
     def test_the_pages_job_only_deploys_the_built_site(self):
         name, job_name = PAGES_JOB
@@ -235,8 +240,8 @@ class WorkflowSupplyChainTests(unittest.TestCase):
         for sbom in RELEASE_SBOMS:
             self.assertIn(sbom, steps[attest[3]]["with"]["subject-path"])
         self.assertEqual([steps[index]["with"]["subject-digest"] for index in attest[:3]], [
-            "${{ needs.list.outputs.list }}", "${{ needs.build.outputs.manifest-amd64 }}",
-            "${{ needs.build.outputs.manifest-arm64 }}"])
+            "${{ needs.image.outputs.list }}", "${{ needs.image.outputs.manifest-amd64 }}",
+            "${{ needs.image.outputs.manifest-arm64 }}"])
         for index in attest:
             self.assertNotIn("continue-on-error", steps[index])
             self.assertNotIn("if", steps[index])
