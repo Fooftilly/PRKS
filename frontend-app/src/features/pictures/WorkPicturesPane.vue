@@ -298,6 +298,8 @@ function forgetHit(): void {
   foundBox.value = null
 }
 function showHit({ asset_id: id, box }: LibraryHit): void {
+  // The card of a tour never stands beside another part of its page.
+  endTour()
   open(id)
   dropView()
   regions.selected.value = ''
@@ -307,6 +309,7 @@ function showHit({ asset_id: id, box }: LibraryHit): void {
   showBox({ left, top, right, bottom })
 }
 function showRegion(region: PictureRegion): void {
+  endTour()
   panel.value = true
   regions.selected.value = region.id
   foundBox.value = null
