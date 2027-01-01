@@ -37,6 +37,14 @@ it.each([
   expect(parseRows(under, ',').length).toBeGreaterThan(0)
 })
 
+it('finds the separator beside a field with many commas', () => {
+  expect(readTable(utf8(`a\tb\n${'x,'.repeat(MOST.columns)}\ty\n`))!.separator).toBe('\t')
+})
+
+it('says that a file is too large when no separator fits', () => {
+  expect(() => readTable(utf8(','.repeat(MOST.columns)))).toThrow(TableTooLarge)
+})
+
 it.each([
   ['utf-8', utf8('Đurđa')],
   ['windows-1250', bytes('Đurđa Šibenik Žarko Kovač', { Đ: 0xd0, đ: 0xf0, Š: 0x8a, Ž: 0x8e, č: 0xe8 })],

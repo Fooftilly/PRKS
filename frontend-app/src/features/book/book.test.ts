@@ -390,7 +390,7 @@ describe('the comment of a highlight', () => {
   let changed: (event?: unknown) => void = () => {}
   const save = vi.fn(async (_work: string, _desired: unknown, observed: () => { revision: number }) => observed())
 
-  async function shown() {
+  async function shown(reading = { section: shallowRef(null), view: shallowRef(null), jump: async () => false } as unknown as Reading) {
     items = [stored('old')]
     revision = 1
     save.mockClear()
@@ -402,7 +402,6 @@ describe('the comment of a highlight', () => {
     vi.stubGlobal('prksSavePdfAnnotationDurably', save)
     vi.stubGlobal('prksSync', { subscribe: (run: typeof changed) => { changed = run; return () => {} } })
     let marking!: ReturnType<typeof useMarking>
-    const reading = { section: shallowRef(null), view: shallowRef(null), jump: async () => false } as unknown as Reading
     const box = mount(defineComponent({ setup() {
       marking = useMarking({ workId: 'W-1', assetId: 'AS-1', title: 'Tides' }, reading, () => [], () => null)
       return () => h('div')
@@ -455,6 +454,32 @@ describe('the comment of a highlight', () => {
     await server('AS-1')
     await vi.waitFor(() => { expect(marking.editable.value).toBe(true) })
     box.unmount()
+  })
+
+  it.each([
+    ['clears the marked words', 1, () => {}],
+    ['keeps other words that the user marked meanwhile', 0, (words: { end: number }) => { words.end = 11 }],
+    ['keeps what the user marked after the book closed', 0, null],
+  ])('a saved highlight %s', async (_what, times, meanwhile) => {
+    const { book, section } = await sectionOf(ONE)
+    const words = { start: 0, end: 7 }
+    const reading = { book: shallowRef(book), section: shallowRef(section), view: shallowRef({ mark: () => {}, selection: () => ({ ...words }) }), jump: async () => false }
+    const { box, marking } = await shown(reading as unknown as Reading)
+    const clear = vi.spyOn(document.getSelection()!, 'removeAllRanges')
+    await vi.waitFor(() => { expect(marking.editable.value).toBe(true) })
+    document.dispatchEvent(new Event('selectionchange'))
+    let kept = () => {}
+    save.mockImplementationOnce(() => new Promise((resolve) => { kept = () => { resolve({ revision: 1 }) } }))
+    const saving = marking.highlight('claim')
+    expect(save).toHaveBeenCalledTimes(1)
+    if (meanwhile) {
+      meanwhile(words)
+      document.dispatchEvent(new Event('selectionchange'))
+    } else box.unmount()
+    kept()
+    await saving
+    expect(clear).toHaveBeenCalledTimes(times)
+    if (meanwhile) box.unmount()
   })
 
   it('stays open for what the user typed while it was saved', async () => {

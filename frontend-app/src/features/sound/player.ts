@@ -11,6 +11,8 @@ export interface PlayableSound {
   readonly assetId: string
   readonly title: string
   readonly url: string
+  /** A further file of the source, not its main file. */
+  readonly further?: boolean
   /** The element that shows a video. Its page gives it the address. */
   readonly screen?: HTMLVideoElement
 }
