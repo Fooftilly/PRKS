@@ -582,8 +582,9 @@ def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey
     return True
 
 
-def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOut, renew: Callable[[], None]) -> None:
-    """Accept a present key only if it holds exactly the archive's bytes; hashed in chunks, renewing."""
+def holds(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOut,
+          renew: Callable[[], None] = lambda: None) -> bool:
+    """Whether the key holds exactly the bytes of ``member``; hashed in chunks, renewing."""
     digest = hashlib.sha256()
     size = 0
     try:
@@ -594,7 +595,12 @@ def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOu
                 renew()
     except (OSError, StorageObjectError):
         size = -1  # unreadable or gone: not provably the archive's copy
-    if size != member.size or digest.hexdigest() != member.sha256:
+    return size == member.size and digest.hexdigest() == member.sha256
+
+
+def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOut, renew: Callable[[], None]) -> None:
+    """Accept a present key only if it holds exactly the archive's bytes."""
+    if not holds(storage, obj_key, member, renew):
         raise StagingRefused("object_conflict",
                              "A stored object differs from the backup's copy; it is never overwritten.")
 

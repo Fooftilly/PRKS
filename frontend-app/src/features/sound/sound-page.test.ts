@@ -117,10 +117,20 @@ describe('the page of a recording', () => {
     expect(pane.get('[data-sound-left-out]').text()).toContain('the restored backup was made without it')
     expect(pane.get('[data-sound-play]').attributes('disabled')).toBeDefined()
     expect(pane.text()).not.toContain('Draw the sound shape')
+    expect(pane.find('[role="slider"]').exists()).toBe(false)
     expect(rows(pane)).toHaveLength(2)
     await press(pane, 'Play from 18:40, The Danica')
     expect(player).toMatchObject({ playing: false, sound: null })
     expect(requests).toEqual([])
+  })
+
+  it('leaves another recording alone when a link leads past the end of one that is left out', async () => {
+    vi.stubGlobal('prksAlertMessage', vi.fn())
+    show({}, { kind: 'time', from: 754 })
+    const other = show({ left_out: true }, { kind: 'time', from: 4000 })
+    expect(player).toMatchObject({ playing: true, time: 754 })
+    await flushPromises()
+    expect(other.text()).toContain('Insert time 0:00')
   })
 
   it('tells a link to a time that the recording does not have', () => {
