@@ -231,6 +231,32 @@ describe('the page of a source of pictures', () => {
     clicked.mockRestore()
   })
 
+  it.each([['download', '/api/assets/A/content?v=1', 'A.jpg'], ['copy', '/api/assets/A/picture/copy', 'A.jpg']])(
+    'keeps to the page of the menu for %s when that page goes before the menu has closed', async (action, href, name) => {
+      photo = { place: 'held', has_copy: true }
+      const pane = await show(['A', 'B'])
+      const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+      await openMenu(pane)
+      document.querySelector<HTMLElement>(`[data-page-action="${action}"]`)!.click()
+      putPages(pane.props('workId'), [page('B')])
+      await vi.waitFor(() => { expect(clicked).toHaveBeenCalledOnce() })
+      const link = clicked.mock.contexts[0] as HTMLAnchorElement
+      expect([now(pane), link.getAttribute('href'), link.download]).toEqual(['B', href, name])
+      clicked.mockRestore()
+    })
+
+  it('deletes no other page when that of the menu goes before the menu has closed', async () => {
+    const ask = vi.fn(async () => true)
+    vi.stubGlobal('prksConfirmDestructive', ask)
+    const pane = await show(['A', 'B', 'C'])
+    await openMenu(pane)
+    document.querySelector<HTMLElement>('[data-page-action="delete"]')!.click()
+    putPages(pane.props('workId'), [page('B'), page('C')])
+    await vi.waitFor(() => { if (document.querySelector('[data-page-action]')) throw new Error('open') })
+    await flushPromises()
+    expect([ask.mock.calls.length, arranged()]).toEqual([0, []])
+  })
+
   it('says that a file holds more pictures, and that a picture did not come', async () => {
     frames = 3
     const pane = await show(['F'])
