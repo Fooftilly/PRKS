@@ -18,7 +18,7 @@ const DONE = { item: { id: 'PI-1' }, created: true }
 
 /** A server that keeps parts. `fail` answers a request in place of it, once each. */
 function server({ free = 1000, held = 0, limit = 1000, bytes = '0123456789' } = {}) {
-  const at = { received: held, finished: false, sent: [] as string[], checks: 0 }
+  const at = { received: held, generation: held ? 'another' : null as string | null, bytes, finished: false, sent: [] as string[], checks: 0 }
   const fail: ((method: string, path: string) => Error | null)[] = []
   vi.mocked(prksApiRequest).mockImplementation(async (path, options = {}) => {
     const method = options.method ?? 'GET'
@@ -30,27 +30,30 @@ function server({ free = 1000, held = 0, limit = 1000, bytes = '0123456789' } = 
     }
     if (path === '/api/storage-space') return { free_bytes: free, total_bytes: 10_000, part_bytes: PART, limits: { pdf: limit, sound: limit, video: limit, picture: limit, file: limit } }
     if (path.endsWith('/finish')) {
-      const size = JSON.parse(String(options.body)).size as number
-      if (!at.finished && at.received !== size) throw new PrksApiError('gone', 409, 'UPLOAD_NOT_THERE')
+      const { size, generation } = JSON.parse(String(options.body)) as { size: number; generation: string }
+      if (!at.finished && (at.received !== size || at.generation !== generation)) throw new PrksApiError('gone', 409, 'UPLOAD_NOT_THERE')
       Object.assign(at, { finished: true, received: 0 })
       at.sent.push('finish')
       return DONE
     }
-    if (method === 'DELETE') at.received = 0
+    if (method === 'DELETE' && options.query?.generation === at.generation) at.received = 0
     if (method === 'PUT') {
-      expect([String(at.received), '0']).toContain(options.query?.offset)
+      const { offset, generation, takes } = options.query!
+      if (offset !== '0' && (offset !== String(at.received) || ![generation, takes].includes(at.generation!))) throw new PrksApiError('gone', 409, 'UPLOAD_NOT_THERE')
+      at.generation = generation!
+      at.bytes = at.bytes.slice(0, Number(offset)) + await (options.body as Blob).text()
       at.received = Number(options.query?.offset) + (options.body as Blob).size
       at.sent.push(options.query!.offset!)
     }
     if (options.query?.check) at.checks += 1
-    return { received: at.received, busy: false, crc32: options.query?.check ? crc32(bytes.slice(0, at.received)) : null }
+    return { received: at.received, busy: false, generation: at.generation, crc32: options.query?.check ? crc32(at.bytes.slice(0, at.received)) : null }
   })
   return { at, fail }
 }
 
 let uploads = 0
 function start(file: File, signal = new AbortController().signal, key = `k-${uploads += 1}`) {
-  const watch: PartsWatch = { room: vi.fn(), sent: vi.fn(), waiting: vi.fn() }
+  const watch: PartsWatch = { room: vi.fn(), sent: vi.fn(), waiting: vi.fn(), finishing: vi.fn() }
   return { watch, done: uploadInParts(file, { key, signal, watch, readError: () => null }) }
 }
 
@@ -183,6 +186,48 @@ describe('Uploads in parts', () => {
     await expect(done).rejects.toMatchObject({ name: 'AbortError' })
     await vi.advanceTimersByTimeAsync(0)
     expect(at.received).toBe(0)
+  })
+
+  it('does not mix two files with the same upload name that go up at the same time', async () => {
+    const { at, fail } = server()
+    const first = new File(['0123456789'], 'Tide.wav', { type: 'audio/wav', lastModified: 1 })
+    fail.push((method) => method === 'PUT' && at.received === 4 ? new TypeError('Failed to fetch') : null)
+    const { done } = start(first)
+    await vi.advanceTimersByTimeAsync(0)
+    // The other one has sent as many bytes meanwhile.
+    Object.assign(at, { generation: 'other', bytes: '01xx' })
+    await vi.advanceTimersByTimeAsync(2000)
+    await expect(done).resolves.toBe(DONE)
+    expect([at.sent, at.bytes]).toEqual([['0', '0', '4', '8', 'finish'], '0123456789'])
+  })
+
+  it('finishes no other file when its own finish got lost', async () => {
+    const { at, fail } = server()
+    fail.push((_method, path) => {
+      if (!path.endsWith('/finish')) return null
+      Object.assign(at, { generation: 'other', bytes: '01xx456789' })
+      return new TypeError('Failed to fetch')
+    })
+    const { done } = start(FILE)
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(done).resolves.toBe(DONE)
+    expect([at.sent, at.bytes]).toEqual([['0', '4', '8', '0', '4', '8', 'finish'], '0123456789'])
+  })
+
+  it('cannot be stopped once the finish was sent, and tells the item also when its answer got lost', async () => {
+    const { at, fail } = server()
+    const stop = new AbortController()
+    fail.push((_method, path) => {
+      if (!path.endsWith('/finish')) return null
+      stop.abort()
+      Object.assign(at, { finished: true, received: 0 })
+      return new TypeError('Failed to fetch')
+    })
+    const { watch, done } = start(FILE, stop.signal)
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(done).resolves.toBe(DONE)
+    expect(vi.mocked(watch.finishing).mock.calls).toEqual([[true]])
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
   })
 
   it('names the same file the same way, and another one differently', async () => {

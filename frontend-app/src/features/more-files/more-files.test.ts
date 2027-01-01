@@ -19,7 +19,7 @@ enableAutoUnmount(afterEach)
 const id = (number: number) => `AS-${String(number).padStart(32, '0')}`
 const file = (number: number, over: Partial<MoreFile> = {}): MoreFile => ({
   asset_id: id(number), name: `file ${number}.pdf`, kind: 'pdf', format: 'pdf', byte_size: 2048, url: `/api/assets/${id(number)}/content?v=1`,
-  may_be_main: true, highlights: 0, passages: 0, recording: null, ...over,
+  may_be_main: true, highlights: 0, passages: 0, made: 'm0', recording: null, ...over,
 } as MoreFile)
 
 let work = ''
@@ -87,7 +87,7 @@ it('gives a file another name', async () => {
   await field.setValue('Supplement.pdf')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/files/${id(1)}`, body: { name: 'Supplement.pdf' } })
+  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/files/${id(1)}`, body: { name: 'Supplement.pdf', changed: 1 } })
   expect(wrapper.text()).toContain('Supplement.pdf')
   expect(wrapper.find('form').exists()).toBe(false)
 })
@@ -99,7 +99,7 @@ it('says what goes with a deleted file, and shows what another member changed fi
   const wrapper = show([file(1, { highlights: 2 })])
   await choose(wrapper, 'file 1.pdf', 'delete')
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('2 highlights') }))
-  expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1&highlights=2&passages=0` })
+  expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1&made=m0` })
   expect(wrapper.findAll('[data-file]')).toHaveLength(2)
   expect(wrapper.text()).toContain('Somebody changed the files meanwhile.')
   expect(passages).not.toHaveBeenCalled()

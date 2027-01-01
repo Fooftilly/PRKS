@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
-import { columnKind, decodeText, MOST, parseRows, readTable, sortRows, TableTooLarge } from './table'
+import { columnKinds, decodeText, MOST, parseRows, readTable, sortRows, TableTooLarge } from './table'
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 const bytes = (text: string, high: Record<string, number>) => Uint8Array.from([...text].map((sign) => high[sign] ?? sign.charCodeAt(0)))
 const compare = new Intl.Collator('en', { numeric: true }).compare
 const sorted = (values: string[], down = false) => {
   const rows = values.map((value) => [value])
-  return sortRows(rows, 0, down, columnKind(rows, 0), compare).map(([value]) => value)
+  return sortRows(rows, 0, down, columnKinds(rows, 1)[0]!, compare).map(([value]) => value)
 }
 
 it.each([
@@ -69,11 +69,18 @@ it('sorts numbers, dates and words as what they are, with the empty ones last', 
 it('reads a wide header above short rows without the cells that are not there', () => {
   const table = readTable(utf8(`${','.repeat(999)}\n${'1\n'.repeat(10_000)}`))!
   expect([table.header.length, table.rows.length, table.rows[0]]).toEqual([1000, 10_000, ['1']])
-  expect([columnKind(table.rows, 999), sortRows(table.rows, 999, true, 'text', compare)]).toEqual(['text', table.rows])
+  expect([columnKinds(table.rows, 1000)[999], sortRows(table.rows, 999, true, 'text', compare)]).toEqual(['text', table.rows])
+})
+
+it('looks only at the cells that the rows have for what a column is sorted by', () => {
+  let read = 0
+  const rows = Array.from({ length: 500 }, () => new Proxy(['7'], { get: (row, key, own) => { read += 1; return Reflect.get(row, key, own) as unknown } }))
+  expect(columnKinds(rows, 1000).slice(0, 2)).toEqual(['number', 'text'])
+  expect(read).toBeLessThan(5000)
 })
 
 it('reads and sorts 10,000 rows', () => {
   const table = readTable(utf8(`id;ship\n${Array.from({ length: 10_000 }, (_, at) => `${10_000 - at};Neptun ${at}`).join('\n')}`))!
   expect(table.rows).toHaveLength(10_000)
-  expect(sortRows(table.rows, 0, false, columnKind(table.rows, 0), compare)[0]).toEqual(['1', 'Neptun 9999'])
+  expect(sortRows(table.rows, 0, false, columnKinds(table.rows, 2)[0]!, compare)[0]).toEqual(['1', 'Neptun 9999'])
 })

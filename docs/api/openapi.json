@@ -4303,7 +4303,7 @@
             }
           },
           "409": {
-            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7184,6 +7184,16 @@
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
+            "name": "generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "The parts of another one stay."
+          },
+          {
             "name": "PRKS-Library-Epoch",
             "in": "header",
             "required": true,
@@ -7197,7 +7207,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Nothing of it is left.",
+            "description": "Nothing of this generation is left.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7372,6 +7382,26 @@
             "description": "The content type of the whole file."
           },
           {
+            "name": "generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "What the client chose for its file, at random: two files can have one upload id."
+          },
+          {
+            "name": "takes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "The generation of the stored bytes, when the client has compared their checksum with its file. They are of ``generation`` from now on."
+          },
+          {
             "name": "Content-Length",
             "in": "header",
             "required": true,
@@ -7448,7 +7478,7 @@
             }
           },
           "409": {
-            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7632,7 +7662,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8990,7 +9020,7 @@
     "/api/map-places": {
       "get": {
         "operationId": "listMapPlaces",
-        "summary": "The places on maps, or those that lead to one record",
+        "summary": "The places on maps, those that lead to one record, or the same place on other maps",
         "tags": [
           "works"
         ],
@@ -9002,7 +9032,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."
+            "description": "``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name."
           },
           {
             "name": "id",
@@ -9011,7 +9041,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The record, with ``kind``."
+            "description": "The record, or the region of the place, with ``kind``."
           },
           {
             "name": "limit",
@@ -22239,22 +22269,13 @@
             "description": "The ``changed`` of the files that the client shows."
           },
           {
-            "name": "highlights",
+            "name": "made",
             "in": "query",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "How many highlights the user was told go with the file."
-          },
-          {
-            "name": "passages",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "How many Passages the user was told go with the file."
+            "description": "The ``made`` of the file that the client shows."
           },
           {
             "name": "PRKS-Library-Epoch",
@@ -22280,7 +22301,7 @@
             }
           },
           "400": {
-            "description": "A parameter is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22341,6 +22362,7 @@
         "tags": [
           "works"
         ],
+        "description": "The name that the file has already changes nothing.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -22377,7 +22399,7 @@
             }
           },
           "400": {
-            "description": "The name is empty or too long. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "The name is empty or too long, or no ``changed``. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22403,7 +22425,21 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "The files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoreFilesConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "411": {
             "$ref": "#/components/responses/LengthRequired"
@@ -24984,6 +25020,17 @@
         "tags": [
           "works"
         ],
+        "parameters": [
+          {
+            "name": "pages",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Asset ids of at most 100 pages, with commas."
+          }
+        ],
         "responses": {
           "200": {
             "description": "The texts.",
@@ -24991,6 +25038,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageTranscriptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No pages, or too many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
@@ -31686,7 +31743,6 @@
       },
       "MapPlace": {
         "additionalProperties": false,
-        "description": "A place, and the map that it is on.",
         "properties": {
           "region_id": {
             "title": "Region Id",
@@ -31694,10 +31750,6 @@
           },
           "name": {
             "title": "Name",
-            "type": "string"
-          },
-          "comment": {
-            "title": "Comment",
             "type": "string"
           },
           "work_id": {
@@ -31713,15 +31765,19 @@
             "description": "The page of the map that has the place, from 1.",
             "title": "Page",
             "type": "integer"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
           }
         },
         "required": [
           "region_id",
           "name",
-          "comment",
           "work_id",
           "title",
-          "page"
+          "page",
+          "comment"
         ],
         "type": "object"
       },
@@ -32949,6 +33005,11 @@
             "title": "Passages",
             "type": "integer"
           },
+          "made": {
+            "description": "Another text when other highlights or Passages belong to the file.",
+            "title": "Made",
+            "type": "string"
+          },
           "may_be_main": {
             "description": "Whether a file of this kind can be the main file.",
             "title": "May Be Main",
@@ -32974,6 +33035,7 @@
           "url",
           "highlights",
           "passages",
+          "made",
           "may_be_main",
           "recording"
         ],
@@ -32985,10 +33047,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "changed": {
+            "description": "The ``changed`` of the files that the client shows.",
+            "title": "Changed",
+            "type": "integer"
           }
         },
         "required": [
-          "name"
+          "name",
+          "changed"
         ],
         "type": "object"
       },
@@ -33655,7 +33723,7 @@
         "additionalProperties": false,
         "properties": {
           "transcriptions": {
-            "description": "In the order of the pages. A page without a text has none.",
+            "description": "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.",
             "items": {
               "$ref": "#/components/schemas/PageTranscription"
             },
@@ -37178,12 +37246,17 @@
             "type": "array"
           },
           "same": {
-            "description": "The same place on other maps. All of them have the same links.",
+            "description": "The first of the same place on other maps. All of them have the same links.",
             "items": {
-              "$ref": "#/components/schemas/MapPlace"
+              "$ref": "#/components/schemas/PlaceElsewhere"
             },
             "title": "Same",
             "type": "array"
+          },
+          "same_total": {
+            "description": "How many there are. `listMapPlaces` has the rest.",
+            "title": "Same Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -37196,7 +37269,8 @@
           "comment",
           "revision",
           "links",
-          "same"
+          "same",
+          "same_total"
         ],
         "type": "object"
       },
@@ -37252,6 +37326,42 @@
           "frames",
           "place",
           "has_copy"
+        ],
+        "type": "object"
+      },
+      "PlaceElsewhere": {
+        "additionalProperties": false,
+        "description": "A place, and the map that it is on.",
+        "properties": {
+          "region_id": {
+            "title": "Region Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the map.",
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page of the map that has the place, from 1.",
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "region_id",
+          "name",
+          "work_id",
+          "title",
+          "page"
         ],
         "type": "object"
       },
@@ -42104,7 +42214,8 @@
             "enum": [
               "REGION_CHANGED",
               "TOO_MANY_REGIONS",
-              "TOO_MANY_LINKS"
+              "TOO_MANY_LINKS",
+              "TOO_MUCH_REGION_TEXT"
             ],
             "title": "Code",
             "type": "string"
@@ -42122,7 +42233,7 @@
               }
             ],
             "default": null,
-            "description": "Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.",
+            "description": "Only for `REGION_CHANGED`.",
             "title": "Pages"
           }
         },
@@ -45344,11 +45455,17 @@
             "maxLength": 1024,
             "title": "Filename",
             "type": "string"
+          },
+          "generation": {
+            "description": "The one of the complete bytes.",
+            "title": "Generation",
+            "type": "string"
           }
         },
         "required": [
           "size",
-          "media_type"
+          "media_type",
+          "generation"
         ],
         "type": "object"
       },
@@ -45407,6 +45524,18 @@
             "title": "Busy",
             "type": "boolean"
           },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the client that sent these bytes chose for its file.",
+            "title": "Generation"
+          },
           "crc32": {
             "anyOf": [
               {
@@ -45423,6 +45552,7 @@
         "required": [
           "received",
           "busy",
+          "generation",
           "crc32"
         ],
         "type": "object"

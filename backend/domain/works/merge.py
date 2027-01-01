@@ -489,6 +489,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
 
     from backend.domain.projects import links as project_links
     from backend.domain.research import arguments
+    from backend.domain.works import more_files
 
     citing = tuple(str(row["argument_id"]) for row in scope.execute(_CITING, pair))
     collapsed_citations: list[tuple[str, str]] = []
@@ -514,6 +515,8 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
     source_scopes = sorted({(str(row["scope_type"]), str(row["scope_id"])) for row in scope_rows}
                            | set(commands.work_scopes(source_id)))
     blocked = ("manifestation_credit_overrides (#60 Slice K): a Work-scoped credit differs",) if collisions else ()
+    if more_files.count(scope, [source_id, target_id]) > more_files.FILES_MAX:
+        blocked += (more_files.FULL,)
     return MergePlan(
         source_id=source_id, target_id=target_id,
         manifestation_ids=tuple(str(row["id"]) for row in manifestations),

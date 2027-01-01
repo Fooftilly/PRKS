@@ -107,6 +107,7 @@
     "soon": "less than a minute left",
     "freeAfter": "the server then has {{free}} free",
     "low": "After this upload, the server has only {{free}} free.",
+    "finishing": "PRKS saves the file now",
     "waiting": "The server does not answer. The upload goes on when it does.",
     "stop": "Stop",
     "stopFile": "Stop the upload of {{file}}",
