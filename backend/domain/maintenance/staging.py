@@ -59,7 +59,7 @@ import hashlib
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, TypeVar
 
 import psycopg
 from psycopg import sql
@@ -103,6 +103,7 @@ class Staged:
     new_devices: int
     objects_written: int
     objects_reused: int
+    absent: frozenset[StorageKey]
 
 
 class StagingRefused(ArchiveRefused):
@@ -521,20 +522,38 @@ def _same_as_recorded(conn: psycopg.Connection[Any], library_id: str, obj_key: S
         raise StagingRefused("object_conflict", "The Library names another file under the name of a stored object.")
 
 
-def still_absent(execute: Callable[[LiteralString, Any], Any], storage: StorageBackend,
-                 files: Mapping[StorageKey, LeftOut], renew: Callable[[], None]) -> dict[StorageKey, LeftOut]:
-    """The files that are not there, for the transaction that writes their rows.
+_T = TypeVar("_T")
 
-    Another run of the Library can have stored one since R1.
-    """
-    absent: dict[StorageKey, LeftOut] = {}
+
+class StoredMeanwhile(Exception):
+    """Another run of the Library stored a file that was not there."""
+
+
+def still_absent(execute: Callable[[LiteralString, Any], Any], storage: StorageBackend,
+                 files: Iterable[StorageKey]) -> None:
+    """Keep the files absent until the transaction that writes their rows ends, or raise :class:`StoredMeanwhile`."""
     for key in sorted(files, key=str):
         execute(OBJECT_LOCK_SQL, (str(key),))
-        if storage.stat(key) is None:
-            absent[key] = files[key]
-        else:
-            _reuse(storage, key, files[key], renew)
-    return absent
+        if storage.stat(key) is not None:
+            raise StoredMeanwhile
+
+
+def with_absent(storage: StorageBackend, files: Mapping[StorageKey, LeftOut], renew: Callable[[], None],
+                commit: Callable[[dict[StorageKey, LeftOut]], _T]) -> _T:
+    """Run ``commit``, which calls :func:`still_absent`, with the files that are not there.
+
+    One that another run stored is verified here: ``commit`` holds the row of the run, so the lease cannot be
+    renewed while it reads a large file.
+    """
+    absent = dict(files)
+    while True:
+        for key in sorted(absent, key=str):
+            if storage.stat(key) is not None:
+                _reuse(storage, key, absent.pop(key), renew)
+        try:
+            return commit(absent)
+        except StoredMeanwhile:
+            renew()
 
 
 def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey, member: Member,
@@ -612,7 +631,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
         placed = stage_objects(conn, archive, run_id, target_library_id, storage, renew,
                                archive.objects.keys() | archive.left_out.keys())
     return Staged(run_id=run_id, schema=schema, target_library_id=target_library_id, new_devices=new_devices,
-                  objects_written=placed.written, objects_reused=placed.reused)
+                  objects_written=placed.written, objects_reused=placed.reused, absent=placed.absent)
 
 
 def drop_staging(conn: psycopg.Connection[Any], run_id: uuid.UUID) -> None:

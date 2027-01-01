@@ -43,9 +43,10 @@ from backend.domain.maintenance import missing, restore, tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_schema, open_archive, require_space
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
-from backend.domain.maintenance.staging import stage, stage_objects, staging_schema, still_absent
+from backend.domain.maintenance.staging import stage, stage_objects, staging_schema, still_absent, with_absent
 from backend.domain.notes import index
 from backend.domain.objects import left_out
+from backend.domain.objects.left_out import LeftOut
 from backend.domain.organization import folder_rules, links, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.people import group_rules, roles
@@ -574,7 +575,7 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                            for table in tables.BACKUP_CONTENT_TABLES}
             lease.enter(restore.PHASE_COMMIT)
 
-            def add(scope: LibraryScope) -> BroughtBack:
+            def add(scope: LibraryScope, absent: dict[StorageKey, LeftOut]) -> BroughtBack:
                 if scope.execute(_LIVE_RUN, {"run": run_id}).fetchone() is None:
                     raise RestoreFailed("lease_lost", "The restore run lost its lease.")
                 # What was staged is what comes back: another plan needs other objects.
@@ -582,14 +583,15 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                     raise RestoreFailed(*_CHANGED)
                 rows = _Rows(scope, schema, columns)
                 rows.add(plan)
-                left_out.add(scope.execute_unscoped, library_id,
-                             still_absent(scope.execute_unscoped, storage, absent, lease.tick))
+                still_absent(scope.execute_unscoped, storage, absent)
+                left_out.add(scope.execute_unscoped, library_id, absent)
                 rows.derive(plan)
                 scope.execute_unscoped(_FORGET_STAGED, {"run": run_id})
                 scope.execute(_COMMIT_RUN, {"run": run_id})
                 return BroughtBack({kind: len(ids) for kind, ids in plan.added.items() if ids})
 
-            brought = library_command(db, ctx, Capability.ADMIN_LIBRARY, add, isolation=Isolation.SERIALIZABLE)
+            brought = with_absent(storage, absent, lease.tick, lambda files: library_command(
+                db, ctx, Capability.ADMIN_LIBRARY, lambda scope: add(scope, files), isolation=Isolation.SERIALIZABLE))
         except BaseException as exc:
             restore.abort_run(conn, library_id, run_id, exc, user_id)
             if isinstance(exc, missing.NotMissing):
