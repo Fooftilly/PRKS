@@ -144,20 +144,18 @@ export type ColumnKind = 'number' | 'date' | 'text'
 const NUMBER = /^[-+−]?(?:\d+|\d{1,3}(?:[ \u00a0\u202f.,']\d{3})+)(?:[.,]\d+)?\s?%?$/
 const DATE = /^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\.?$/
 
-export function columnKind(rows: readonly string[][], column: number): ColumnKind {
-  let seen = 0
-  let numbers = 0
-  let dates = 0
+/** Reads only the cells that the rows have: a wide header can stand above many short rows. */
+export function columnKinds(rows: readonly string[][], width: number): ColumnKind[] {
+  const kinds: (ColumnKind | undefined)[] = Array.from({ length: width })
   for (const row of rows) {
-    const value = row[column]?.trim()
-    if (!value) continue
-    seen += 1
-    if (DATE.test(value)) dates += 1
-    else if (NUMBER.test(value)) numbers += 1
-    else return 'text'
+    for (const [column, cell] of row.entries()) {
+      const value = cell.trim()
+      if (!value || kinds[column] === 'text') continue
+      const kind = DATE.test(value) ? 'date' : NUMBER.test(value) ? 'number' : 'text'
+      kinds[column] = (kinds[column] ?? kind) === kind ? kind : 'text'
+    }
   }
-  if (seen && numbers === seen) return 'number'
-  return seen && dates === seen ? 'date' : 'text'
+  return kinds.map((kind) => kind ?? 'text')
 }
 
 /** Whether a comma stands before the decimals. It can also stand between thousands: 1,234. */

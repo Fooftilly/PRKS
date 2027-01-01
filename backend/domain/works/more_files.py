@@ -50,13 +50,14 @@ WHERE library_id = %(library_id)s AND id = %(work_id)s
 """
 _FILES_SQL: LiteralString = """
 SELECT a.id, a.kind, a.media_format, a.byte_size, a.content_sha256, f.name,
-       coalesce(n.count, 0) AS highlights, coalesce(p.count, 0) AS passages
+       coalesce(n.count, 0) AS highlights, coalesce(p.count, 0) AS passages,
+       md5(concat(n.ids, '/', p.ids)) AS made
 FROM prks.assets a
 JOIN prks.more_files f ON f.library_id = a.library_id AND f.asset_id = a.id
-LEFT JOIN (SELECT one.asset_id, count(*) AS count FROM prks.annotations one
+LEFT JOIN (SELECT one.asset_id, count(*) AS count, jsonb_agg(one.id ORDER BY one.id COLLATE "C") AS ids FROM prks.annotations one
            JOIN prks.assets own ON own.library_id = one.library_id AND own.id = one.asset_id
            WHERE one.library_id = %(library_id)s AND own.work_id = %(work_id)s GROUP BY one.asset_id) n ON n.asset_id = a.id
-LEFT JOIN (SELECT one.asset_id, count(*) AS count FROM prks.passages one
+LEFT JOIN (SELECT one.asset_id, count(*) AS count, jsonb_agg(one.id ORDER BY one.id COLLATE "C") AS ids FROM prks.passages one
            JOIN prks.assets own ON own.library_id = one.library_id AND own.id = one.asset_id
            WHERE one.library_id = %(library_id)s AND own.work_id = %(work_id)s GROUP BY one.asset_id) p ON p.asset_id = a.id
 WHERE a.library_id = %(library_id)s AND a.work_id = %(work_id)s AND a.role = 'attachment'
@@ -73,6 +74,11 @@ ON CONFLICT (asset_id) DO UPDATE SET name = EXCLUDED.name, updated_at = now() WH
 _FILE_SQL: LiteralString = """
 SELECT kind, storage_locator, source_locator FROM prks.assets
 WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND role = 'attachment'
+"""
+_ELSEWHERE_SQL: LiteralString = "SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s"
+_COUNT_SQL: LiteralString = """
+SELECT count(*) AS files FROM prks.assets
+WHERE library_id = %(library_id)s AND work_id = ANY (%(work_ids)s) AND role = 'attachment'
 """
 _DELETE_SQL: LiteralString = "DELETE FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s"
 # The Manifestation too: a file of an edition that was merged into the Work becomes a file of the main one.
@@ -131,9 +137,16 @@ def state(scope: LibraryScope, work_id: str) -> dict[str, Any]:
         "url": asset_content_url(row["id"], row["content_sha256"]),
         "highlights": int(row["highlights"]),
         "passages": int(row["passages"]),
+        "made": row["made"],
         "may_be_main": row["kind"] in _MAIN_KINDS,
         "recording": recordings.measures(scope, row) if row["kind"] in (media_files.SOUND_KIND, media_files.VIDEO_KIND) else None,
     } for row in scope.execute(_FILES_SQL, {"work_id": work_id}).fetchall()]}
+
+
+def count(scope: LibraryScope, work_ids: list[str]) -> int:
+    row = scope.execute(_COUNT_SQL, {"work_ids": work_ids}).fetchone()
+    assert row is not None
+    return int(row["files"])
 
 
 def checked_name(value: Any) -> str:
@@ -152,7 +165,7 @@ def add(scope: LibraryScope, work_id: str, asset_id: str, file: "ManagedFile", o
     row = metadata.target(scope, work_id, for_update=True)
     if row is None:
         return commands.WORK_NOT_FOUND
-    if len(state(scope, work_id)["files"]) >= FILES_MAX:
+    if count(scope, [work_id]) >= FILES_MAX:
         return FULL
     commands.insert_asset(scope, {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]), "asset_id": asset_id},
                           commands.NewAsset(source=file, attachment=True), objects)
@@ -177,13 +190,20 @@ def _file(scope: LibraryScope, work_id: str, asset_id: str) -> Optional[Mapping[
     return scope.execute(_FILE_SQL, {"work_id": work_id, "asset_id": asset_id}).fetchone()
 
 
-def rename(db: Database, ctx: RequestContext, work_id: str, asset_id: str, name: Any) -> dict[str, Any]:
+def rename(db: Database, ctx: RequestContext, work_id: str, asset_id: str, name: Any, changed: int) -> dict[str, Any]:
+    """Refused when the files changed after ``changed``: a request that is sent again would undo a later name."""
     wanted = checked_name(name)
 
     def run(scope: LibraryScope) -> dict[str, Any]:
         _held(scope, work_id)
-        if _file(scope, work_id, asset_id) is None:
+        now = state(scope, work_id)
+        file = next((one for one in now["files"] if one["asset_id"] == asset_id), None)
+        if file is None:
             raise NoSuchFile
+        if file["name"] == wanted:
+            return now
+        if now["changed"] != changed:
+            raise FilesChanged(now)
         scope.execute(_NAME_SQL, {"asset_id": asset_id, "name": wanted})
         _touch(scope, work_id)
         return state(scope, work_id)
@@ -191,12 +211,11 @@ def rename(db: Database, ctx: RequestContext, work_id: str, asset_id: str, name:
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, changed: int, *, highlights: int,
-           passages: int) -> dict[str, Any]:
+def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, changed: int, made: str) -> dict[str, Any]:
     """Delete a further file with its highlights and Passages; one that is gone already changes nothing.
 
-    Refused when the files changed after ``changed``, or when the file has another number of highlights or Passages:
-    the user confirmed what they saw then. A capture does not advance ``changed``.
+    Refused when the files changed after ``changed``, or when other highlights or Passages than those of ``made`` go
+    with it: the user confirmed what they saw then. A capture does not advance ``changed``.
     """
 
     def run(scope: LibraryScope) -> dict[str, Any]:
@@ -204,9 +223,11 @@ def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, chang
         now = state(scope, work_id)
         file = _file(scope, work_id, asset_id)
         if file is None:
+            # It can be the main file by now.
+            if scope.execute(_ELSEWHERE_SQL, {"asset_id": asset_id}).fetchone() is not None:
+                raise FilesChanged(now)
             return now
-        lost = next((one["highlights"], one["passages"]) for one in now["files"] if one["asset_id"] == asset_id)
-        if now["changed"] != changed or lost != (highlights, passages):
+        if now["changed"] != changed or next(one["made"] for one in now["files"] if one["asset_id"] == asset_id) != made:
             raise FilesChanged(now)
         annotation_store.release_asset(scope, asset_id)
         scope.execute(_DELETE_SQL, {"asset_id": asset_id})

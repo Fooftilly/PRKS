@@ -2662,15 +2662,22 @@ connection costs one part.
 - The client names the upload. The server keeps the parts in one partial write
   in the `asset-objects` namespace, whose name is a digest of the Library, the
   account and that name. So an account reaches only its own uploads. There is
-  no row: `GET` answers the size of that file.
+  no row: `GET` answers how many of its bytes are durable.
+- The name comes from the size, the name, the date and the ends of the file, so
+  two files can have one. Each client chooses a random `generation`, and the
+  stored bytes keep that of the client that sent them. `PUT` and `finish` name
+  it. Bytes of another generation are used only when the client has compared
+  their CRC-32 (`GET` with `check`) with its file; `takes` then makes them its own.
 - `PUT` with `offset` adds one part. It checks the size and the room before it
   reads the body, and the first bytes with the first part. Another offset than
-  the stored size, or a partial write that another request holds, is
-  `409 UPLOAD_NOT_THERE`, and the client asks for the size again.
+  the stored size, another generation, or a partial write that another request
+  holds, is `409 UPLOAD_NOT_THERE`, and the client asks for the state again.
 - `POST …/finish` runs steps 2 to 5 above with the partial write in place of the
   body. A used `Idempotency-Key` answers first, so a lost answer does not send
   the file again.
-- `DELETE` removes the parts. The sweep of write temporaries removes those
+- A finish that the disk has no room for leaves the parts. So does one that
+  ends before the object has its name.
+- `DELETE` removes the parts of its generation. The sweep of write temporaries removes those
   that nobody touched for 24 hours.
 
 A full disk is `507 STORAGE_FULL`, from the check, from a write (`ENOSPC`,

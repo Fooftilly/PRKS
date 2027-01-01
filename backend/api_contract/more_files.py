@@ -22,6 +22,7 @@ class MoreFile(BaseModel):
     url: str = Field(description="Where its bytes are, with `Range` support. It changes with the bytes.")
     highlights: int = Field(description="Highlights that were made while it was the main file. They go with it.")
     passages: int = Field(description="Passages from it. They go with it.")
+    made: str = Field(description="Another text when other highlights or Passages belong to the file.")
     may_be_main: bool = Field(description="Whether a file of this kind can be the main file.")
     recording: Optional[Recording] = Field(description="For a sound file or a video.")
 
@@ -39,6 +40,7 @@ class MoreFileName(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = Field(..., min_length=1)
+    changed: int = Field(..., description="The ``changed`` of the files that the client shows.")
 
 
 class MainFileRequest(BaseModel):

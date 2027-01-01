@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any, LiteralString, Optional
 
-from backend.db.database import Database
+from backend.db.database import Database, Isolation
 from backend.domain import request_outcomes
 from backend.domain.entity_ids import generate, is_distributed
 from backend.domain.identity.authorization import Capability
@@ -35,6 +36,11 @@ COMMENT_MAX = 5000
 NAME_MAX = 200
 TEXT_MAX = 100_000
 NUMBERS_MAX = 1000
+# Each change of a name or comment writes the search row of the file again, with those of all its pages.
+MARKS_CHARS = 500_000
+TEXTS_PAGES_MAX = 100
+# One answer ends with the text that reaches this many characters.
+TEXTS_CHARS = 500_000
 # A tenth of a pixel in a picture that is 10,000 pixels wide.
 _DIGITS = 5
 
@@ -53,6 +59,11 @@ WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(region_
 """
 _COUNT_SQL: LiteralString = """
 SELECT count(*) AS n FROM prks.picture_regions WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_MARKS_SQL: LiteralString = """
+SELECT coalesce(sum(char_length(r.name) + char_length(r.comment)), 0) AS chars FROM prks.assets a
+JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
+WHERE a.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s AND r.id <> %(region_id)s
 """
 _ADD_SQL: LiteralString = """
 INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, name, place_id, comment)
@@ -85,12 +96,15 @@ ON CONFLICT (asset_id) DO UPDATE SET text = EXCLUDED.text, revision = held.revis
 WHERE held.library_id = %(library_id)s
 """
 _TEXTS_SQL: LiteralString = """
-SELECT t.asset_id, t.text, t.revision FROM prks.works w
-JOIN prks.assets a ON a.library_id = w.library_id AND a.manifestation_id = w.primary_manifestation_id
-JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id
-JOIN prks.picture_texts t ON t.library_id = a.library_id AND t.asset_id = a.id
-WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s
-ORDER BY p.position, p.asset_id COLLATE "C"
+SELECT asset_id, text, revision FROM (
+  SELECT t.asset_id, t.text, t.revision, r.nth, sum(char_length(t.text)) OVER (ORDER BY r.nth) - char_length(t.text) AS before
+  FROM prks.works w
+  JOIN prks.assets a ON a.library_id = w.library_id AND a.manifestation_id = w.primary_manifestation_id
+  JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id
+  JOIN prks.picture_texts t ON t.library_id = a.library_id AND t.asset_id = a.id
+  JOIN unnest(%(asset_ids)s::text[]) WITH ORDINALITY AS r(asset_id, nth) ON r.asset_id = a.id
+  WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s
+) AS asked WHERE before < %(most)s ORDER BY nth
 """
 _WORK_SQL: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 # clock_timestamp(), because the Work is locked by now: of two changes, the later one has the later time.
@@ -101,6 +115,14 @@ UPDATE prks.picture_pages SET updated_at = clock_timestamp() WHERE library_id = 
 
 class TooManyRegions(Exception):
     """The picture has :data:`REGIONS_MAX` regions."""
+
+
+class TooMuchText(Exception):
+    """The names and comments on the pages of the file have :data:`MARKS_CHARS` characters."""
+
+
+class _OnOtherMaps(Exception):
+    """The command changes other maps too, so it has to lock them first."""
 
 
 class RegionChanged(Exception):
@@ -130,6 +152,29 @@ def _hold(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
     if row is None or row["work_id"] != found["work_id"]:
         raise NoSuchPictures
     return dict(row)
+
+
+def _command(db: Database, ctx: RequestContext, region_id: str, run: Callable[[LibraryScope, bool], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Run a change of a region. One that other maps show too locks all of them in one order, as the commands of
+    :mod:`map_places` do. SERIALIZABLE runs it again when a map joined meanwhile; most regions are on one map, and
+    their writers wait for each other instead.
+    """
+    try:
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: run(scope, False))
+    except _OnOtherMaps:
+        def together(scope: LibraryScope) -> list[dict[str, Any]]:
+            map_places.lock_maps(scope, region_id)
+            return run(scope, True)
+
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, together, isolation=Isolation.SERIALIZABLE)
+
+
+def _tell_peers(scope: LibraryScope, region_id: str, locked: bool) -> None:
+    """The other maps show the name of the place, which the caller changes now. ``locked`` says that it has locked them."""
+    if peers := map_places.peers_of(scope, region_id):
+        if not locked:
+            raise _OnOtherMaps
+        map_places.tell(scope, peers)
 
 
 def _changed(scope: LibraryScope, held: dict[str, Any], asset_id: str) -> list[dict[str, Any]]:
@@ -182,7 +227,7 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
     values = {**wanted, "points": json.dumps(wanted["points"]), "asset_id": asset_id, "region_id": region_id,
               "place_id": generate(PLACE_PREFIX) if name else None}
 
-    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+    def run(scope: LibraryScope, locked: bool) -> list[dict[str, Any]]:
         held = _hold(scope, asset_id)
         now = scope.execute(_REGION_SQL, values).fetchone()
         if now is not None and {name: now[name] for name in wanted} == wanted:
@@ -195,8 +240,12 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
             count = scope.execute(_COUNT_SQL, values).fetchone()
             if count is not None and count["n"] >= REGIONS_MAX:
                 raise TooManyRegions
-        if now is not None and now["name"] and (now["name"], now["comment"]) != (name, wanted["comment"]):
-            map_places.tell_peers(scope, region_id)
+        if len(name) + len(wanted["comment"]) > (0 if now is None else len(now["name"]) + len(now["comment"])):
+            others = scope.execute(_MARKS_SQL, {**values, "manifestation_id": held["manifestation_id"]}).fetchone()
+            if others is not None and others["chars"] + len(name) + len(wanted["comment"]) > MARKS_CHARS:
+                raise TooMuchText
+        if now is not None and now["name"] not in ("", name):
+            _tell_peers(scope, region_id, locked)
         if scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone() is None:
             # Another picture has a region with this id.
             raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
@@ -206,13 +255,13 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
             refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)
 
-    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return _command(db, ctx, region_id, run)
 
 
 def delete_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str, revision: int) -> list[dict[str, Any]]:
     """Delete the region that is at ``revision``; one that is gone already changes nothing. The pages as they are now."""
 
-    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+    def run(scope: LibraryScope, locked: bool) -> list[dict[str, Any]]:
         held = _hold(scope, asset_id)
         values = {"asset_id": asset_id, "region_id": region_id}
         now = scope.execute(_REGION_SQL, values).fetchone()
@@ -221,12 +270,12 @@ def delete_region(db: Database, ctx: RequestContext, asset_id: str, region_id: s
         if now["revision"] != revision:
             raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
         if now["name"]:
-            map_places.tell_peers(scope, region_id)
+            _tell_peers(scope, region_id, locked)
         scope.execute(_DELETE_SQL, values)
         refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)
 
-    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return _command(db, ctx, region_id, run)
 
 
 def write_text(db: Database, ctx: RequestContext, asset_id: str, text: Any, revision: Any) -> list[dict[str, Any]]:
@@ -252,13 +301,15 @@ def write_text(db: Database, ctx: RequestContext, asset_id: str, text: Any, revi
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def texts(db: Database, ctx: RequestContext, work_id: str) -> list[dict[str, Any]]:
-    """The transcriptions of the pages of a Work, in the order of the pages."""
+def texts(db: Database, ctx: RequestContext, work_id: str, asset_ids: list[str]) -> list[dict[str, Any]]:
+    """The transcriptions of these pages of a Work, in the order asked, up to :data:`TEXTS_CHARS`; the caller asks again for the rest."""
+    if not 0 < len(asset_ids) <= TEXTS_PAGES_MAX or len(set(asset_ids)) != len(asset_ids):
+        raise Invalid(f"pages must name 1 to {TEXTS_PAGES_MAX} different pages.")
 
     def read(scope: LibraryScope) -> list[dict[str, Any]]:
         values = {"work_id": work_id}
         if scope.execute(_WORK_SQL, values).fetchone() is None:
             raise NoSuchPictures
-        return [dict(row) for row in scope.execute(_TEXTS_SQL, values)]
+        return [dict(row) for row in scope.execute(_TEXTS_SQL, {**values, "asset_ids": asset_ids, "most": TEXTS_CHARS})]
 
     return library_query(db, ctx, read)

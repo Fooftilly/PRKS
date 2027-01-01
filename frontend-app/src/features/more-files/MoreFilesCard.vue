@@ -147,7 +147,7 @@ function startRename(file: MoreFile): void {
 }
 async function rename(): Promise<void> {
   const id = renaming.value
-  if (!name.value.trim() || !(await change(() => renameFile(props.workId, id, name.value), () => t('moreFiles.notSaved')))) return
+  if (!name.value.trim() || !(await change(() => renameFile(props.workId, id, name.value, held.value!.changed), () => t('moreFiles.notSaved')))) return
   endRename()
 }
 function endRename(): void {

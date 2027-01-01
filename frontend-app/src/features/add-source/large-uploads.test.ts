@@ -20,7 +20,7 @@ function largeFile(name = 'Interview.wav'): File {
 }
 
 function uploading(over: Partial<LargeUpload> = {}): LargeUpload {
-  return { file: largeFile(), key: 'k', sent: 25 * MB, waiting: false, after: { free: 50 * GB, low: false }, from: null, stop: vi.fn(), ...over }
+  return { file: largeFile(), key: 'k', sent: 25 * MB, waiting: false, finishing: false, after: { free: 50 * GB, low: false }, from: null, stop: vi.fn(), ...over }
 }
 
 describe('Large uploads', () => {
@@ -61,6 +61,11 @@ describe('Large uploads', () => {
     expect(view.get('progress').attributes('value')).toBe('25')
     await view.get('button').trigger('click')
     expect(upload.stop).toHaveBeenCalledOnce()
+  })
+
+  it('offers no stop while the server saves the file', () => {
+    const view = mount(LargeUploadRow, { props: { upload: uploading({ sent: 100 * MB, finishing: true }) } })
+    expect([view.find('button').exists(), view.text()]).toEqual([false, expect.stringContaining('PRKS saves the file now')])
   })
 
   it('warns when little is left on the disk, and when the server is away', async () => {
