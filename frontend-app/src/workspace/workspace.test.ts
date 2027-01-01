@@ -483,6 +483,35 @@ describe('workspace transitions', () => {
     expect(planReopenPanes(before, { mode: 'stacked', secondaryTree: null }).ok).toBe(false)
   })
 
+  it('refuses a pane change that would lose a pane or show a tab twice, and keeps the panes', () => {
+    const current = tiled()
+    const refused = [
+      planMovePane(current, 'tab-3', 'tab-3', 'left-right', 'second', wide, ids()),
+      planMovePane(current, 'tab-3', 'tab-1', 'left-right', 'second', wide, ids()),
+      planMovePane(current, 'tab-1', 'tab-3', 'left-right', 'second', wide, ids()),
+      planMovePane(current, 'tab-3', 'tab-5', 'left-right', 'second', wide, ids()),
+      planMovePane(current, 'tab-5', 'tab-3', 'left-right', 'second', wide, ids()),
+      planMovePane(current, '', 'tab-3', 'left-right', 'second', wide, ids()),
+      planMovePane(current, 'tab-3', '', 'left-right', 'second', wide, ids()),
+      planSplitLeaf(planHideLeaf(current, 'tab-4').state, 'tab-2', 'tab-3', 'left-right', 'second', ids()),
+    ]
+    for (const plan of refused) {
+      expect(plan.ok).toBe(false)
+      expect(collectLeafTabIds(plan.state.secondaryTree).slice(0, 2)).toEqual(['tab-2', 'tab-3'])
+    }
+    expect(refused.slice(0, 7).every((plan) => plan.state === current)).toBe(true)
+  })
+
+  it('closing a hidden pane returns focus to Main even when the focus was wrong', () => {
+    const wrong = { ...tiled(), mode: 'stacked' as const, focusedTabId: third.id }
+    expect(planCloseTab(wrong, 'tab-2', null).state.focusedTabId).toBe('tab-1')
+  })
+
+  it('puts back no panes when none were closed', () => {
+    const none = state({ tabs: [main, second], focusedTabId: second.id })
+    expect(planReopenPanes(none, { mode: 'stacked', secondaryTree: null })).toEqual({ ok: false, state: none })
+  })
+
   it('keeps focus when closing an unfocused secondary and forces main in stacked mode', () => {
     const current = tiled()
     const unfocused = planCloseTab(current, 'tab-4', null)
