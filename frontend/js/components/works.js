@@ -1356,6 +1356,14 @@ window.prksNoteForDocument = function (ctx) {
     };
 };
 
+/** What the links in the text of a free Note name, for a page without a notes editor. */
+window.prksNoteLinkReader = function (works, persons, notes, knownArguments) {
+    const workMap = prksBuildWikiWorkMap(works);
+    const personMap = prksBuildWikiPersonMap(persons);
+    const noteNames = new Map(notes.map((note) => [note.id, note.title]));
+    return (inner) => prksLinkInDocument(inner, '', knownArguments, [], workMap, personMap, noteNames);
+};
+
 function prksLinkInDocument(inner, workId, knownArguments, highlights, works, persons, notes) {
     const encoded = /^concept-encoded:(.+)$/.exec(inner);
     if (encoded) {
