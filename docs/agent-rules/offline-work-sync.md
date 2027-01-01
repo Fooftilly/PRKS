@@ -13,7 +13,8 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   which fields synchronize -- consult it rather than any count written in prose.
   It holds `status` (2H), `author_text` (2I), `year`, `published_date` (2G),
   `abstract`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`,
-  `pages`, `isbn`, `doi`, `quote_permission` and `my_summary`.
+  `pages`, `isbn`, `doi`, `quote_permission`,
+  `archive_name`, `archive_collection`, `archive_box`, `archive_folder` and `my_summary`.
   `backend/domain/works/metadata_rules.SYNCED_FIELDS` is the authority and the client
   list is pinned against it by `tests/test_frontend_work_metadata_sync.py`.
   Never accept a column name from a client.

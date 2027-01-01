@@ -148,6 +148,14 @@ describe('projectWorkPanelRead', () => {
     expect(next.display.folder?.title).toBe('Notes')
   })
 
+  it('shows the whole date of an archive document also when it has a year', () => {
+    const shown = (doc_type: string) => projectWorkPanelRead({
+      ownerTabId: 'main', ownerGeneration: 1, workId: 'w1', work: { ...server, doc_type, year: '1891' }, tags: [],
+      sourceKind: 'pdf', publishedDisplay: '14/03/1891',
+    }).display.showPublishedDate
+    expect([shown('archival'), shown('book')]).toEqual([true, false])
+  })
+
   it('a metadata refresh does not copy the overlay onto the editor base', () => {
     const current = projectWorkPanelRead({
       ownerTabId: 'main',

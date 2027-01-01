@@ -5,7 +5,9 @@ import io
 import os
 import re
 import unittest
+from typing import Any
 
+from backend.domain.people import person_commands, role_commands
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
@@ -35,11 +37,11 @@ _MIDDLE = """() => {
 }"""
 
 
-def _picture(color: str, size: tuple[int, int] = (1200, 1600), format: str = "JPEG") -> bytes:
+def _picture(color: str, size: tuple[int, int] = (1200, 1600), format: str = "JPEG", **options: Any) -> bytes:
     from PIL import Image
 
     out = io.BytesIO()
-    Image.new("RGB", size, COLORS[color]).save(out, format=format)
+    Image.new("RGB", size, COLORS[color]).save(out, format=format, **options)
     return out.getvalue()
 
 
@@ -231,7 +233,7 @@ class PictureTests(unittest.TestCase):
         self.page.mouse.up()
 
     def regions(self) -> list[dict]:
-        return library_for(self.server).query("SELECT id, number, shape, comment, color, points FROM prks.picture_regions ORDER BY number")
+        return library_for(self.server).query("SELECT id, number, shape, name, comment, color, points FROM prks.picture_regions ORDER BY number")
 
     def test_a_part_is_marked_and_a_note_leads_back_to_it(self) -> None:
         page = self.page
@@ -280,7 +282,7 @@ class PictureTests(unittest.TestCase):
         page.get_by_role("button", name="Next page").click()
         self.shows("green")
         link.click()
-        page.get_by_text("Somebody deleted the region").wait_for()
+        page.get_by_text("Somebody deleted the mark").wait_for()
 
     def test_search_finds_the_transcription_and_opens_its_page(self) -> None:
         page = self.page
@@ -322,6 +324,102 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-region]", has_text="A seal").click()
         self.assertEqual(page.locator(".work-pictures [data-prks-edit]:visible").count(), 0)
 
+
+    def add_place(self, name: str, at: tuple[float, float]) -> None:
+        page = self.page
+        page.locator("[data-add-place]").click()
+        box = page.locator("[data-picture-view]").bounding_box()
+        assert box is not None
+        there = (box["x"] + box["width"] * at[0], box["y"] + box["height"] * at[1])
+        page.mouse.click(*there)
+        page.locator("[data-place-name]").wait_for()
+        page.keyboard.type(name)
+        page.locator("[data-picture-panel]").get_by_role("button", name="Save").click()
+        page.locator(".page-regions strong", has_text=name).wait_for()
+
+    def test_a_place_on_a_map_leads_to_a_person_and_back(self) -> None:
+        page = self.page
+        person = library_for(self.server).run(person_commands.create, {"first_name": "Luka", "last_name": "Horvat"})
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        self.add_place("Customs Tower", (.5, .5))
+        # The middle of the picture, whatever the marking row did to the height of the pane.
+        x, y = self.regions()[0]["points"]
+        self.assertAlmostEqual(x, .5, delta=.02)
+        self.assertAlmostEqual(y, .5, delta=.02)
+
+        # The same with the keyboard alone.
+        page.locator("[data-add-place]").focus()
+        page.keyboard.press("Enter")
+        page.locator("[data-picture-view]").focus()
+        for key in ("ArrowRight", "ArrowDown", "Enter"):
+            page.keyboard.press(key)
+        page.locator("[data-place-name]").wait_for()
+        page.keyboard.type("Harbour")
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Place 2, Harbour").wait_for()
+
+        page.get_by_role("button", name="Place 1, Customs Tower").click()
+        page.get_by_role("button", name="Link a record").click()
+        page.locator(".prks-research-picker input:focus").wait_for()
+        page.keyboard.type("Luka")
+        page.keyboard.press("Enter")
+        page.locator("[data-place-target]", has_text="Luka Horvat").wait_for()
+        page.locator("[data-region-insert]").first.click()
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes')?.editor.codemirror.getValue().includes('|Customs Tower]]')")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+
+        page.goto(f"{self.server.origin}/#/people/{person}")
+        maps = page.locator("[data-prks-on-maps]:visible a")
+        maps.wait_for()
+        self.assertIn("Customs Tower", maps.inner_text())
+        maps.click()
+        self.shows("red")
+        page.locator("[data-region][aria-current=true]", has_text="Customs Tower").wait_for()
+
+        page.evaluate("() => { location.hash = '#/search?any=1&q=harbour' }")
+        page.get_by_text("Place: Harbour").wait_for()
+
+    def test_a_letter_is_cited_with_its_archive_and_leaves_without_its_place(self) -> None:
+        from PIL import Image
+        from playwright.sync_api import expect
+
+        page = self.page
+        exif = Image.Exif()
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
+        self.choose([{"name": "letter.jpeg", "mimeType": "image/jpeg", "buffer": _picture("red", exif=exif)}])
+        work = self.create()
+        self.shows("red")
+        library = library_for(self.server)
+        for role, first, last in (("Author", "Milena", "Petrović"), ("Recipient", "Luka", "Horvat")):
+            person = library.run(person_commands.create, {"first_name": first, "last_name": last})
+            library.run(role_commands.add, person, work, role)
+        page.reload()
+        self.shows("red")
+        with page.expect_download() as download:
+            self.menu("Download without the place")
+        self.assertEqual(download.value.suggested_filename, "picture.jpeg")
+        with Image.open(download.value.path()) as copy:
+            self.assertEqual((copy.size, dict(copy.getexif())), ((1200, 1600), {}))
+
+        panel = page.locator("#panel-content")
+        panel.get_by_role("button", name="Edit metadata", exact=True).click()
+        page.locator("#meta-doc-type-trigger").click()
+        panel.locator('.prks-doc-type-menu__option[data-value="archival"]').click()
+        page.locator("#meta-date").fill("14/03/1891")
+        for field, text in (("name", "State Archive"), ("collection", "Harbour Office Papers"), ("box", "4"), ("folder", "12")):
+            page.locator(f"#meta-archive-{field}").fill(text)
+        page.locator("#save-work-metadata-btn").click()
+        # A group without a change says "All changes synced" all the time.
+        expect(panel).not_to_contain_text(re.compile("Unsaved changes|Saving|Waiting to sync"))
+        expect(panel).to_contain_text("All changes synced")
+        panel.get_by_role("button", name="Close", exact=True).click()
+        page.locator("details:has([data-prks-role='work-citation']) > summary").click()
+        expect(page.locator('[data-prks-role="work-citation-text"]')).to_have_text(
+            "Petrović, M. (1891, March 14). letter [Letter to Luka Horvat]. Harbour Office Papers (Box 4, Folder 12), State Archive.")
+        wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=harbour').then(r => r.json())).length === 1")
 
 if __name__ == "__main__":
     unittest.main()

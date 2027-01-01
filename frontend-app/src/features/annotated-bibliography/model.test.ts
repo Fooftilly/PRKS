@@ -46,6 +46,12 @@ describe('the annotated bibliography', () => {
     expect(texts.join()).not.toContain('Of the author')
   })
 
+  it('cites a letter that the style does not list', () => {
+    const letter = item('W-4', 'Kovač', 1891, { type: 'personal_communication', recipient: [{ family: 'Horvat', given: 'Luka' }], annote: 'On the ships.' })
+    const { blocks } = buildBibliography([{ workIds: ['W-4'] }], files(letter), CHOICES, resources)
+    expect(blocks.map(textOf)).toEqual(['(A. Kovač, personal communication, 1891)', 'On the ships.'])
+  })
+
   it('names an interview that the style cites only in the text above its summary', () => {
     const talk = item('W-4', 'Horvat', 2024, { type: 'interview', annote: 'On the port.' })
     const { blocks } = buildBibliography([{ workIds: ['W-4', 'W-2'] }], files(talk, item('W-2', 'Byron', 2010)), { ...CHOICES, order: 'list' }, resources)

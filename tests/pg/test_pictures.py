@@ -7,6 +7,7 @@ import os
 import struct
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any, Optional
@@ -14,6 +15,7 @@ from unittest import mock
 
 from PIL import Image
 
+from backend.api.pdfs import CHUNK_BYTES
 from backend.domain.identity.library_scope import (
     Capability,
     library_command,
@@ -22,7 +24,7 @@ from backend.domain.identity.library_scope import (
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.works import commands, pictures, reading_places
-from backend.media import picture_tiles
+from backend.media import picture_cache, picture_tiles
 from backend.runtime import restricted_process
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -35,6 +37,7 @@ from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 RED, GREEN, BLUE, WHITE = (200, 30, 30), (30, 160, 30), (30, 30, 200), (255, 255, 255)
+XMP = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><exif:GPSLatitude>45,19.6N</exif:GPSLatitude></x:xmpmeta>'
 HEIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "photo.heic")
 
 
@@ -284,7 +287,8 @@ class PagesTests(PicturesTestCase):
 class CopiesTests(PicturesTestCase):
     def test_a_viewer_gets_the_tiles_of_every_size(self) -> None:
         path = f"/api/assets/{self.pages(self.add(RED))[0]['asset_id']}/picture"
-        self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "levels": 3, "frames": 1})
+        self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "levels": 3, "frames": 1,
+                                                      "place": "none", "has_copy": False})
         first, last = self.image(f"{path}/0/0/0"), self.image(f"{path}/0/2/1")
         self.assertEqual((first.size, last.size), ((512, 512), (276, 188)))
         self.assertTrue(near(first.getpixel((10, 10)), RED) and near(last.getpixel((10, 10)), WHITE))
@@ -331,6 +335,121 @@ class CopiesTests(PicturesTestCase):
         item = self.upload_pdf(picture(exif=exif), "phone.jpg", "image/jpeg")
         shown = self.image(f"/api/processing-items/{item['id']}/thumbnail")
         self.assertTrue(near(shown.getpixel((shown.width - 5, 5)), RED))
+
+    def asset(self, item: dict[str, Any]) -> str:
+        work = self.send("POST", f"/api/processing-items/{item['id']}/import", {}).body["work_id"]
+        return self.pages(work)[0]["asset_id"]
+
+    def place(self, asset: str) -> tuple[str, bool]:
+        size = self.ok(self.get(f"/api/assets/{asset}/picture"))
+        return size["place"], size["has_copy"]
+
+    def test_a_place_in_a_later_picture_of_the_file_is_told(self) -> None:
+        first, second = (Image.new("RGB", (60, 40), color) for color in (RED, (0, 0, 255)))
+        second.encoderinfo = {"tiffinfo": {700: XMP}}
+        original = io.BytesIO()
+        first.save(original, format="TIFF", save_all=True, append_images=[second])
+        asset = self.asset(self.upload_pdf(original.getvalue(), "scan.tif", "image/tiff"))
+        self.assertEqual(self.place(asset), ("held", True))
+        self.assertTrue(near(self.image(f"/api/assets/{asset}/picture/copy").getpixel((5, 5)), RED))
+
+    def test_a_place_that_an_animation_can_hold_behind_its_first_frame_is_told(self) -> None:
+        data = io.BytesIO()
+        Image.new("RGB", (60, 40), RED).save(data, format="PNG", save_all=True, append_images=[Image.new("RGB", (60, 40), BLUE)])
+        whole = data.getvalue()
+        end = whole.rindex(b"IEND") - 4
+
+        def chunk(kind: bytes, content: bytes) -> bytes:
+            return len(content).to_bytes(4, "big") + kind + content + zlib.crc32(kind + content).to_bytes(4, "big")
+
+        for kind, content, place in ((b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + XMP, "unknown"), (b"eXIf", b"Exif", "unknown"),
+                                     (b"tEXt", b"Comment\0XML:com.adobe.xmp", "none")):
+            with self.subTest(kind=kind):
+                late = whole[:end] + chunk(kind, content) + whole[end:]
+                self.assertEqual(self.place(self.asset(self.upload_pdf(late, "moves.png", "image/png"))), (place, place == "unknown"))
+
+    def test_a_place_in_the_part_of_the_description_that_is_not_read_is_told(self) -> None:
+        more = b'<x:xmpmeta xmlns:x="adobe:ns:meta/" xmpNote:HasExtendedXMP="' + b"A" * 32 + b'"></x:xmpmeta>'
+        asset = self.asset(self.upload_pdf(picture(xmp=more), "phone.jpg", "image/jpeg"))
+        self.assertEqual(self.place(asset), ("unknown", True))
+
+    def test_the_name_of_a_place_is_a_place(self) -> None:
+        def described(body: bytes) -> bytes:
+            return picture(xmp=b'<x:xmpmeta xmlns:x="adobe:ns:meta/">' + body + b"</x:xmpmeta>")
+
+        def iptc(field: int, text: bytes) -> bytes:
+            data = bytes((0x1C, 2, field)) + len(text).to_bytes(2, "big") + text
+            block = b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + len(data).to_bytes(4, "big") + data + b"\0" * (len(data) % 2)
+            plain = picture()
+            return plain[:2] + b"\xff\xed" + (len(block) + 2).to_bytes(2, "big") + block + plain[2:]
+
+        for name, data, place in (
+            ("created", described(b"<ext:LocationCreated><ext:City>Oslo</ext:City></ext:LocationCreated>"), "held"),
+            ("attribute", described(b'<rdf:Description photoshop:City="Oslo"/>'), "held"),
+            ("author", described(b"<core:CiAdrCity>Oslo</core:CiAdrCity>"), "none"),
+            ("iptc city", iptc(90, b"Oslo"), "held"),
+            ("iptc title", iptc(5, b"Tide"), "none"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.place(self.asset(self.upload_pdf(data, "phone.jpg", "image/jpeg"))), (place, place == "held"))
+
+    def test_the_copy_is_sent_in_parts(self) -> None:
+        noise = Image.effect_noise((2000, 1500), 120).convert("RGB")
+        data = io.BytesIO()
+        noise.save(data, format="JPEG", quality=95, xmp=XMP)
+        asset = self.asset(self.upload_pdf(data.getvalue(), "noise.jpg", "image/jpeg"))
+        read: list[int] = []
+
+        class Counted(io.BufferedReader):
+            def read(self, size: Optional[int] = -1, /) -> bytes:
+                data = super().read(size)
+                read.append(len(data))
+                return data
+
+        opened = picture_cache.open_tiles
+
+        def counted(*args: Any) -> Any:
+            tiles = opened(*args)
+            assert tiles is not None
+            tiles.close()
+            return Counted(io.FileIO(tiles.name))
+
+        with mock.patch.object(picture_cache, "open_tiles", counted):
+            copy = self.get(f"/api/assets/{asset}/picture/copy")
+        self.assertGreater(len(copy.raw), 2 * CHUNK_BYTES)
+        self.assertEqual(copy.header("Content-Length"), [str(len(copy.raw))])
+        self.assertLessEqual(max(read), CHUNK_BYTES)
+        self.assertEqual(Image.open(io.BytesIO(copy.raw)).size, noise.size)
+
+    def test_a_picture_too_long_for_a_jpeg_is_shown_without_a_copy(self) -> None:
+        exif = Image.Exif()
+        exif[0x0110] = "A scanner"
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0)})
+        for width, copy in ((65_500, True), (65_501, False)):
+            with self.subTest(width=width):
+                data = io.BytesIO()
+                Image.new("L", (width, 8)).save(data, format="PNG", exif=exif)
+                self.assertEqual(self.place(self.asset(self.upload_pdf(data.getvalue(), "long.png", "image/png"))), ("held", copy))
+
+    def test_a_photo_that_holds_its_place_has_a_copy_without_it(self) -> None:
+        exif = Image.Exif()
+        exif[0x0110] = "A phone"
+        exif[0x0112] = 6
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
+        size = Image.open(io.BytesIO(picture())).size
+        copies: tuple[tuple[str, dict[str, Any]], ...] = (
+            ("exif", {"exif": exif, "comment": b"45.327, 14.442"}), ("xmp", {"xmp": XMP}))
+        for name, more in copies:
+            with self.subTest(name=name):
+                original = picture(**more)
+                asset = self.asset(self.upload_pdf(original, f"{name}.jpg", "image/jpeg"))
+                self.assertEqual(self.place(asset), ("held", True))
+                copy = self.image(f"/api/assets/{asset}/picture/copy")
+                self.assertEqual(copy.size, size[::-1] if name == "exif" else size)
+                self.assertEqual((dict(copy.getexif()), set(copy.info) - {"jfif", "jfif_version", "jfif_unit", "jfif_density"}), ({}, set()))
+        plain = self.asset(self.upload_pdf(picture(), "plain.jpg", "image/jpeg"))
+        self.assertEqual(self.place(plain), ("none", False))
+        self.refused(self.get(f"/api/assets/{plain}/picture/copy"), 404)
 
     def test_a_gray_scan_keeps_its_contrast(self) -> None:
         black, half = (0, 0, 0), (128, 128, 128)

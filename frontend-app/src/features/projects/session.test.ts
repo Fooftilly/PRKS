@@ -1494,7 +1494,7 @@ describe('Research Projects session', () => {
     expect(titled).toHaveBeenLastCalledWith('RP-1', 'Late style')
     // A first read fills the copy: it is no change, and nothing else is read for it.
     expect(changed).not.toHaveBeenCalled()
-    expect(requests.map((request) => request.key)).toEqual(['GET /api/projects/RP-1', 'GET /api/projects/RP-1'])
+    expect(requests.map((request) => request.key).filter((key) => !key.startsWith('GET /api/map-places'))).toEqual(['GET /api/projects/RP-1', 'GET /api/projects/RP-1'])
 
     served = { status: 500, body: { error: 'Unavailable.' } }
     await refreshProjects()

@@ -128,6 +128,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
+        "/api/map-places",
         "/api/activity",
         "/api/pins",
     }
@@ -189,7 +190,7 @@ _NESTED_STATIC = {
         }
     ),
     "playlists": frozenset({"items", "reorder"}),
-    "assets": frozenset({"content", "marks", "pages", "picture", "reading-place", "recording", "transcripts"}),
+    "assets": frozenset({"content", "marks", "pages", "picture", "reading-place", "recording", "regions", "transcription", "transcripts"}),
     "persons": frozenset({"profile-image", "portrait", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
@@ -211,6 +212,7 @@ _NESTED_ID_AFTER = {
     ("projects", "links"): ":id",
     ("assets", "marks"): ":id",
     ("assets", "transcripts"): ":id",
+    ("assets", "regions"): ":id",
 }
 
 # Static action after a nested collection, e.g. /api/works/:id/annotations/adopt

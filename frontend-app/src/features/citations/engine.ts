@@ -206,10 +206,10 @@ export function citationsInText(items: readonly CslItem[], resources: CitationRe
   }
 }
 
-/** APA and Chicago list an unpublished interview nowhere but in the text, and this is its citation there. */
+/** An item that the style lists nowhere but in the text, such as APA an unpublished letter. */
 function citedInText(item: CslItem, resources: CitationResources): string {
   const cited = citationsInText([item], resources)
-  return cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations[0]
+  return cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations[0]!
 }
 
 /** The items as a bibliography in the style, in the style's order. */
@@ -247,7 +247,7 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
 }
 
 /**
- * The HTML of each item's own entry, or its citation in the text where the style lists none. A numbered style numbers the items as they
+ * The HTML of each item's own entry, or its citation in the text when the style lists it nowhere else. A numbered style numbers the items as they
  * come. No entry gets a dash for the author of the one before it, because the
  * caller chooses what stands before it.
  */

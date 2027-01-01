@@ -20,7 +20,8 @@ const HIT = 'notes-find-hit'
 const notePlaces = new ExpectedPlaces<NotePlace>()
 const foundPlaces = {
   pdf: new ExpectedPlaces<FoundPlace>(), transcript: new ExpectedPlaces<FoundPlace>(),
-  transcription: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
+  transcription: new ExpectedPlaces<FoundPlace>(), place: new ExpectedPlaces<FoundPlace>(), region: new ExpectedPlaces<FoundPlace>(),
+  notes: new ExpectedPlaces<FoundPlace>(),
 }
 
 const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
@@ -48,7 +49,12 @@ export function takeFoundInPdf(workId: string, tabId: string): readonly string[]
   return foundPlaces.pdf.take(workId, tabId)?.texts ?? null
 }
 
-/** The same for the transcript of a recording, or the transcription of pictures. */
+/** The name or the comment of a part of a picture that the search found. */
+export function takeFoundRegion(workId: string, tabId: string): FoundPlace | null {
+  return foundPlaces.place.take(workId, tabId) ?? foundPlaces.region.take(workId, tabId)
+}
+
+/** The same for the transcript of a recording or the transcription of pictures. */
 export function takeFoundInText(field: 'transcript' | 'transcription', workId: string, tabId: string): readonly string[] | null {
   return foundPlaces[field].take(workId, tabId)?.texts ?? null
 }

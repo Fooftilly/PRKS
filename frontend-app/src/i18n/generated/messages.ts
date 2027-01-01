@@ -457,6 +457,7 @@ export interface MessageParams {
   'common.role.introduction': never
   'common.role.linked': never
   'common.role.mentioned': never
+  'common.role.recipient': never
   'common.role.reviewer': never
   'common.role.translator': never
   'common.status.adding': never
@@ -1164,6 +1165,10 @@ export interface MessageParams {
   'fieldLabel.position.description': never
   'fieldLabel.position.name': never
   'fieldLabel.work.abstract': never
+  'fieldLabel.work.archiveBox': never
+  'fieldLabel.work.archiveCollection': never
+  'fieldLabel.work.archiveFolder': never
+  'fieldLabel.work.archiveName': never
   'fieldLabel.work.authorText': never
   'fieldLabel.work.borrowedUntil': never
   'fieldLabel.work.citationStyle': never
@@ -1815,6 +1820,7 @@ export interface MessageParams {
   'palette.command.peopleInterviewee': never
   'palette.command.peopleInterviewer': never
   'palette.command.peopleIntroduction': never
+  'palette.command.peopleRecipient': never
   'palette.command.peopleReviewers': never
   'palette.command.peopleTranslators': never
   'palette.command.playlists': never
@@ -2371,6 +2377,8 @@ export interface MessageParams {
   'pictures.deletePage': never
   'pictures.deleteTitle': { page: string | number }
   'pictures.download': never
+  'pictures.downloadCopy': never
+  'pictures.downloadFirst': never
   'pictures.earlier': never
   'pictures.fit': never
   'pictures.frames': { count: number }
@@ -2394,6 +2402,47 @@ export interface MessageParams {
   'pictures.pageOf': { count: string | number; page: string | number }
   'pictures.pages': never
   'pictures.panel': never
+  'pictures.place.add': never
+  'pictures.place.alsoOn': { map: string | number; place: string | number }
+  'pictures.place.delete': never
+  'pictures.place.deleteMessage': never
+  'pictures.place.deleteOf': { name: string | number }
+  'pictures.place.deleteTitle': { name: string | number }
+  'pictures.place.edit': { name: string | number }
+  'pictures.place.hintKeys': never
+  'pictures.place.hintPoint': never
+  'pictures.place.insert': { name: string | number }
+  'pictures.place.link': never
+  'pictures.place.linkTitle': { name: string | number }
+  'pictures.place.links': { name: string | number }
+  'pictures.place.more': { count: number }
+  'pictures.place.move': never
+  'pictures.place.name': never
+  'pictures.place.named': { comment: string | number; name: string | number; number: string | number }
+  'pictures.place.new': never
+  'pictures.place.noName': never
+  'pictures.place.noOther': never
+  'pictures.place.notLinked': never
+  'pictures.place.notRead': never
+  'pictures.place.note': never
+  'pictures.place.now': { left: string | number; top: string | number }
+  'pictures.place.numbered': { name: string | number; number: string | number }
+  'pictures.place.onMap': { map: string | number; page: string | number }
+  'pictures.place.onMaps': never
+  'pictures.place.part': never
+  'pictures.place.point': never
+  'pictures.place.project': never
+  'pictures.place.same': never
+  'pictures.place.sameTitle': { name: string | number }
+  'pictures.place.title': never
+  'pictures.place.unlink': { name: string | number; record: string | number }
+  'pictures.place.unlinkTitle': never
+  'pictures.place.where': { map: string | number; number: string | number; page: string | number }
+  'pictures.placeChecking': never
+  'pictures.placeHeld': never
+  'pictures.placeHeldInFile': never
+  'pictures.placeNoCopy': never
+  'pictures.placeUnknown': never
   'pictures.previous': never
   'pictures.refused': { name: string | number; reason: string | number }
   'pictures.region.again': never
@@ -3095,6 +3144,7 @@ export interface MessageParams {
   'search.keywordsPlaceholder': never
   'search.match.abstract': never
   'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.archive': never
   'search.match.copyPlace': never
   'search.match.doi': never
   'search.match.highlights': never
@@ -3103,7 +3153,9 @@ export interface MessageParams {
   'search.match.location': never
   'search.match.notes': never
   'search.match.pdf': never
+  'search.match.place': never
   'search.match.publisher': never
+  'search.match.region': never
   'search.match.subtitle': never
   'search.match.summary': never
   'search.match.tag': never
@@ -3386,6 +3438,7 @@ export interface MessageParams {
   'settings.diagnostics.recovery.heading': never
   'settings.diagnostics.recovery.hint': never
   'settings.diagnostics.title': never
+  'settings.export.bibtex.archive': never
   'settings.export.bibtex.fields': never
   'settings.export.bibtex.heading': never
   'settings.export.bibtex.hint': never
@@ -3894,6 +3947,7 @@ export interface MessageParams {
   'shell.nav.roleShortcut.interviewee': never
   'shell.nav.roleShortcut.interviewer': never
   'shell.nav.roleShortcut.introduction': never
+  'shell.nav.roleShortcut.recipient': never
   'shell.nav.roleShortcut.reviewer': never
   'shell.nav.roleShortcut.translator': never
   'shell.nav.savedViews': never
@@ -4572,6 +4626,7 @@ export interface MessageParams {
   'tags.vocabulary.nameTaken': never
   'tags.vocabulary.pendingElsewhere': never
   'types.bibtexType': { type: string | number }
+  'types.docType.archival': never
   'types.docType.article': never
   'types.docType.audio': never
   'types.docType.book': never
@@ -4725,6 +4780,8 @@ export interface MessageParams {
   'work.lookup.review': { kind: string | number; service: string | number }
   'work.lookup.run': { kind: string | number }
   'work.meta.abstract': never
+  'work.meta.archiveHelp': never
+  'work.meta.archivePlace': never
   'work.meta.authorText': never
   'work.meta.authorTextHelp': never
   'work.meta.bibliographic': never
@@ -4737,6 +4794,7 @@ export interface MessageParams {
   'work.meta.docType': never
   'work.meta.docTypeDefault': never
   'work.meta.docTypeMenu': never
+  'work.meta.documentDate': never
   'work.meta.doi': never
   'work.meta.edition': never
   'work.meta.editionPlaceholder': never
@@ -4988,6 +5046,7 @@ export interface MessageParams {
   'work.panel.author': never
   'work.panel.bibliographic': never
   'work.panel.copyBibtex': never
+  'work.panel.date': never
   'work.panel.delete': never
   'work.panel.deleteTitle': never
   'work.panel.docType': never

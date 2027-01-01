@@ -50,7 +50,7 @@ from backend.domain.people import group_rules, roles
 from backend.domain.research import argument_rules, concepts, reindex
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
-from backend.domain.works import revisions
+from backend.domain.works import map_places, revisions
 from backend.storage.objects import StorageBackend, StorageKey
 
 _CHANGED = ("library_changed", "The Library changed meanwhile; choose the entries again.")
@@ -89,6 +89,26 @@ CREATE TEMP TABLE _entry (kind text NOT NULL, id text NOT NULL, other text NOT N
 _FILL_ENTRIES: LiteralString = """
 INSERT INTO _entry (kind, id, other, added)
 SELECT * FROM unnest(%(kinds)s::text[], %(ids)s::text[], %(others)s::text[], %(added)s::boolean[])
+"""
+# A place that is still on another map has the links of today: of an older link, only a record that comes back too is new there.
+_OLDER_LINKS: LiteralString = """
+DELETE FROM prks.place_links l
+USING prks.picture_regions g, prks.assets a, _entry m
+WHERE l.library_id = %(library_id)s AND g.library_id = l.library_id AND g.id = l.region_id
+  AND a.library_id = g.library_id AND a.id = g.asset_id AND m.kind = 'work' AND m.id = a.work_id AND m.added
+  AND NOT EXISTS (SELECT 1 FROM _entry t WHERE t.added AND t.id = coalesce(l.work_id, l.person_id, l.concept_id, l.project_id))
+  AND EXISTS (
+    SELECT 1 FROM prks.picture_regions o JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+    WHERE o.library_id = g.library_id AND o.place_id = g.place_id
+      AND NOT EXISTS (SELECT 1 FROM _entry n WHERE n.kind = 'work' AND n.id = b.work_id AND n.added))
+  AND NOT EXISTS (
+    SELECT 1 FROM prks.picture_regions o
+    JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+    JOIN prks.place_links k ON k.library_id = o.library_id AND k.region_id = o.id
+    WHERE o.library_id = g.library_id AND o.place_id = g.place_id
+      AND NOT EXISTS (SELECT 1 FROM _entry n WHERE n.kind = 'work' AND n.id = b.work_id AND n.added)
+      AND (k.work_id, k.person_id, k.concept_id, k.project_id)
+          IS NOT DISTINCT FROM (l.work_id, l.person_id, l.concept_id, l.project_id))
 """
 _KEEPS_STYLE: LiteralString = """
 CASE WHEN t.citation_style LIKE 'custom-%%' AND NOT EXISTS (
@@ -262,6 +282,19 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
+    _Copy("prks.place_links", """
+        JOIN {s}.picture_regions sr ON sr.library_id = t.library_id AND sr.id = t.region_id
+        JOIN {s}.assets a ON a.library_id = sr.library_id AND a.id = sr.asset_id
+        JOIN _entry m ON m.kind = 'work' AND m.id = a.work_id
+        LEFT JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id
+        LEFT JOIN _entry p ON p.kind = 'person' AND p.id = t.person_id
+        LEFT JOIN _entry c ON c.kind = 'concept' AND c.id = t.concept_id
+        LEFT JOIN _entry r ON r.kind = 'project' AND r.id = t.project_id
+        WHERE (m.added OR w.added OR p.added OR c.added OR r.added)
+          AND num_nonnulls(w.other, p.other, c.other, r.other) = 1
+          AND EXISTS (SELECT 1 FROM prks.picture_regions q
+                       WHERE q.library_id = t.library_id AND q.id = t.region_id AND q.place_id IS NOT NULL)
+    """, {"work_id": "w.other", "person_id": "p.other", "concept_id": "c.other", "project_id": "r.other"}, link=True),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
     _Copy("prks.argument_sources", """
         JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
@@ -314,6 +347,21 @@ _TAGS_ARE_BACK: LiteralString = """
 INSERT INTO prks.sync_tag_lifecycle (library_id, tag_id, state)
 SELECT %(library_id)s, id, 'active' FROM _entry WHERE kind = 'tag' AND added
 ON CONFLICT (tag_id) DO UPDATE SET state = 'active', target_tag_id = NULL, changed_at = now()
+"""
+# The regions of the Library's own maps whose links changed, or whose place is on a map that came back.
+_CHANGED_PLACES: LiteralString = """
+SELECT r.id FROM prks.picture_regions r
+  JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+ WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM _entry m WHERE m.kind = 'work' AND m.added AND m.id = a.work_id)
+   AND (r.id = ANY (%(levelled)s)
+     OR EXISTS (SELECT 1 FROM prks.place_links l
+                  JOIN _entry e ON e.added AND e.id = coalesce(l.work_id, l.person_id, l.concept_id, l.project_id)
+                 WHERE l.library_id = r.library_id AND l.region_id = r.id)
+     OR EXISTS (SELECT 1 FROM prks.picture_regions o
+                  JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+                  JOIN _entry m ON m.kind = 'work' AND m.added AND m.id = b.work_id
+                 WHERE o.library_id = r.library_id AND o.place_id = r.place_id))
 """
 _RAISE_REVISIONS: LiteralString = """
 WITH named AS (
@@ -442,6 +490,9 @@ class _Rows:
         self._scope.execute(_TAGS_ARE_BACK)
         for rows in _ROWS:
             self.copy(rows, _ids(plan))
+        self._scope.execute(_OLDER_LINKS)
+        levelled = list(map_places.level_links(self._scope))
+        map_places.renew(self._scope, [str(row["id"]) for row in self._scope.execute(_CHANGED_PLACES, {"levelled": levelled})])
         self.execute(sql.SQL(_RAISE_REVISIONS).format(s=self._schema))
         lists = self._scope.execute(_CHANGED_LISTS, {
             "folder": folder_rules.WORK_SCOPE_TYPE, "playlist": playlist_rules.WORK_SCOPE_TYPE,

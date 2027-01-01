@@ -191,6 +191,7 @@ describe('Person merge dialog', () => {
     await flush()
     expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.mapPlaces.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
     const key = (init.headers as Record<string, string>)['PRKS-Request-Key']

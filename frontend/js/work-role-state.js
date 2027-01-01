@@ -20,7 +20,7 @@
      * tests/test_frontend_sync_records.py. */
     const ROLE_TYPES = Object.freeze(['Author', 'Editor', 'Reviewer', 'Mentioned',
         'Translator', 'Introduction', 'Foreword', 'Afterword',
-        'Interviewee', 'Interviewer']);
+        'Interviewee', 'Interviewer', 'Recipient']);
     const ROLE_TYPE_SET = new Set(ROLE_TYPES);
     const MAX_CREDIT_NAME_BYTES = 500;
     const OPERATIONS = Object.freeze(['ADD_WORK_PERSON_ROLE', 'REMOVE_WORK_PERSON_ROLE',

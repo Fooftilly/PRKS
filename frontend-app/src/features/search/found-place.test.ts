@@ -42,6 +42,7 @@ it('names the PDF or the notes, and no place for a match in another field', () =
   expect(JSON.parse(foundPlace(row('notes'), 'marsh')!)).toMatchObject({ field: 'notes' })
   expect(JSON.parse(foundPlace(row('transcript'), 'marsh')!)).toMatchObject({ field: 'transcript' })
   expect(JSON.parse(foundPlace(row('transcription'), 'marsh')!)).toMatchObject({ field: 'transcription' })
+  expect(JSON.parse(foundPlace({ id: 'W-1', matches: [{ field: 'place', text: 'Marsh', alias: null, region_id: 'RG-1' }] } as unknown as SearchResultRow, 'marsh')!)).toMatchObject({ field: 'place', region: 'RG-1' })
   expect(foundPlace(row('journal'), 'marsh')).toBeUndefined()
   expect(foundPlace({ id: 'W-1' } as SearchResultRow, 'marsh')).toBeUndefined()
 })
