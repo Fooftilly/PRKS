@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import dataclasses
 import functools
+import logging
 import os
 import re
 import sys
@@ -17,6 +18,7 @@ from backend.storage.config import StorageConfig
 from backend.storage.errors import StorageRootError
 from backend.storage.resolver import bootstrap_config_path
 from backend.storage.root_binding import check_root_placement, open_storage_root
+from backend.version import PRKS_VERSION
 
 
 def parse_host(value):
@@ -645,6 +647,12 @@ def refuse_unbuilt_frontend():
         raise SystemExit(2)
 
 
+def log_version(role):
+    """Name the version in the process log of a role that runs for an installation."""
+    if role in ("serve", "worker", "migrate"):
+        logging.getLogger("prks").info("prks_starting role=%s version=%s", role, PRKS_VERSION)
+
+
 def run_role(role, argv):
     """``migrate``, ``worker`` or ``admin``: the PostgreSQL roles beside ``serve`` (§12.2)."""
     # Every role fails before any import of the PostgreSQL packages when the
@@ -1177,6 +1185,7 @@ if __name__ == "__main__":
     if role == "storage":
         raise SystemExit(run_storage(role_argv))
     refuse_invalid_environment()
+    log_version(role)
     if role != "serve":
         raise SystemExit(run_role(role, role_argv))
     parser = build_parser()
