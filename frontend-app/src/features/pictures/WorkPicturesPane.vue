@@ -559,12 +559,12 @@ const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
 /** The number of the page on each side of the comparison. */
 const compared = shallowRef<readonly [number, number]>([1, 1])
 async function compare(): Promise<void> {
-  const own = { workId: props.workId, title: props.title, pages, page: current.value }
+  const own = () => ({ workId: props.workId, title: props.title, pages, page: current.value })
   const other = await pickComparison(props.workId, own, () => closed)
   if (closed || !other) return
   endTour()
   marking.cancel()
-  comparing.value = [own, other]
+  comparing.value = [own(), other]
 }
 const comparison = ref<InstanceType<typeof ComparePictures> | null>(null)
 function showBeside({ pages: of }: ComparedFile, place: PagePlace): void {
