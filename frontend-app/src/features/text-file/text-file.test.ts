@@ -128,7 +128,7 @@ describe('Markdown', () => {
   })
 
   it('shows the numbers of a list that goes on in a later part', async () => {
-    const book = await openText(blob(`5. first\n${`1. ${'word '.repeat(20)}\n`.repeat(12_000)}`), 'md')
+    const book = await openText(blob(`5. first\n${`1. ${'word '.repeat(1_000)}\n`.repeat(240)}`), 'md')
     expect(book.sections.length).toBeGreaterThan(1)
     const entries = async (number: number) => {
       const list = (await openSection(book, number)).shown.querySelector('ol')!
