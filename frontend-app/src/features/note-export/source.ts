@@ -1,4 +1,5 @@
 import { codeLines, noteLines } from '../../note-markdown/code-blocks'
+import { INLINE_FORMULA, LONG_FORMULA } from '../../note-markdown/formulas'
 import { mapInlines, plain, type Block, type Inline } from './model'
 import { readNoteHtml } from './read-html'
 
@@ -70,7 +71,20 @@ export function readNote(source: DocumentSource): ReadNote {
     if (inline.kind === 'picture') pictures.add(inline.src)
     return [inline]
   })
-  return { marked: read.map((part) => closed(part.marked)).join('\n\n'), word, links, blocks, pictures: [...pictures] }
+  return { marked: read.map(({ marked }, at) => closed(at < read.length - 1 ? withoutOpenFormula(marked) : marked)).join('\n\n'), word, links, blocks, pictures: [...pictures] }
+}
+
+/** The signs that open a formula with no end in the text, after all that is not one. */
+const OPEN_FORMULA = new RegExp([
+  /\\[^]/.source, /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)/.source, LONG_FORMULA, INLINE_FORMULA, /(\$\$)(?=[^$]*$)/.source,
+].join('|'), 'g')
+
+/** The text with the signs of a formula that has no end as plain signs: a formula in the next text would end it. */
+function withoutOpenFormula(text: string): string {
+  const lines = text.split('\n')
+  const code = codeLines((at) => lines[at], lines.length - 1)
+  return text.replace(OPEN_FORMULA, (found: string, _ticks: string | undefined, open: string | undefined, at: number) =>
+    (open && !code[text.slice(0, at).split('\n').length - 1] ? '\\$\\$' : found))
 }
 
 /** Elements whose text is no HTML until their end, also when Markdown ended them before. */

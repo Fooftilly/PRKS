@@ -399,6 +399,15 @@ describe('a document of several texts', () => {
     expect([...page.querySelectorAll('h1')].at(-1)!.textContent).toBe('Bibliography')
   })
 
+  it('keeps a formula without an end out of the next text', async () => {
+    const texts = ['$$a$$ and $$ open', '```\n$$\n```', 'x `$$`', '$$ 5', '$$x+y$$ [[x]]']
+    await saveNote(await both(...texts), { format: 'md', style: 'apa', bibliography: false }, signal)
+    const text = await saved.at(-1)!.blob.text()
+    expect(text).toContain('$$a$$ and \\$\\$ open\n\n```\n$$\n```\n\nx `$$`\n\n\\$\\$ 5\n\n$$x+y$$')
+    await saveNote(await both('$$ open'), { format: 'md', style: 'apa', bibliography: false }, signal)
+    expect(await saved.at(-1)!.blob.text()).toContain('\n$$ open')
+  })
+
   it('says that a page which the link gives counts the pages of the PDF', async () => {
     const link = (pageCounted: boolean) => checkNote({ title: 'P', style: '', parts: [{ text: '[[x]]', link: () => ({ text: '', work: 'W-1', page: '12', pageCounted }) }] }, signal)
     expect((await link(true)).references.countedPages).toEqual(['Shores & Tides'])
