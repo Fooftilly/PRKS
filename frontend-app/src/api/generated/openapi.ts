@@ -835,7 +835,7 @@ export interface paths {
         put?: never;
         /**
          * Make a backup and stream its progress
-         * @description Queues the Library's backup job, or follows the one already queued or running.
+         * @description Queues the Library's backup job, or follows the one already queued or running with the same contents.
          */
         post: operations["backupProgress"];
         delete?: never;
@@ -4971,6 +4971,7 @@ export interface components {
         BackupOverview: {
             last_backup: components["schemas"]["LastBackup"] | null;
             library: components["schemas"]["LibraryContents"];
+            recordings: components["schemas"]["BackupRecordings"];
         };
         /** @description One NDJSON line of ``POST /api/backups/progress``; ``ready`` or ``failed`` is the last. */
         BackupProgressLine: components["schemas"]["BackupWorking"] | components["schemas"]["BackupReady"] | components["schemas"]["BackupFailed"];
@@ -4989,6 +4990,13 @@ export interface components {
             token: string;
             /** Warnings */
             warnings: string[];
+        };
+        /** @description What a backup without recordings leaves out. */
+        BackupRecordings: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
         };
         /** @description A backup or restore refusal: ``reason`` is the stable code. */
         BackupRefusal: {
@@ -5014,6 +5022,15 @@ export interface components {
              * @default null
              */
             request_id?: string | null;
+        };
+        /** @description ``POST /api/backups/progress``. */
+        BackupRequest: {
+            /**
+             * Without Recordings
+             * @description Leaves out the sound files of Works. The archive names them.
+             * @default false
+             */
+            without_recordings?: boolean;
         };
         /** @description ``POST /api/backups/stage``: the verified archive's summary and the token a restore names. */
         BackupStaged: {
@@ -6756,6 +6773,37 @@ export interface components {
              * @description Display name of who asked for it. null: the host operator, or an account that is gone.
              */
             created_by: string | null;
+            /**
+             * Left Out Files
+             * @description How many recordings it was made without.
+             */
+            left_out_files: number;
+        };
+        /** @description A Work whose file the restored backup did not hold. */
+        LeftOutFile: {
+            /** Bytes */
+            bytes: number;
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description The files that an archive names and does not hold. */
+        LeftOutFiles: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /**
+             * Titles
+             * @description The first 50 titles of these Works.
+             */
+            titles: string[];
+            /**
+             * Works
+             * @description How many Works they belong to.
+             */
+            works: number;
         };
         /** @description The counts of ``StagedSummary`` for the Library as it is now. */
         LibraryContents: {
@@ -10831,6 +10879,11 @@ export interface components {
              */
             format: "mp3" | "m4a" | "ogg" | "flac" | "wav";
             /**
+             * Left Out
+             * @description The backup that was restored was made without this file, so there are no bytes.
+             */
+            left_out: boolean;
+            /**
              * Marks
              * @description In the order of their times.
              */
@@ -11010,6 +11063,11 @@ export interface components {
         Restored: {
             /** Epoch */
             epoch: number;
+            /**
+             * Files Left Out
+             * @description How many recordings the Library names and the server does not have.
+             */
+            files_left_out: number;
             /** Objects Held */
             objects_held: number;
             /**
@@ -11725,6 +11783,7 @@ export interface components {
              * @description When the archive was made, from its manifest.
              */
             created_at: string | null;
+            left_out: components["schemas"]["LeftOutFiles"];
             /** Pdf Files */
             pdf_files: number;
             /** Persons */
@@ -11954,6 +12013,11 @@ export interface components {
              * @description The largest first, at most 10.
              */
             largest: components["schemas"]["StorageLargeFile"][];
+            /**
+             * Left Out
+             * @description By title. They use no space.
+             */
+            left_out: components["schemas"]["LeftOutFile"][];
         };
         /** @description One durable operation. Every key is required; ``normalize_envelope`` checks the values. */
         SyncOperation: {
@@ -13511,7 +13575,9 @@ export type BackupFailed = components['schemas']['BackupFailed'];
 export type BackupOverview = components['schemas']['BackupOverview'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
 export type BackupReady = components['schemas']['BackupReady'];
+export type BackupRecordings = components['schemas']['BackupRecordings'];
 export type BackupRefusal = components['schemas']['BackupRefusal'];
+export type BackupRequest = components['schemas']['BackupRequest'];
 export type BackupStaged = components['schemas']['BackupStaged'];
 export type BackupWorking = components['schemas']['BackupWorking'];
 export type BibtexExportFields = components['schemas']['BibtexExportFields'];
@@ -13616,6 +13682,8 @@ export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
 export type LastBackup = components['schemas']['LastBackup'];
+export type LeftOutFile = components['schemas']['LeftOutFile'];
+export type LeftOutFiles = components['schemas']['LeftOutFiles'];
 export type LibraryContents = components['schemas']['LibraryContents'];
 export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
 export type LinkedPassage = components['schemas']['LinkedPassage'];
@@ -17058,10 +17126,10 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
+        /** @description Left out, the request still sends Content-Type: application/json (else 415). */
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["BackupRequest"];
             };
         };
         responses: {
@@ -17074,7 +17142,15 @@ export interface operations {
                     "application/x-ndjson": string;
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description A body of the wrong shape. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];

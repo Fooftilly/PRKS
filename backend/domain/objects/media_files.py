@@ -86,3 +86,8 @@ def format_of_name(name: str) -> Optional[str]:
     """The format that the ending of a stored name declares, or None."""
     stem, _, ending = name.rpartition(".")
     return ending if stem and ending in CONTENT_TYPES else None
+
+
+def may_be_left_out(name: str) -> bool:
+    """Whether a backup without recordings leaves out the asset object of this stored name."""
+    return format_of_name(name) in SOUNDS

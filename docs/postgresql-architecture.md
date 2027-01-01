@@ -681,7 +681,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Outside sources | `outbound_limits`, `outbound_places` | What each site permits to the whole server (`docs/sources.md`): instance state, in no backup. Where a PDF was saved from stands in `assets` (`origin_source`, `origin_ref`, `origin_url`, `origin_version`, `origin_rights`) |
 | Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
-| Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
+| Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `left_out_objects` L, `schema_migrations` | §11.3, §11.4, §12.1 |
 | Derived (schema `derived`) | `work_search`, `asset_text`, `annotation_search`, `passage_search`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
@@ -2173,7 +2173,8 @@ manifest.json        format, format_version, created_at, prks_version,
                      source instance_id,
                      interchange: {table: [{column, type}]},
                      identities: {users|devices: {rows, sha256}},
-                     tables: {name: {rows, sha256}}, objects: {key: {size, sha256}}
+                     tables: {name: {rows, sha256}}, objects: {key: {size, sha256}},
+                     left_out: {key: {size, sha256}}
 identities/users.csv    archive_user_id, display_name   (no login, no credentials)
 identities/devices.csv  device_id, archive_user_id, label, first_seen
 db/<table>.csv       the Library's rows of one canonical table, its stored
@@ -2185,6 +2186,17 @@ objects/<key>        every object referenced by the snapshot (stored, not deflat
 they reference are in `objects` like Asset keys. Restore needs no special
 step for them: no inbox payload, path rewrite, collision handling or held
 rows.
+
+**Files left out.** A backup can be made without the sound files of Works
+(`without_recordings`). The rows stay complete, and `left_out` names each
+such object with its size and hash, so an archive without a file always says
+which one. Files that wait in Files for Processing are never left out. Only
+the kinds that `media_files.may_be_left_out` names can stand there; R0
+refuses any other key, and a key that is also in `objects`. An object that a
+row references and that is in neither list refuses the backup
+(`object_missing`), with one exception: `left_out_objects` records the
+objects that a restore did not bring, and a later backup, also a full one,
+names those in `left_out` again while they are absent from the store.
 
 **Archive member and path checks.** R0 checks:
 
@@ -2262,7 +2274,8 @@ the older version.
 - **Not exported, and never touched by restore** (the excluded list):
   `library_memberships` (who may access a Library belongs to the target
   instance, not to the backup), `sessions`, `jobs`, `backup_runs`,
-  `restore_runs`, `restore_run_objects`, the `derived` schema (deleted and
+  `restore_runs`, `restore_run_objects`, `left_out_objects` (written by R4
+  from the archive's `left_out`), the `derived` schema (deleted and
   rebuilt by R4 instead), instance settings and secrets, the root marker and
   lease, deployment configuration.
 
@@ -2377,10 +2390,10 @@ Restore runs these phases, recorded in a `restore_runs` row with a lease
 | Phase | What happens | Visible to others |
 | --- | --- | --- |
 | R0 Validate | Hashes, manifest, schema and format version (newer refused; after 1.0 older accepted); before 1.0, `schema_fingerprint` and the `interchange` column lists must match the live database (see "Staging schema"); archive members pass the containment checks of "Archive member and path checks" | Nothing |
-| R1 Stage | Create `restore_<id>` without the migration runner: for each table in `BACKUP_CONTENT_TABLES`, `CREATE TABLE restore_<id>.<t> (LIKE prks.<t> INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES INCLUDING GENERATED)`, plus the mapping tables; `COPY … FROM` with interchange casts, map identities, then check every foreign key of the live tables with generated anti-joins whose parent side is redirected (staged content tables, live plus newly mapped devices, live Libraries and users; see "Staging schema"); for each archive object, under the per-object lock `pg_advisory_xact_lock(hashtextextended('obj:'||key, 0))` that cleanup's settle also takes (§7.4), insert `restore_run_objects(run, key)` and commit; only then look at the file: missing → write it from the archive with exclusive create; present with the archive's hash → reuse; present with another hash → abort (a live object is never overwritten) | Nothing; reads and writes continue normally |
+| R1 Stage | Create `restore_<id>` without the migration runner: for each table in `BACKUP_CONTENT_TABLES`, `CREATE TABLE restore_<id>.<t> (LIKE prks.<t> INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES INCLUDING GENERATED)`, plus the mapping tables; `COPY … FROM` with interchange casts, map identities, then check every foreign key of the live tables with generated anti-joins whose parent side is redirected (staged content tables, live plus newly mapped devices, live Libraries and users; see "Staging schema"); for each archive object, under the per-object lock `pg_advisory_xact_lock(hashtextextended('obj:'||key, 0))` that cleanup's settle also takes (§7.4), insert `restore_run_objects(run, key)` and commit; only then look at the file: missing → write it from the archive with exclusive create; present with the archive's hash → reuse; present with another hash → abort (a live object is never overwritten). A `left_out` key is claimed and looked at the same way: present with its hash → reuse; missing → absent, with nothing to write | Nothing; reads and writes continue normally |
 | R2 Enter | One committed transaction: `UPDATE libraries SET maintenance = 'restore', maintenance_run = <run> WHERE id = L AND maintenance IS NULL` (refused if another maintenance is active, or if a backup run is active) | From here every new command refuses with `MAINTENANCE` |
 | R3 Drain | On the restore connection, in one explicit short transaction (`BEGIN; SET LOCAL lock_timeout = <drain timeout>`, then the two locks in this order, then `COMMIT` before R4's SERIALIZABLE transaction begins; §4.3), take `pg_advisory_lock(lib_key(L))` **exclusive** (waits for every in-flight command, which holds the shared lock, to commit or roll back) and `pg_advisory_lock((L,'objects'))` exclusive (waits for a running backup copy, bounded by a timeout that aborts the restore). Then re-check ownership: `libraries.maintenance_run` must still be this run; otherwise the run lost its lease, so release and abort. With cleanup now excluded by the objects lock, re-verify that every key in `restore_run_objects` exists with the archive's size; rewrite a missing one from the archive, abort on a mismatch. The recheck covers the one race PRKS can cause, cleanup unlinking a reused key, so it checks existence and size and does not rehash: same-size bytes changed outside PRKS or by bit rot could equally change a minute after R4, and detecting that is a data-root integrity check, not part of restore (maintainer decision). | Commands that slipped in before R2 finish first |
-| R4 Commit | One SERIALIZABLE transaction that first locks the `libraries` row `FOR UPDATE` and aborts unless `maintenance = 'restore' AND maintenance_run = <run>` and the `restore_runs` row is still this run's live lease; then: delete the Library's rows of the content tables (the allowlist, never memberships, sessions or operational rows) and its `derived` rows, and set `search_folding = NULL` (§8.6); insert the devices the identity mapping marked as new, then the staged, mapped rows; record a `hold` cleanup claim for every object the old catalogue referenced and the new one does not, keeping every existing `hold` claim (the archive's claims are merged by key, `hold` wins), so a second restore of an older archive never frees what an earlier restore set aside; cancel the Library's queued and running jobs (`state = 'cancelled'`, the lease cleared, `finished_at` set, `last_error = 'restore_superseded'`); set `epoch = epoch + 1` and `maintenance = NULL`; **enqueue** `derived.rebuild`, a cleanup retry, and the orphan sweep at the new epoch; mark the run committed | Atomically: the old Library before COMMIT, the restored one (with its follow-up jobs already queued) after |
+| R4 Commit | One SERIALIZABLE transaction that first locks the `libraries` row `FOR UPDATE` and aborts unless `maintenance = 'restore' AND maintenance_run = <run>` and the `restore_runs` row is still this run's live lease; then: delete the Library's rows of the content tables (the allowlist, never memberships, sessions or operational rows) and its `derived` rows, and set `search_folding = NULL` (§8.6); insert the devices the identity mapping marked as new, then the staged, mapped rows; replace the Library's `left_out_objects` rows by the `left_out` keys that are absent from the store; record a `hold` cleanup claim for every object the old catalogue referenced and the new one does not, keeping every existing `hold` claim (the archive's claims are merged by key, `hold` wins), so a second restore of an older archive never frees what an earlier restore set aside; cancel the Library's queued and running jobs (`state = 'cancelled'`, the lease cleared, `finished_at` set, `last_error = 'restore_superseded'`); set `epoch = epoch + 1` and `maintenance = NULL`; **enqueue** `derived.rebuild`, a cleanup retry, and the orphan sweep at the new epoch; mark the run committed | Atomically: the old Library before COMMIT, the restored one (with its follow-up jobs already queued) after |
 | R5 Release | On an abort after R2, finalize the failure (see "Abort finalization"): clear the flag in one owner-fenced transaction. Then, on success and on every abort, release both locks (`pg_advisory_unlock_all()`) and only then drop the staging schema, because R4's commit already woke the job worker and a job is refused while the restore holds the Library lock. The dedicated restore connection is closed, never returned to a pool | Normal operation, immediately after an abort as after a commit |
 
 **Abort finalization.** A restore that fails after R2 but whose process is

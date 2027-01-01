@@ -60,6 +60,16 @@ const KIND_LABELS: Record<StorageKind, PlainMessageKey> = {
           </li>
         </ul>
       </template>
+      <template v-if="use.left_out.length">
+        <h5 id="prks-storage-left-out-heading" class="prks-storage-largest__heading">{{ t('settings.storage.use.leftOut') }}</h5>
+        <p class="prks-settings-hint">{{ t('settings.storage.use.leftOutHint') }}</p>
+        <ul id="prks-storage-left-out" class="prks-storage-largest" aria-labelledby="prks-storage-left-out-heading">
+          <li v-for="file in use.left_out" :key="file.work_id">
+            <a class="prks-storage-largest__file" :href="`#/works/${encodeURIComponent(file.work_id)}`">{{ file.title }}</a>
+            <span class="prks-storage-largest__size">{{ formatStorageBytes(file.bytes) }}</span>
+          </li>
+        </ul>
+      </template>
     </template>
   </section>
 </template>

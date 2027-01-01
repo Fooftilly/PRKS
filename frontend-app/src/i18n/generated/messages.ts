@@ -3320,6 +3320,11 @@ export interface MessageParams {
   'settings.backup.last': { time: string | number }
   'settings.backup.lastBy': { name: string | number; time: string | number }
   'settings.backup.lastNone': never
+  'settings.backup.lastWithout': { count: number }
+  'settings.backup.leftOut': { count: number; size: string | number }
+  'settings.backup.leftOutEffect': { count: number }
+  'settings.backup.leftOutMore': { count: number }
+  'settings.backup.leftOutNames': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
   'settings.backup.overviewFailed': never
@@ -3351,6 +3356,8 @@ export interface MessageParams {
   'settings.backup.verifiedWithWarnings': { warnings: string | number }
   'settings.backup.verify': never
   'settings.backup.verifying': never
+  'settings.backup.withoutRecordings': never
+  'settings.backup.withoutRecordingsHint': { count: number; size: string | number }
   'settings.bringBack.busy': never
   'settings.bringBack.changed': { kind: string | number; time: string | number }
   'settings.bringBack.clear': never
@@ -3745,6 +3752,7 @@ export interface MessageParams {
   'settings.restore.downloadNow': never
   'settings.restore.fewer': { list: string | number }
   'settings.restore.indexing': never
+  'settings.restore.missingRecordings': { count: number }
   'settings.restore.now': never
   'settings.restore.older': { time: string | number }
   'settings.restore.replaces': never
@@ -3836,6 +3844,8 @@ export interface MessageParams {
   'settings.storage.use.files': { count: number }
   'settings.storage.use.heading': never
   'settings.storage.use.largest': never
+  'settings.storage.use.leftOut': never
+  'settings.storage.use.leftOutHint': never
   'settings.storage.use.other': never
   'settings.storage.use.pdf': never
   'settings.storage.use.picture': never
@@ -4250,6 +4260,7 @@ export interface MessageParams {
   'sound.forward': never
   'sound.forwardShort': never
   'sound.insertTime': { time: string | number }
+  'sound.leftOut': never
   'sound.loudest': { span: string | number }
   'sound.markChanged': never
   'sound.markDeleted': { name: string | number; time: string | number }
@@ -5169,6 +5180,7 @@ export interface MessageParams {
   'work.saveCopy.saveSize': { size: string | number }
   'work.saveCopy.saving': never
   'work.saveCopy.silent': { site: string | number }
+  'work.saveCopy.stopped': never
   'work.surface.aboutReminders': never
   'work.surface.alwaysOpen': { site: string | number }
   'work.surface.alwaysPlay': { site: string | number }

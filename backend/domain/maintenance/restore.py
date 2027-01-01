@@ -19,7 +19,8 @@ connection (:func:`connection.maintenance_connection`; never pooled):
   Library's maintenance lock and then its objects lock, both exclusive and
   session level; the run must still own the flag; every staged key is
   re-checked for existence and size and a missing one is rewritten from the
-  archive.
+  archive. A missing one that the archive left out stays missing: R4 records
+  it in ``prks.left_out_objects``.
 - **R4 Commit.** One SERIALIZABLE transaction (bounded retry on ``40001`` and
   ``40P01``): ownership and the live lease under ``FOR UPDATE``; the derived
   and content rows of the Library are replaced by the staged ones (devices
@@ -56,7 +57,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
@@ -73,14 +74,16 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection, release_locks
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
-from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage
+from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage, still_absent, with_absent
 from backend.domain.objects import jobs as object_jobs
-from backend.domain.objects import remote_images
+from backend.domain.objects import left_out, remote_images
+from backend.domain.objects.left_out import LeftOut
+from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild
 from backend.runtime.log_safety import safe_error_type
-from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
+from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, StorageObjectError, WriteSink
 
 LOGGER = logging.getLogger("prks.maintenance")
 
@@ -123,6 +126,7 @@ class RestoreResult:
     objects_written: int
     objects_reused: int
     objects_held: int
+    objects_left_out: int
 
 
 # -- run bookkeeping --------------------------------------------------------------------------
@@ -301,19 +305,29 @@ def _drain(conn: psycopg.Connection[Any], library_id: str, run_id: uuid.UUID, ti
 
 
 def _recheck_objects(conn: psycopg.Connection[Any], archive: Archive, storage: StorageBackend,
-                     run_id: uuid.UUID, renew: Callable[[], None]) -> None:
-    """Every staged key exists with the archive's size; a missing one is written again (§11.4 R3)."""
+                     run_id: uuid.UUID, unseen: Collection[StorageKey], renew: Callable[[], None]) -> dict[StorageKey, LeftOut]:
+    """Every staged key exists with the archive's size; a missing one is written again (§11.4 R3).
+
+    Returns the files that the archive left out and that are missing, or were in R1 (``unseen``): nobody compared their
+    bytes with the archive yet.
+    """
+    absent: dict[StorageKey, LeftOut] = {}
     for namespace, name in conn.execute(_STAGED_KEYS_SQL, (run_id,)).fetchall():
         obj_key = StorageKey(namespace, name)
         member = archive.objects.get(obj_key)
-        if member is None:
+        expected = member or archive.left_out.get(obj_key)
+        if expected is None:
             raise RestoreFailed("internal", "A staged object is not in the backup.")
         info = storage.stat(obj_key)
-        if info is None:
+        if member is None and (info is None or obj_key in unseen):
+            absent[obj_key] = archive.left_out[obj_key]
+        elif info is None:
+            assert member is not None
             _rewrite(archive, storage, obj_key, member, renew)
-        elif info.size != member.size:
+        elif info.size != expected.size:
             raise RestoreFailed("object_conflict", "A stored object of the backup changed during the restore.")
         renew()
+    return absent
 
 
 def _rewrite(archive: Archive, storage: StorageBackend, obj_key: StorageKey, member: Member,
@@ -365,6 +379,11 @@ SELECT 'portraits', portrait_locator FROM {s}.persons WHERE library_id = {lib} A
 UNION
 SELECT 'remote-images', locator FROM {s}.remote_images WHERE library_id = {lib}
 """
+# A file that the Library named and the data root did not have holds nothing that a claim could keep.
+_FORGET_ABSENT_SQL: LiteralString = """
+DELETE FROM _restore_old_keys WHERE namespace = 'asset-objects' AND name = ANY (%(names)s)
+"""
+_CLEAR_LEFT_OUT_SQL: LiteralString = "DELETE FROM prks.left_out_objects WHERE library_id = %(library_id)s"
 _CLAIMS_TABLE = "prks.object_cleanup_claims"
 _CANCEL_JOBS_SQL: LiteralString = """
 UPDATE prks.jobs SET state = 'cancelled', lease_id = NULL, locked_by = NULL, locked_until = NULL,
@@ -449,17 +468,19 @@ def _hold_replaced(conn: psycopg.Connection[Any], library_id: str) -> int:
     return cursor.rowcount
 
 
-def _commit(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
-            hook: Callable[[], None], actor: Optional[str]) -> tuple[int, int]:
+def _commit(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
+            hook: Callable[[], None], actor: Optional[str],
+            absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     params = {"library_id": library_id, "run": run_id}
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         with enter_instance_scope(conn, InstanceScope.RESTORE):
-            return _replace(conn, schema, library_id, run_id, hook, params, actor)
+            return _replace(conn, storage, schema, library_id, run_id, hook, params, actor, absent)
 
 
-def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
-             hook: Callable[[], None], params: dict[str, Any], actor: Optional[str]) -> tuple[int, int]:
+def _replace(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
+             hook: Callable[[], None], params: dict[str, Any], actor: Optional[str],
+             absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
     if row is None or conn.execute(_LOCK_RUN_SQL, params).fetchone() is None:
         raise RestoreFailed("lease_lost", "The restore run lost its lease.")
@@ -468,7 +489,13 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
                             "Another library here holds a stored object of this backup.")
     old_keys = sql.SQL(_KEYS_SQL).format(s=sql.Identifier("prks"), lib=sql.Literal(library_id))
     conn.execute(sql.SQL("CREATE TEMP TABLE _restore_old_keys ON COMMIT DROP AS {}").format(old_keys))
+    # A restore that failed after R1 can have stored a file whose row still says that it is absent.
+    conn.execute(_FORGET_ABSENT_SQL, {"names": [
+        key.name for key in left_out.recorded(conn.execute, library_id) if storage.stat(key) is None]})
+    still_absent(conn.execute, storage, absent)
     _replace_rows(conn, schema, library_id)
+    conn.execute(_CLEAR_LEFT_OUT_SQL, params)
+    left_out.add(conn.execute, library_id, absent)
     held = _hold_replaced(conn, library_id)
     conn.execute(_CANCEL_JOBS_SQL, {"library_id": library_id, "error": SUPERSEDED})
     advanced = conn.execute(_ADVANCE_SQL, params).fetchone()
@@ -488,15 +515,15 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
     conn.execute(_FORGET_STAGED_SQL, (run_id,))
     hook()
     conn.execute(_COMMIT_RUN_SQL, (run_id,))
-    return epoch, held
+    return epoch, held, len(absent)
 
 
-def _commit_with_retry(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
+def _commit_with_retry(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
                        hook: Callable[[], None], renew: Callable[[], None],
-                       actor: Optional[str]) -> tuple[int, int]:
+                       actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int, int]:
     for attempt in range(1, SERIALIZATION_RETRIES + 1):
         try:
-            return _commit(conn, schema, library_id, run_id, hook, actor)
+            return _commit(conn, storage, schema, library_id, run_id, hook, actor, absent)
         except _RETRYABLE:
             if attempt == SERIALIZATION_RETRIES:
                 raise
@@ -612,11 +639,11 @@ def restore_library(
             reach(HOOK_ENTERED)
             lease.enter(PHASE_DRAIN)
             _drain(conn, library_id, run_id, drain_timeout_seconds)
-            _recheck_objects(conn, archive, storage, run_id, lease.tick)
+            absent = _recheck_objects(conn, archive, storage, run_id, staged.absent, lease.tick)
             reach(HOOK_DRAINED)
             lease.enter(PHASE_COMMIT)
-            epoch, held = _commit_with_retry(conn, staged.schema, library_id, run_id,
-                                             lambda: reach(HOOK_COMMITTING), lease.tick, actor)
+            epoch, held, missing = with_absent(storage, absent, lease.tick, lambda files: _commit_with_retry(
+                conn, storage, staged.schema, library_id, run_id, lambda: reach(HOOK_COMMITTING), lease.tick, actor, files))
         except BaseException as exc:
             reason, message = failure(exc)
             abort_run(conn, library_id, run_id, exc, actor, entered=entered)
@@ -629,7 +656,8 @@ def restore_library(
         release_run(conn, run_id, actor, library_id)
         return RestoreResult(run_id=run_id, library_id=library_id, epoch=epoch,
                              new_devices=staged.new_devices, objects_written=staged.objects_written,
-                             objects_reused=staged.objects_reused, objects_held=held)
+                             objects_reused=staged.objects_reused, objects_held=held,
+                             objects_left_out=missing)
 
 
 def _close_archive(archive: Archive) -> None:
@@ -713,12 +741,48 @@ def _expire_restore(conn: psycopg.Connection[Any], run_id: uuid.UUID, library_id
         return True, cleared
 
 
-def recover(conn: psycopg.Connection[Any]) -> Recovered:
+_STAGED_BY_SQL: LiteralString = "SELECT 1 FROM prks.restore_run_objects WHERE run_id = %s AND namespace = %s AND name = %s"
+
+
+def _settle_stored(conn: psycopg.Connection[Any], storage: StorageBackend, run_id: uuid.UUID, library_id: str) -> None:
+    """A run that stopped after it stored a file left the row that calls the file absent, or a file that is not that of the row."""
+    with _across_libraries(conn):
+        recorded = left_out.recorded(conn.execute, library_id)
+    for key, file in recorded.items():
+        try:
+            _settle_file(conn, storage, run_id, library_id, key, file)
+        except (OSError, StorageObjectError) as exc:
+            LOGGER.warning("restore_left_out_not_checked error_type=%s", safe_error_type(exc))
+
+
+def _settle_file(conn: psycopg.Connection[Any], storage: StorageBackend, run_id: uuid.UUID, library_id: str,
+                 key: StorageKey, file: LeftOut) -> None:
+    found = storage.stat(key)
+    if found is None:
+        return
+    same = storage.verify(key, file.sha256) if found.size == file.size else False
+    if same is None:
+        return
+    with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+        conn.execute(OBJECT_LOCK_SQL, (str(key),))
+        now = storage.stat(key)
+        if now is None or now.version != found.version or left_out.recorded(conn.execute, library_id, [key]).get(key) != file:
+            return
+        if same:
+            left_out.forget(conn.execute, library_id, [key])
+        elif conn.execute(_STAGED_BY_SQL, (run_id, key.namespace, key.name)).fetchone() is not None:
+            # No live record has these bytes, and the right ones could never be restored beside them.
+            storage.delete(key)
+
+
+def recover(conn: psycopg.Connection[Any], storage: Optional[StorageBackend] = None) -> Recovered:
     """Startup and maintenance-reaper recovery on an autocommit connection; idempotent."""
     failed = cleared = 0
     with _across_libraries(conn):
         expired = conn.execute(_EXPIRED_RESTORES_SQL).fetchall()
     for run_id, library_id in expired:
+        if storage is not None:
+            _settle_stored(conn, storage, run_id, library_id)
         did_fail, did_clear = _expire_restore(conn, run_id, library_id)
         failed += did_fail
         cleared += did_clear

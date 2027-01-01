@@ -9,8 +9,11 @@ import { getBackupOverview, isOwnerOnly } from '../../api/backups'
 import { stepUpFailure, withStepUp } from '../../api/passkeys'
 import { prksQueryKeys } from '../../query/keys'
 import BackupDownload from './BackupDownload.vue'
-import { backupsMade } from './backup-download'
+import LeftOutFiles from './LeftOutFiles.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
+import { backupDownload, backupsMade } from './backup-download'
 import { backupSummaryRows, formatBackupCreated } from './backup-format'
+import { formatStorageBytes } from './storage-labels'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { keepRestoreResult } from './restore-result'
 import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './restore-session'
@@ -35,8 +38,15 @@ const lastBackup = computed(() => {
   const last = overview.data.value.last_backup
   if (!last) return t('settings.backup.lastNone')
   const time = formatBackupCreated(last.created_at)
-  return last.created_by ? t('settings.backup.lastBy', { time, name: last.created_by }) : t('settings.backup.last', { time })
+  const made = last.created_by ? t('settings.backup.lastBy', { time, name: last.created_by }) : t('settings.backup.last', { time })
+  return last.left_out_files ? `${made} ${t('settings.backup.lastWithout', { count: last.left_out_files })}` : made
 })
+/** What a backup can leave out. A library without recordings has no choice to make. */
+const recordings = computed(() => {
+  const found = overview.error.value ? undefined : overview.data.value?.recordings
+  return found?.files ? found : null
+})
+const leaveOut = ref(false)
 const fileLabel = ref<string | null>(null)
 /** Shared with the restore confirmation dialog, which ModalHost renders. */
 const restoreBusy = computed(() => restoreSession.busy)
@@ -147,7 +157,7 @@ async function submitRestore(): Promise<void> {
     restoreSession.token = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
-    keepRestoreResult(restoreSession.backup ?? {})
+    keepRestoreResult({ ...restoreSession.backup, files_left_out: out.files_left_out })
     window.location.reload()
   } catch (error) {
     const refused = stepUpFailure(error)
@@ -178,7 +188,17 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-backup-create-heading">{{ t('settings.backup.createHeading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.backup.createHint') }}</p>
     <p v-if="lastBackup" id="prks-backup-last" class="prks-settings-hint">{{ lastBackup }}</p>
-    <BackupDownload id-prefix="prks-backup" :label="t('settings.backup.download')" />
+    <SettingsSwitch
+      v-if="recordings"
+      id="prks-backup-without-recordings"
+      :on="leaveOut"
+      :label="t('settings.backup.withoutRecordings')"
+      labelled-by="prks-backup-without-recordings-label"
+      described-by="prks-backup-without-recordings-hint"
+      :disabled="backupDownload.busy"
+      @click="leaveOut = !leaveOut"
+    >{{ t('settings.backup.withoutRecordingsHint', { count: recordings.files, size: formatStorageBytes(recordings.bytes) }) }}</SettingsSwitch>
+    <BackupDownload id-prefix="prks-backup" :label="t('settings.backup.download')" :without-recordings="!!recordings && leaveOut" />
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-backup-restore-heading">
     <PrksSectionHeader id="prks-settings-backup-restore-heading">{{ t('settings.backup.restoreHeading') }}</PrksSectionHeader>
@@ -211,6 +231,7 @@ onBeforeUnmount(() => {
       <ul id="prks-backup-summary" role="list" class="prks-backup-summary">
         <li v-for="row in summaryRows" :key="row.label">{{ t('settings.backup.summaryRow', { label: row.label, value: row.value }) }}</li>
       </ul>
+      <LeftOutFiles :backup="restoreSession.backup" />
       <p class="prks-settings-hint">{{ t('settings.bringBack.openHint') }}</p>
       <div class="prks-backup-restore-row">
         <PrksButton id="prks-backup-open-btn" icon="search" :disabled="restoreBusy" @click="openBringBack">{{ t('settings.bringBack.open') }}</PrksButton>

@@ -34,11 +34,13 @@ export function showRestoreResult(): void {
   if (!summary || !window.prksAlertDialog) return
   const time = formatBackupCreated(summary.created_at)
   const contents = contentsText(summary)
+  const missing = Number(summary.files_left_out) || 0
   void window.prksAlertDialog({
     title: t('settings.restore.doneTitle'),
     message: [
       time ? t('settings.restore.doneFrom', { time }) : t('settings.restore.done'),
       contents ? t('settings.restore.contains', { contents }) : '',
+      missing ? t('settings.restore.missingRecordings', { count: missing }) : '',
       t('settings.restore.indexing'),
     ].filter(Boolean).join(' '),
   }).then(clear)

@@ -316,6 +316,47 @@ class RecordingTests(unittest.TestCase):
         page.evaluate("id => { prksNavigate('#/works/' + id); }", work)
         expect(self.play).to_be_visible()
 
+    def test_a_library_restored_from_a_backup_without_recordings_names_the_missing_one(self):
+        from playwright.sync_api import expect
+
+        page, work = self.page, self.add()
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-backup").click()
+        without = page.get_by_role("switch", name="Leave out recordings")
+        without.press("Space")
+        expect(without).to_be_checked()
+        with page.expect_download(timeout=120000) as made:
+            page.locator("#prks-backup-download-btn").click()
+        archive = os.path.join(self.server.storage_root, os.pardir, "small.prks-backup")
+        made.value.save_as(archive)
+        self.assertLess(os.path.getsize(archive), len(_sound()))
+        expect(page.locator("#prks-backup-last")).to_contain_text("It was made without 1 recording.")
+
+        # Another server never had the recording.
+        sounds = [os.path.join(folder, name) for folder, _, names in os.walk(self.server.storage_root)
+                  for name in names if name.endswith(".wav")]
+        self.assertEqual(len(sounds), 1)
+        os.unlink(sounds[0])
+        page.locator("#prks-backup-file-input").set_input_files(archive)
+        page.locator("#prks-backup-verify-btn").click()
+        page.locator("#prks-backup-restore-btn").click(timeout=60000)
+        note = page.locator("#prks-restore-confirm-modal [data-prks-left-out]")
+        note.get_by_text("Show which entries").click()
+        expect(note.get_by_role("listitem")).to_have_text(["Interview"])
+        page.locator("#prks-restore-confirm-input").fill("RESTORE")
+        with page.expect_navigation(timeout=120000):
+            page.locator("#prks-restore-confirm-submit:not([disabled])").click()
+        done = page.get_by_role("alertdialog", name="Library restored")
+        expect(done).to_contain_text("1 recording was not in the backup.")
+        done.get_by_role("button", name="OK").click()
+
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-storage").click()
+        page.locator("#prks-storage-left-out").get_by_role("link", name="Interview").click()
+        page.wait_for_function("(id) => prksGetFocusedTabContext()?.getEntity('work')?.id === id", arg=work)
+        expect(page.locator("[data-sound-left-out]")).to_be_visible()
+        expect(self.play).to_be_disabled()
+
 
 if __name__ == "__main__":
     unittest.main()

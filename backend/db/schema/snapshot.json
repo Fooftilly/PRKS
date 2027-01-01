@@ -1695,6 +1695,12 @@
           "type": "text"
         },
         {
+          "default": "0",
+          "name": "left_out_files",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
           "name": "error_code",
           "not_null": false,
           "type": "text"
@@ -1713,6 +1719,8 @@
         "backup_runs_error_message_check": "CHECK (octet_length(error_message) <= 2000)",
         "backup_runs_finished_check": "CHECK ((state = 'running'::text) = (finished_at IS NULL))",
         "backup_runs_id_not_null": "NOT NULL id",
+        "backup_runs_left_out_files_check": "CHECK (left_out_files >= 0)",
+        "backup_runs_left_out_files_not_null": "NOT NULL left_out_files",
         "backup_runs_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
         "backup_runs_library_id_not_null": "NOT NULL library_id",
         "backup_runs_locked_until_not_null": "NOT NULL locked_until",
@@ -2998,6 +3006,55 @@
         "jobs_pkey": "CREATE UNIQUE INDEX jobs_pkey ON prks.jobs USING btree (id)",
         "jobs_ready": "CREATE INDEX jobs_ready ON prks.jobs USING btree (priority DESC, run_after) WHERE (state = 'queued'::text)",
         "jobs_singleton": "CREATE UNIQUE INDEX jobs_singleton ON prks.jobs USING btree (singleton_key) WHERE (state = 'running'::text)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.left_out_objects": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "byte_size",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "name": "sha256",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "left_out_objects_byte_size_check": "CHECK (byte_size >= 0)",
+        "left_out_objects_byte_size_not_null": "NOT NULL byte_size",
+        "left_out_objects_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
+        "left_out_objects_library_id_not_null": "NOT NULL library_id",
+        "left_out_objects_name_check": "CHECK (name ~ '^[^/\\\\]+$'::text AND name !~ '^\\s|\\s$'::text AND (name <> ALL (ARRAY['.'::text, '..'::text])) AND octet_length(name) <= 255 AND \"left\"(name, 6) <> '.prks-'::text AND \"left\"(name, 12) <> '.linearized_'::text)",
+        "left_out_objects_name_not_null": "NOT NULL name",
+        "left_out_objects_pkey": "PRIMARY KEY (library_id, name)",
+        "left_out_objects_sha256_check": "CHECK (sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "left_out_objects_sha256_not_null": "NOT NULL sha256"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "left_out_objects_pkey": "CREATE UNIQUE INDEX left_out_objects_pkey ON prks.left_out_objects USING btree (library_id, name)"
       },
       "policies": {
         "library_isolation": [

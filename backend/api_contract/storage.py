@@ -56,6 +56,16 @@ class StorageLargeFile(BaseModel):
     bytes: int = Field(..., ge=0)
 
 
+class LeftOutFile(BaseModel):
+    """A Work whose file the restored backup did not hold."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    work_id: str
+    title: str
+    bytes: int = Field(..., ge=0)
+
+
 class StorageUse(BaseModel):
     """GET /api/storage-use: the space of this Library's files (Library owner only)."""
 
@@ -63,6 +73,7 @@ class StorageUse(BaseModel):
 
     kinds: list[StorageKindUse]
     largest: list[StorageLargeFile] = Field(..., description="The largest first, at most 10.")
+    left_out: list[LeftOutFile] = Field(..., description="By title. They use no space.")
 
 
 class UploadProgress(BaseModel):

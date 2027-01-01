@@ -41,7 +41,7 @@ afterEach(() => {
 /** `fetchMock` gets the reads of the status; the space by kind has its own tests. */
 function stubStatus(fetchMock: (...asked: unknown[]) => unknown): void {
   vi.stubGlobal('fetch', async (...asked: unknown[]) => (
-    asked[0] === '/api/storage-use' ? new Response('{"kinds":[],"largest":[]}', { status: 200 }) : await fetchMock(...asked) as Response))
+    asked[0] === '/api/storage-use' ? new Response('{"kinds":[],"largest":[],"left_out":[]}', { status: 200 }) : await fetchMock(...asked) as Response))
 }
 
 function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
@@ -215,6 +215,7 @@ describe('Space by kind of file', () => {
       { work_id: 'W-1', title: 'Interview', kind: 'sound', bytes: 2 * 1024 ** 3 },
       { work_id: null, title: 'waiting.wav', kind: 'sound', bytes: 1024 ** 3 },
     ],
+    left_out: [] as { work_id: string; title: string; bytes: number }[],
   }
 
   async function open(answerOfUse: () => Response) {
@@ -233,6 +234,14 @@ describe('Space by kind of file', () => {
     expect(panel.get('[data-prks-storage-kind="sound"]').text()).toMatch(/Sound\s*2 files\s*3.0 GB/)
     expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('5.0 GB')
     expect(panel.findAll('#prks-storage-largest a').map((link) => link.attributes('href'))).toEqual(['#/works/W-1', '#/processing-files'])
+  })
+
+  it('lists the recordings that the restored backup did not hold', async () => {
+    const left_out = [{ work_id: 'W-2', title: 'Lecture', bytes: 1024 ** 3 }]
+    const panel = await open(() => new Response(JSON.stringify({ ...use, left_out }), { status: 200 }))
+    expect(panel.get('#prks-storage-left-out').text()).toMatch(/Lecture\s*1.0 GB/)
+    expect(panel.get('#prks-storage-left-out a').attributes('href')).toBe('#/works/W-2')
+    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('5.0 GB')
   })
 
   it('keeps the other facts when the space cannot be read', async () => {

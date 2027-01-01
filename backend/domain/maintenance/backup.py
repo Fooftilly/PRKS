@@ -24,7 +24,9 @@
    listed object that is missing, unreadable, or whose bytes do not match
    the catalogue's recorded size or hash fails the backup (transferred from
    the SQLite audit #963): an archive never silently omits an object it
-   names.
+   names. ``without_recordings`` leaves out the sound files of Works, and a
+   file that an earlier restore left out (``prks.left_out_objects``) is left
+   out again; the manifest's ``left_out`` names both with size and hash.
 5. **Manifest and verification.** The manifest records every member with
    its row count, size and SHA-256. The archive is then re-read and every
    member checked against it before the run is marked ``published``, with the
@@ -72,15 +74,19 @@ from backend.domain.maintenance.format import (
     USERS_MEMBER,
     is_library_id,
     object_references,
+    objects_to_hold,
     schema_fingerprint,
     table_member,
 )
 from backend.domain.maintenance.archive import ArchiveRefused, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection, pin_interchange_settings
 from backend.domain.maintenance.staging import drop_staging, stage
+from backend.domain.objects import left_out
+from backend.domain.objects.media_files import may_be_left_out
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.fs_durability import fsync_directory, fsync_open_file
 from backend.storage.objects import (
+    NAMESPACE_ASSET_OBJECTS,
     StorageBackend,
     StorageKey,
     StorageObjectError,
@@ -144,7 +150,7 @@ _RENEW_SQL: LiteralString = (
 )
 _PUBLISH_SQL: LiteralString = (
     "UPDATE prks.backup_runs SET state = 'published', finished_at = now(), archive_bytes = %s, "
-    "archive_sha256 = %s WHERE id = %s AND state = 'running'"
+    "archive_sha256 = %s, left_out_files = %s WHERE id = %s AND state = 'running'"
 )
 _FAIL_SQL: LiteralString = (
     "UPDATE prks.backup_runs SET state = 'failed', finished_at = now(), error_code = %s, "
@@ -294,6 +300,19 @@ def _object_refs(conn: psycopg.Connection[Any], library_id: str) -> list[ObjectR
                                    f"The catalogue records conflicting contents for the stored object {obj_key}.")
     refs = [ObjectRef(key, next(iter(hashes[key]), None), next(iter(sizes[key]), None)) for key in hashes]
     return sorted(refs, key=lambda ref: (ref.key.namespace, ref.key.name))
+
+
+def _may_leave_out(conn: psycopg.Connection[Any], refs: list[ObjectRef]) -> set[StorageKey]:
+    needed = {row[0] for row in conn.execute(objects_to_hold()).fetchall()}
+    return {ref.key for ref in refs if ref.key.namespace == NAMESPACE_ASSET_OBJECTS and may_be_left_out(ref.key.name)
+            and ref.key.name not in needed}
+
+
+def _absent(storage: StorageBackend, key: StorageKey) -> bool:
+    try:
+        return storage.stat(key) is None
+    except (OSError, StorageObjectError):
+        return False
 
 
 # -- archive ----------------------------------------------------------------------------------
@@ -454,6 +473,7 @@ def write_backup(
     originator: Optional[str],
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
     hooks: Optional[dict[str, Callable[[], None]]] = None,
+    without_recordings: bool = False,
 ) -> BackupResult:
     """Export ``library_id`` into a verified archive in ``dest_dir``; see the module docstring.
 
@@ -466,6 +486,7 @@ def write_backup(
     ``originator_refused`` and leaves no archive.
     ``hooks`` maps a phase name to a callable run when the backup reaches it
     (tests pause there).
+    ``without_recordings`` leaves out the sound files of Works.
     """
     if not is_library_id(library_id):
         raise ValueError("invalid library id")
@@ -476,7 +497,8 @@ def write_backup(
         path = os.path.join(dest_dir, f"{run_id}{BACKUP_EXTENSION}")
         try:
             result = _run(conn, conninfo, storage, library_id, run_id, path, prks_version=prks_version,
-                          originator=originator, lease_seconds=lease_seconds, hooks=hooks)
+                          originator=originator, lease_seconds=lease_seconds, hooks=hooks,
+                          without_recordings=without_recordings)
         except BaseException as exc:
             if isinstance(exc, BackupFailed):
                 reason, message = exc.reason, exc.message
@@ -515,7 +537,7 @@ def _check_originator(conn: psycopg.Connection[Any], library_id: str, originator
 
 def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, library_id: str,
          run_id: uuid.UUID, path: str, *, prks_version: str, originator: Optional[str], lease_seconds: int,
-         hooks: dict[str, Callable[[], None]]) -> BackupResult:
+         hooks: dict[str, Callable[[], None]], without_recordings: bool) -> BackupResult:
     def reach(phase: str) -> None:
         hook = hooks.get(phase)
         if hook is not None:
@@ -532,7 +554,7 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as raw:
         manifest = _write_archive(conn, storage, library_id, raw, prks_version=prks_version, lease=lease,
-                                  reach=reach)
+                                  reach=reach, without_recordings=without_recordings)
         # Only now is the ZIP complete: closing it wrote the central directory.
         raw.flush()
         fsync_open_file(raw.fileno())
@@ -545,13 +567,14 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
     with conn.transaction():
         enter_library(conn, library_id)
         _check_originator(conn, library_id, originator)
-        if conn.execute(_PUBLISH_SQL, (size, sha256, run_id)).rowcount != 1:
+        if conn.execute(_PUBLISH_SQL, (size, sha256, len(manifest["left_out"]), run_id)).rowcount != 1:
             raise BackupFailed("lease_lost", "The backup run lost its lease.")
     return BackupResult(run_id=run_id, path=path, size=size, sha256=sha256, manifest=manifest)
 
 
 def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, library_id: str, raw: IO[bytes], *,
-                   prks_version: str, lease: _Lease, reach: Callable[[str], None]) -> dict[str, Any]:
+                   prks_version: str, lease: _Lease, reach: Callable[[str], None],
+                   without_recordings: bool) -> dict[str, Any]:
     """Write every member and the manifest, and close the ZIP (its central directory) into ``raw``."""
     with zipfile.ZipFile(raw, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
         table_entries: dict[str, dict[str, Any]] = {}
@@ -590,16 +613,26 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
                                              lease.tick)
                 identity_entries[kind] = {"rows": int(count_row[0]), "size": size, "sha256": sha256}
             refs = _object_refs(conn, library_id)
+            may_leave = _may_leave_out(conn, refs) if without_recordings else set[StorageKey]()
+            recorded = left_out.recorded(conn.execute, library_id)
         reach(PHASE_OBJECTS)
         object_entries: dict[str, dict[str, Any]] = {}
+        left_out_entries: dict[str, dict[str, Any]] = {}
         for ref in refs:
+            lease.tick()
+            known = recorded.get(ref.key)
+            if known is not None and _absent(storage, ref.key):
+                left_out_entries[str(ref.key)] = {"size": known.size, "sha256": known.sha256}
+                continue
+            if ref.key in may_leave and ref.size is not None and ref.sha256 is not None:
+                left_out_entries[str(ref.key)] = {"size": ref.size, "sha256": ref.sha256}
+                continue
             size, sha256 = _write_member(archive, ref.member, lambda out, r=ref: _copy_object(storage, r, out),
                                          lease.tick)
             if (ref.size is not None and size != ref.size) or (ref.sha256 is not None and sha256 != ref.sha256):
                 raise BackupFailed("object_changed",
                                    f"The stored object {ref.key} does not match its catalogue entry.")
             object_entries[str(ref.key)] = {"size": size, "sha256": sha256}
-            lease.tick()
         assert version is not None and created_at is not None
         manifest: dict[str, Any] = {
             "format": FORMAT_ID,
@@ -615,6 +648,7 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
             "identities": identity_entries,
             "tables": table_entries,
             "objects": object_entries,
+            "left_out": left_out_entries,
         }
         payload = json.dumps(manifest, sort_keys=True, indent=1, ensure_ascii=False).encode("utf-8")
         _write_member(archive, MANIFEST_NAME, lambda out: out.write(payload))

@@ -198,7 +198,7 @@ class ContractCheckTests(unittest.TestCase):
 
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:
         self.check.wrap(RouteTable(ROUTES))
-        restored = _json(200, {"status": "restored", "epoch": 7, "objects_held": 0, "warnings": []})
+        restored = _json(200, {"status": "restored", "epoch": 7, "objects_held": 0, "files_left_out": 0, "warnings": []})
         restore = next(r for r in ROUTES if r.method == "POST" and r.pattern == "/api/backups/restore")
         self.check.check(restore, _request(), restored)
         self.assertEqual([v for v in self.check.violations if "header" in v], [],

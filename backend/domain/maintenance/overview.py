@@ -10,7 +10,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 
 _LAST_BACKUP_SQL: LiteralString = """
-SELECT b.started_at, u.display_name
+SELECT b.started_at, b.left_out_files, u.display_name
   FROM prks.backup_runs b
   LEFT JOIN prks.users u ON u.id = b.requested_by
  WHERE b.library_id = %(library_id)s AND b.state = 'published'
@@ -32,6 +32,16 @@ SELECT (SELECT count(*) FROM prks.works WHERE library_id = %(library_id)s) AS wo
            WHERE library_id = %(library_id)s AND object_locator IS NOT NULL) AS objects) AS pdf_files,
        (SELECT count(*) FROM prks.persons WHERE library_id = %(library_id)s) AS persons,
        (SELECT count(*) FROM prks.annotations WHERE library_id = %(library_id)s) AS annotations
+"""
+
+# What a backup without recordings leaves out (backup._may_leave_out).
+_RECORDINGS_SQL: LiteralString = """
+SELECT count(*) AS files, COALESCE(sum(byte_size), 0)::bigint AS bytes FROM (
+  SELECT DISTINCT a.storage_locator, a.byte_size
+    FROM prks.assets a
+   WHERE a.library_id = %(library_id)s AND a.kind = 'media_file' AND a.storage_locator IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM prks.left_out_objects l
+                      WHERE l.library_id = a.library_id AND l.name = a.storage_locator)) AS recordings
 """
 
 # The newest date of the records that a restore replaces.
@@ -98,11 +108,15 @@ def library_overview(db: Database, ctx: RequestContext) -> dict[str, Any]:
         last = scope.execute(_LAST_BACKUP_SQL).fetchone()
         contents = scope.execute(_CONTENTS_SQL).fetchone()
         changed = scope.execute(_LAST_CHANGE_SQL).fetchone()
+        recordings = scope.execute(_RECORDINGS_SQL).fetchone()
+        assert recordings is not None
         assert contents is not None and changed is not None
         return {
             "last_backup": None if last is None else {
-                "created_at": _iso(last["started_at"]), "created_by": last["display_name"]},
+                "created_at": _iso(last["started_at"]), "created_by": last["display_name"],
+                "left_out_files": last["left_out_files"]},
             "library": {**contents, "changed_at": _iso(changed["changed_at"])},
+            "recordings": dict(recordings),
         }
 
     return library_query(db, ctx, read, capability=Capability.ADMIN_LIBRARY)
