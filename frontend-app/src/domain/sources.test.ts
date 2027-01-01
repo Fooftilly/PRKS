@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 /** The server reads the same file (tests/test_sources.py). */
 import known from '../../../tests/fixtures/sources.json'
 import { SOURCES } from './generated/sources'
-import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, readWrittenSource, sourceOf, sourcePage, sourcePlayer } from './sources'
+import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, readWrittenSource, sourceHost, sourceOf, sourcePage, sourcePlayer } from './sources'
 import { isPlayerAddress, readVideo, videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from './video-sites'
 
 /** The second one has everything that the first adapter does not. */
@@ -51,6 +51,11 @@ describe('the outside sources', () => {
     expect([videoTakesStart('lantern'), videoKeepsDocType('lantern'), videoSiteHost('lantern')]).toEqual([false, false, 'lantern.example'])
     expect(isPlayerAddress('https://view.lantern.example/moth')).toBe(true)
     expect(videoSiteInText('archive')).toBe('the Internet Archive')
+  })
+
+  it('names the host of the page that an identifier has', () => {
+    const volumes = sourceOf('hathitrust')!
+    expect([sourceHost(volumes), sourceHost(volumes, sourcePage(volumes, '001509778'))]).toEqual(['babel.hathitrust.org', 'catalog.hathitrust.org'])
   })
 
   it('knows an item that nothing can play', () => {
