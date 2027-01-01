@@ -235,26 +235,29 @@ def _takes_all(selector: dict[str, Any]) -> bool:
             and selector.get("region") in (None, "full") and str(selector.get("rotation") or "0") == "0")
 
 
-def _picture(value: object) -> dict[str, Any]:
-    """The picture of an annotation. Of several to choose from, the library shows the first."""
+def _picture(value: object) -> tuple[dict[str, Any], list[str]]:
+    """The picture of an annotation, and its terms with those around it. Of several to choose from, the library shows the first."""
     body = _dict(next(iter(_list(value)), None))
     kind = str(body.get("type") or body.get("@type") or "")
     if kind == "oa:Choice":
-        return _picture(body.get("default"))
-    if kind == "Choice":
-        return _picture(body.get("items"))
-    if kind == "SpecificResource":
-        return _picture(body.get("source")) if all(map(_takes_all, map(_dict, _list(body.get("selector"))))) else {}
-    return body
+        inner = body.get("default")
+    elif kind == "Choice":
+        inner = body.get("items")
+    elif kind == "SpecificResource":
+        inner = body.get("source") if all(map(_takes_all, map(_dict, _list(body.get("selector"))))) else None
+    else:
+        return body, _statements(body)
+    picture, terms = _picture(inner)
+    return picture, [*_statements(body), *terms]
 
 
-def _bodies(canvas: dict[str, Any]) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
-    """The pictures of the page, each with the annotation that puts it there."""
+def _bodies(canvas: dict[str, Any]) -> Iterator[tuple[dict[str, Any], list[str], dict[str, Any]]]:
+    """The pictures of the page, each with its terms and the annotation that puts it there."""
     for image in map(_dict, _list(canvas.get("images"))):
-        yield _picture(image.get("resource")), image
+        yield *_picture(image.get("resource")), image
     for page in map(_dict, _list(canvas.get("items"))):
         for annotation in map(_dict, _list(page.get("items"))):
-            yield _picture(annotation.get("body")), annotation
+            yield *_picture(annotation.get("body")), annotation
 
 
 _PART = re.compile(r"xywh=(pixel:|percent:)?" + ",".join([r"(\d{1,9}(?:\.\d{1,9})?)"] * 4))
@@ -280,7 +283,7 @@ def _covers(annotation: dict[str, Any], canvas: dict[str, Any]) -> bool:
 
 
 def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
-    for body, annotation in _bodies(canvas):
+    for body, terms, annotation in _bodies(canvas):
         if not _covers(annotation, canvas):
             continue
         kind = str(body.get("type") or body.get("@type") or "Image")
@@ -296,7 +299,7 @@ def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
                         height=_whole(body.get("height")) or _whole(canvas.get("height")),
                         small=_address(next(iter(_list(canvas.get("thumbnail"))), None)), canvas=canvas_id if outbound.url_fits(canvas_id) else "",
                         canvas_width=_whole(canvas.get("width")), canvas_height=_whole(canvas.get("height")),
-                        rights=_strictest([*_statements(canvas), *_statements(annotation), *_statements(body)]))
+                        rights=_strictest([*_statements(canvas), *_statements(annotation), *terms]))
     return None
 
 
