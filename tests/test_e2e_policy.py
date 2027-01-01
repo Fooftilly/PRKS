@@ -2982,7 +2982,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
                     # First wait() simulates Ctrl+C; later waits (tree cleanup)
                     # must still reap so we do not leave a zombie looking "alive".
                     if not self._raised_interrupt:
-                        ready = wait_until(pid_path.is_file, timeout_s=10.0)
+                        ready = wait_until(lambda: pid_path.is_file() and pid_path.stat().st_size > 0, timeout_s=10.0)
                         if not ready:
                             raise AssertionError("supervised child never wrote pid")
                         self._raised_interrupt = True
@@ -3027,7 +3027,7 @@ class RunnerSelectionIntegrationTests(unittest.TestCase):
             )
             try:
                 self.assertTrue(
-                    wait_until(pid_path.is_file, timeout_s=10.0),
+                    wait_until(lambda: pid_path.is_file() and pid_path.stat().st_size > 0, timeout_s=10.0),
                     "SIGTERM-case supervised child never wrote pid",
                 )
                 child_pid = int(pid_path.read_text(encoding="utf-8").strip())

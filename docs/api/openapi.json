@@ -41320,7 +41320,9 @@
               "lent",
               "closed",
               "no_pdf",
-              "not_by_program"
+              "not_by_program",
+              "not_public",
+              "issue"
             ],
             "title": "Why Not",
             "type": "string"
