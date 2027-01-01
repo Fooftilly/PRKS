@@ -70,6 +70,14 @@ const wanted = shallowRef(props.found ?? null)
 const end = new AbortController()
 let reading: Promise<void> | null = null
 let finding: Promise<void> | null = null
+/** Counts restored backups. Each can change the texts without a newer revision. */
+let restored = 0
+const stopListening = window.prksBrowserScope?.subscribe?.((event) => {
+  if (event.type !== 'epoch') return
+  restored += 1
+  texts.clear()
+  if (props.shown) void read()
+})
 const state = () => `${id.value} ${props.page.transcription_revision}`
 const failure = (error: unknown) => (end.signal.aborted ? null : requestFailureText(error, () => t('pictures.text.notRead')))
 
@@ -86,7 +94,10 @@ async function readMissing(): Promise<void> {
       if (now !== asked) {
         again &&= asked === ''
         asked = now
-        for (const row of await readTranscriptions(props.workId, [id.value], end.signal)) keep(row)
+        const before = restored
+        const rows = await readTranscriptions(props.workId, [id.value], end.signal)
+        if (before === restored) rows.forEach(keep)
+        else asked = ''
       } else if (!again) {
         // This page can be gone from the file.
         putPages(props.workId, await readPages(props.workId))
@@ -113,6 +124,7 @@ function find(): Promise<void> {
 /** Keeps only the text that it opens: all of them together can be very long. */
 async function findWanted(): Promise<void> {
   notFound.value = null
+  const before = restored
   let best: { readonly row: PageTranscription; readonly rank: number; readonly text: string } | null = null
   try {
     for (let rest = props.pages.filter((page) => page.transcription_revision).map((page) => page.asset_id); rest.length && best?.rank !== 0;) {
@@ -130,7 +142,7 @@ async function findWanted(): Promise<void> {
   }
   wanted.value = null
   if (!best) return
-  keep(best.row)
+  if (before === restored) keep(best.row)
   query.value = best.text
   emit('open', best.row.asset_id)
   void nextTick(() => root.value?.querySelector('mark')?.scrollIntoView?.({ block: 'center' }))
@@ -143,7 +155,7 @@ watch([() => props.shown, state], ([shown]) => {
   if (shown) load()
 }, { immediate: true })
 watch(connected, (now) => { if (now && (notRead.value || notFound.value)) load() })
-onBeforeUnmount(() => end.abort())
+onBeforeUnmount(() => { end.abort(); stopListening?.() })
 /** What could not be read, while it is still of use. */
 const unread = computed(() => (missing(props.page) ? notRead.value : null) ?? notFound.value)
 
