@@ -1,0 +1,712 @@
+{
+ "complete": false,
+ "day": "2026-12-17",
+ "gaps": {
+  "capped": false,
+  "unfinished": 0,
+  "unread": 3237
+ },
+ "schema": "prks-ci-stats/v1",
+ "workflows": {
+  "actionlint.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 11,
+    "success": 245
+   },
+   "events": {
+    "pull_request": 255,
+    "push": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 256
+  },
+  "axe-playwright-advisory.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 1,
+    "success": 14
+   },
+   "events": {
+    "pull_request": 15
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 15
+  },
+  "codeql.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 42,
+    "success": 214
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 256
+  },
+  "cross-browser-smoke.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 3,
+    "success": 12
+   },
+   "events": {
+    "pull_request": 15
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 15
+  },
+  "dependency-review.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 2,
+    "success": 24
+   },
+   "events": {
+    "pull_request": 26
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 26
+  },
+  "deployment-validation.yml": {
+   "classes": {
+    "passed": 225
+   },
+   "conclusions": {
+    "cancelled": 70,
+    "failure": 48,
+    "success": 239
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 102
+   },
+   "jobs_read": 179,
+   "minutes_by_class": {
+    "passed": 554.7
+   },
+   "queue_s": {
+    "jobs": 737,
+    "mean": 76.4,
+    "p50": 32,
+    "p90": 219
+   },
+   "runner_minutes": 701.8,
+   "runs": 357
+  },
+  "dynamic/dependabot/update-graph": {
+   "classes": {},
+   "conclusions": {
+    "success": 1
+   },
+   "events": {
+    "dynamic": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 1
+  },
+  "e2e-classic-distribution-gate.yml": {
+   "classes": {
+    "passed": 182
+   },
+   "conclusions": {
+    "cancelled": 69,
+    "failure": 46,
+    "success": 196
+   },
+   "events": {
+    "pull_request": 310,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 165,
+   "minutes_by_class": {
+    "passed": 732.5
+   },
+   "queue_s": {
+    "jobs": 939,
+    "mean": 91.0,
+    "p50": 37,
+    "p90": 264
+   },
+   "runner_minutes": 1022.0,
+   "runs": 311
+  },
+  "e2e-coverage-map.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 13,
+    "success": 2
+   },
+   "events": {
+    "pull_request": 15
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 15
+  },
+  "e2e-gate.yml": {
+   "classes": {
+    "passed": 99
+   },
+   "conclusions": {
+    "cancelled": 88,
+    "failure": 49,
+    "success": 119
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 115,
+   "minutes_by_class": {
+    "passed": 2435.0
+   },
+   "queue_s": {
+    "jobs": 1273,
+    "mean": 121.1,
+    "p50": 54,
+    "p90": 343
+   },
+   "runner_minutes": 4083.5,
+   "runs": 256
+  },
+  "e2e-selection-accuracy.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 1
+   },
+   "events": {
+    "schedule": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 1
+  },
+  "e2e-selection-shadow.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 23,
+    "success": 232
+   },
+   "events": {
+    "pull_request": 255
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 255
+  },
+  "hypothesis-nightly.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 1
+   },
+   "events": {
+    "schedule": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 1
+  },
+  "integration-freshness.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 105,
+    "success": 251
+   },
+   "events": {
+    "pull_request": 344,
+    "push": 7,
+    "schedule": 5
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 356
+  },
+  "master-ci.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 1
+   },
+   "events": {
+    "schedule": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 1
+  },
+  "mutation-testing.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 13,
+    "success": 11
+   },
+   "events": {
+    "pull_request": 24
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 24
+  },
+  "performance-benchmarks.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 2,
+    "success": 11
+   },
+   "events": {
+    "pull_request": 13
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 13
+  },
+  "pg-stat-profile.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 13
+   },
+   "events": {
+    "pull_request": 13
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 13
+  },
+  "publish-wiki.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 4
+   },
+   "events": {
+    "push": 4
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 4
+  },
+  "release.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 20,
+    "success": 17
+   },
+   "events": {
+    "pull_request": 37
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 37
+  },
+  "review-aware-ci-resume.yml": {
+   "classes": {},
+   "conclusions": {
+    "failure": 22,
+    "skipped": 1613,
+    "success": 1346
+   },
+   "events": {
+    "schedule": 5,
+    "workflow_dispatch": 1,
+    "workflow_run": 2975
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 2981
+  },
+  "review-event-signal.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 675
+   },
+   "events": {
+    "pull_request_review": 675
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 675
+  },
+  "review-thread-signal.yml": {
+   "classes": {},
+   "conclusions": {
+    "skipped": 530,
+    "success": 418
+   },
+   "events": {
+    "pull_request_review_comment": 948
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 948
+  },
+  "scheduled-report.yml": {
+   "classes": {},
+   "conclusions": {
+    "skipped": 416,
+    "success": 4
+   },
+   "events": {
+    "workflow_run": 420
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 420
+  },
+  "schemathesis-mutations.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 23,
+    "success": 154
+   },
+   "events": {
+    "pull_request": 177
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 177
+  },
+  "schemathesis-readonly-pilot.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 18,
+    "success": 144
+   },
+   "events": {
+    "pull_request": 162
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 162
+  },
+  "screenshot-freshness.yml": {
+   "classes": {},
+   "conclusions": {
+    "success": 155
+   },
+   "events": {
+    "pull_request": 155
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 155
+  },
+  "sonarcloud.yml": {
+   "classes": {
+    "passed": 227
+   },
+   "conclusions": {
+    "cancelled": 29,
+    "success": 227
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 115,
+   "minutes_by_class": {
+    "passed": 200.3
+   },
+   "queue_s": {
+    "jobs": 116,
+    "mean": 81.8,
+    "p50": 46,
+    "p90": 231
+   },
+   "runner_minutes": 220.5,
+   "runs": 256
+  },
+  "static-analysis.yml": {
+   "classes": {
+    "passed": 205
+   },
+   "conclusions": {
+    "cancelled": 48,
+    "failure": 3,
+    "success": 205
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 115,
+   "minutes_by_class": {
+    "passed": 613.6
+   },
+   "queue_s": {
+    "jobs": 690,
+    "mean": 131.0,
+    "p50": 92,
+    "p90": 319
+   },
+   "runner_minutes": 796.7,
+   "runs": 256
+  },
+  "suppress-noisy-bot-comments.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 149,
+    "failure": 2,
+    "skipped": 1029,
+    "success": 2039
+   },
+   "events": {
+    "issue_comment": 1368,
+    "pull_request_review_comment": 1176,
+    "workflow_run": 675
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 3219
+  },
+  "test-gate.yml": {
+   "classes": {
+    "passed": 170
+   },
+   "conclusions": {
+    "cancelled": 117,
+    "failure": 54,
+    "success": 187
+   },
+   "events": {
+    "pull_request": 255,
+    "schedule": 1,
+    "workflow_dispatch": 102
+   },
+   "jobs_read": 180,
+   "minutes_by_class": {
+    "passed": 1253.4
+   },
+   "queue_s": {
+    "jobs": 1424,
+    "mean": 89.3,
+    "p50": 34,
+    "p90": 265
+   },
+   "runner_minutes": 2091.2,
+   "runs": 358
+  },
+  "visual-regression-pilot.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 33,
+    "success": 277
+   },
+   "events": {
+    "pull_request": 310
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 310
+  },
+  "zizmor.yml": {
+   "classes": {},
+   "conclusions": {
+    "cancelled": 11,
+    "success": 245
+   },
+   "events": {
+    "pull_request": 255,
+    "workflow_dispatch": 1
+   },
+   "jobs_read": 0,
+   "minutes_by_class": {},
+   "queue_s": {
+    "jobs": 0,
+    "mean": null,
+    "p50": null,
+    "p90": null
+   },
+   "runner_minutes": 0.0,
+   "runs": 256
+  }
+ }
+}
