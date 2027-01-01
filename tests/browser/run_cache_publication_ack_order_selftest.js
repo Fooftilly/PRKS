@@ -18,6 +18,7 @@ require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/work-notes-state.js');
 require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
+require('../../frontend/js/work-metadata-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const WORK = 'W-1';
@@ -627,7 +628,32 @@ async function aReadJoinedToARefreshDuringItsDropIsCached() {
     }
 }
 
+/* A changed status makes the counts of every Folder wrong. An answer with the
+ * old counts, which another tab asked for before, never brings them back, also
+ * when the cache holds no list, or one without counts. */
+async function oldStatusCountsStayAway() {
+    const path = '/api/folders';
+    const row = { id: 'F1', title: 'One' };
+    for (const held of [null, [row]]) {
+        const world = await browser();
+        world.server.routes[path] = [Object.assign({ status_counts: { Planned: 1 } }, row)];
+        const a = world.fastTab();
+        if (held) await a.cache.putList('folders:index', held, '');
+        const b = world.slowTab();
+        const reading = b.offline.readThroughList('folders:index', path);
+        await settle();
+        assert.equal(world.server.held.length, 1);
+        assert.equal(await a.offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: WORK,
+            field: 'status', value: 'Completed', server_revision: 2, changed: true }, null), true);
+        await world.release();
+        await reading;
+        const now = await b.cache.getList('folders:index');
+        assert.deepEqual(now ? now.value : null, held);
+    }
+}
+
 async function main() {
+    await oldStatusCountsStayAway();
     await entityPatchSurvivesAnOlderRead();
     await refusalDoesNotDependOnReadOrder();
     await listPatchSurvivesAnOlderRead();
