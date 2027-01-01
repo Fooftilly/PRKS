@@ -4,7 +4,7 @@
  * Markdown becomes HTML by the rules of the notes, sanitizer included, and
  * `openSection` then makes each allowed element of it again, as for a book.
  */
-import type { Token } from 'marked'
+import type { Token, Tokens } from 'marked'
 import { mathToMarkup } from '../../note-markdown/math'
 import { noteBlocks, renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
@@ -62,6 +62,13 @@ const wordsOf = (tokens: readonly Token[]): string => tokens.map((token) => {
   if (token.type === 'codespan' || token.type === 'escape') return token.text
   return 'tokens' in token && token.tokens ? wordsOf(token.tokens) : decoded(String('text' in token ? token.text : token.raw))
 }).join('')
+
+/** The blocks of a text in their order, also those in a quotation or a list. */
+const blocksOf = (tokens: readonly Token[]): Token[] => tokens.flatMap((token) => [
+  token,
+  ...(token.type === 'blockquote' ? blocksOf(token.tokens ?? []) : []),
+  ...(token.type === 'list' ? (token as Tokens.List).items.flatMap((item) => blocksOf(item.tokens)) : []),
+])
 
 /** A line in pieces that end with a space where there is one, never between the two halves of one sign. */
 function pieces(line: string, size: number): string[] {
@@ -132,7 +139,7 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     const { lexer, definitions: definitionsOf } = noteBlocks()
     const tokens = lexer.blockTokens(own)
     definitions.push(definitionsOf(tokens))
-    return { lexer, tokens }
+    return { lexer, tokens: blocksOf(tokens) }
   })
   const links: typeof read[number]['lexer']['tokens']['links'] = Object.assign({}, ...read.map(({ lexer }) => lexer.tokens.links).reverse())
   /** In each part, for each heading in its order: whether it is Markdown, and not HTML. */
@@ -245,7 +252,7 @@ function markdownBook(text: string) {
       const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
       const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
       const mine = contents.filter(({ part }) => part === number)
-      nameHeadings([...read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)')], mine, written[number] ?? [])
+      nameHeadings([...read.querySelectorAll('h1, h2, h3, h4, h5, h6')], mine, written[number] ?? [])
       for (const link of parts.length > 1 ? read.querySelectorAll('a[href^="#"]') : []) {
         const address = link.getAttribute('href')!
         const id = idOf(address)
