@@ -629,11 +629,13 @@ CASES.update({
     "GET /api/highlights": (
         Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
         Case(query={"q": "@pdfwork.name"}, shows="@pdfwork.annotation"),
+        Case(query={"search": "@pdfwork.name"}, shows="@pdfwork.annotation"),
         Case(query={"folder_id": "@folder"}, shows="@pdfwork.annotation",
              setup=_link("PATCH", "/api/works/@pdfwork", {"folder_id": "@folder"})),
         Case(query={"project_id": "@project"}, shows="@pdfwork.annotation",
              setup=_link("POST", "/api/projects/@project/links", {"target": {"type": "work", "id": "@pdfwork"}}))),
     "GET /api/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
+    "GET /api/search/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -942,8 +944,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "query.folder_id": (200, None),
         "query.project_id": (200, None),
         "query.q": (200, None),
+        "query.search": (200, None),
         "query.work_id": (200, None),
     },
+    "GET /api/search/notes": {"query.q": (200, None)},
     "GET /api/notes": {"query.q": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
@@ -1126,7 +1130,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
     "/api/dictionaries": ("",), "/api/dictionaries/word": ("?text=Xlib",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/map-places": ("",), "/api/backups": ("",),
+    "/api/highlights": ("", "?q=Xlib", "?search=!h%20Xlib"), "/api/search/notes": ("?q=Xlib", "?q=!n%20Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/map-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
