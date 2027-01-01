@@ -121,7 +121,7 @@ Video changes apply separately. Use the arrows to move a video, the pencil to re
 
 ## Pinned places
 
-Choose the pin beside the title of a folder, Project, Saved View, person, playlist or file. The place then stands under **Pinned** at the top of the sidebar, and on a phone at the top of **More**. Drag a place to change the order, or use **Move up** and **Move down** in its “…” menu. Pins are yours: they are the same on all your devices, other members do not see them, and a backup holds them.
+Choose the pin beside the title of a folder, Project, Saved View, person, playlist or file. The place then stands under **Pinned** at the top of the sidebar, and on a phone at the top of **More**. Drag a place to change the order, or use **Move up** and **Move down** in its “…” menu. A folder or Project with its own color and symbol shows them here too. Pins are yours: they are the same on all your devices, other members do not see them, and a backup holds them.
 
 ## Saved workspaces
 

@@ -357,7 +357,7 @@ watch(project, refreshIcons, { flush: 'post' })
                 <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
                 {{ project.title }}
               </h1>
-              <PinButton type="project" :id="project.id" :title="project.title" />
+              <PinButton type="project" :id="project.id" :title="project.title" :record="project" />
             </div>
             <PrksRelSummary :parts="summaryParts" />
           </div>
