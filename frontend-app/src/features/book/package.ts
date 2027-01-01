@@ -61,9 +61,15 @@ export function decoded(bytes: Uint8Array): string {
   }
 }
 
-async function xml(zip: Zip, name: string): Promise<Document> {
-  const text = decoded(await zip.bytes(name, MOST_XML))
+/** The text of a file of the book, which may name its document type but declare nothing of its own (`docs/secure-coding.md`). */
+export function undeclared(bytes: Uint8Array): string {
+  const text = decoded(bytes)
   if (/<!\s*(?:ENTITY|DOCTYPE[^>[]*\[)/i.test(text)) throw new BookProblem('damaged')
+  return text
+}
+
+async function xml(zip: Zip, name: string): Promise<Document> {
+  const text = undeclared(await zip.bytes(name, MOST_XML))
   const read = new DOMParser().parseFromString(text, 'application/xml')
   if (read.querySelector('parsererror')) throw new BookProblem('damaged')
   return read

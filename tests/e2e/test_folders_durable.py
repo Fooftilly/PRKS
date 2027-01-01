@@ -697,7 +697,36 @@ class DragFilesTests(unittest.TestCase):
         books.wait_for(state='detached')
         page.context.set_offline(False)
         books.wait_for(timeout=30000)
-        self.assertEqual(books.inner_text(), '1 completed, 2 not started')
+        text = books.locator('xpath=preceding-sibling::*[@data-shelf-text]')
+        self.assertEqual(text.inner_text(), '1 completed, 2 not started')
+        # A narrow pane has no room for the picture, and still tells the numbers.
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.evaluate("() => prksNavigate('#/folders')")
+        books.wait_for(state='hidden')
+        self.assertIn('1 completed, 2 not started', text.locator('xpath=ancestor::a').aria_snapshot())
+
+    def test_the_shelf_follows_a_change_of_many_files_that_ended_after_its_page_was_left(self):
+        from playwright.sync_api import expect
+        page = self.page
+        text = page.locator(f'.prks-tile--main .prks-folder-tree__row[data-folder-id="{self.ids["home"]}"] [data-shelf-text]')
+        page.evaluate("id => prksNavigate('#/folders/' + id)", self.ids['home'])
+        self.card('one').wait_for()
+        page.evaluate("""id => {
+            const ask = window.fetch;
+            window.fetch = async (...sent) => {
+                const url = new URL(sent[0].url || sent[0], location.href);
+                if (url.pathname === '/api/works/bulk') await new Promise(resolve => { window.__release = resolve; });
+                return ask(...sent);
+            };
+            prksWorkSelectionEnter();
+            prksWorkSelectionToggle(id);
+            window.__done = prksWorkSelectionSubmitPayload({ work_ids: [id], action: 'set_status', status: 'Completed' });
+        }""", self.ids['one'])
+        page.wait_for_function('() => window.__release')
+        page.evaluate("() => prksNavigate('#/folders')")
+        expect(text).to_have_text('3 not started')
+        page.evaluate('() => { window.__release(); return window.__done; }')
+        expect(text).to_have_text('1 completed, 2 not started')
 
     def test_the_shelf_follows_a_status_that_changed_while_the_library_loaded(self):
         from playwright.sync_api import expect
@@ -726,7 +755,7 @@ class DragFilesTests(unittest.TestCase):
         }""", self.ids['one'])
         self.assertEqual(saved, ['saved', 0])
         page.evaluate('() => window.__release()')
-        expect(books).to_have_text('1 completed, 2 not started')
+        expect(books.locator('xpath=preceding-sibling::*[@data-shelf-text]')).to_have_text('1 completed, 2 not started')
 
     def test_the_tree_scrolls_near_its_edge(self):
         page = self.page

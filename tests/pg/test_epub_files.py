@@ -110,6 +110,13 @@ class EpubFileTests(ServerApiTestCase):
         self.operation("DELETE_PDF_ANNOTATION", named, 0)
         self.assertEqual(self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"], [])
 
+    def test_a_passage_of_a_section_that_no_book_has_is_refused(self) -> None:
+        for section in (2000, 3_000_000_000):
+            with self.subTest(section=section):
+                refused = self.refused(self.capture(page_index_start=section, page_index_end=section), 400)
+                self.assertEqual(refused["code"], "page_out_of_range")
+        self.assertEqual(self.ok(self.get(f"/api/works/{self.work}/passages")), [])
+
     def test_a_passage_names_its_printed_page_and_its_chapter(self) -> None:
         self.assertEqual((self.pages()["page_count"], self.pages()["page_labels"]), (None, []))
         made = self.ok(self.capture(), 201)

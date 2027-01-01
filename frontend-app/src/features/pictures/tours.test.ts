@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path = '', query = ''] = String(url).split('?')
-    if (path.endsWith('/picture')) return json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'none', has_copy: false })
+    if (path.endsWith('/picture')) return json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames: 1, place: 'none', has_copy: false })
     const one = { method: init.method ?? 'GET', path, query, body: typeof init.body === 'string' ? JSON.parse(init.body) as Asked['body'] : {} as Asked['body'] }
     if (!path.includes('/tours/')) return json({ transcriptions: [] })
     asked.push(one)
@@ -319,9 +319,9 @@ describe('a tour through pictures', () => {
     }
     await press(pane, `[data-tour="${ID}"]`)
     await press(pane, '[data-step-at="2"] [data-step-edit]')
-    change([step('B', 'Theirs'), one, two, one], 2)
+    change([one, two, one], 2)
     await fill(pane, 'Mine')
-    expect(asked.at(-1)!.body.steps.map(({ title }) => title)).toEqual(['Theirs', 'One', 'Two', 'Mine'])
+    expect(asked.at(-1)!.body.steps.map(({ title }) => title)).toEqual(['One', 'Two', 'Mine'])
     change([one, two, one], 5)
     await flushPromises()
     await press(pane, '[data-step-at="0"] [data-step-edit]')
@@ -329,6 +329,53 @@ describe('a tour through pictures', () => {
     const before = asked.length
     await fill(pane, 'Mine')
     expect([asked.length, alert(pane)]).toEqual([before, expect.stringContaining('deleted')])
+  })
+
+  it('touches no step when somebody put an equal one into the tour', async () => {
+    const [one, two] = [step('A', 'One'), step('B', 'Two')]
+    const pane = await open([tour([two, one])])
+    const change = (next: TourStep[], revision: number) => {
+      kept = { tours: [tour(next, { revision })], changes: revision }
+      takeTours(pane.props('workId'), kept)
+    }
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="1"] [data-step-edit]')
+    change([one, two, one], 2)
+    await fill(pane, 'Mine')
+    expect([asked, alert(pane)]).toEqual([[], expect.stringContaining('meanwhile')])
+    expect((pane.get('[data-tour-title]').element as HTMLInputElement).value).toBe('Mine')
+    await fill(pane, 'Mine')
+    expect(asked.at(-1)!.body.steps.map(({ title }) => title)).toEqual(['One', 'Two', 'One', 'Mine'])
+
+    change([two, one], 5)
+    await flushPromises()
+    vi.stubGlobal('prksConfirmDestructive', async () => {
+      change([two, step('A', 'Renamed')], 6)
+      return true
+    })
+    const before = asked.length
+    await press(pane, '[data-step-at="1"] [data-step-delete]')
+    expect([asked.length, alert(pane)]).toEqual([before, expect.stringContaining('Nothing was deleted')])
+  })
+
+  it('leaves the view alone when the tour ends before the picture is ready', async () => {
+    const pane = await open([tour([step('B', 'One'), step('B', 'Two', { box: [0.5, 0.5, 0.9, 0.9] })])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    await pane.get('[data-tour-card]').trigger('keydown', { key: 'Escape' })
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect([current(pane), view.fill.mock.calls]).toEqual(['B', []])
+  })
+
+  it('shows the newest step when the first one still waits for the picture', async () => {
+    const pane = await open([tour([step('B', 'One'), step('B', 'Two', { box: [0.5, 0.5, 0.9, 0.9] })])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    await placed()
+    await press(pane, '[data-tour-next]')
+    await new Promise(requestAnimationFrame)
+    expect(view.fill.mock.calls).toEqual([[{ left: 0.5, top: 0.5, right: 0.9, bottom: 0.9 }]])
   })
 
   it('tells a name that another pane gave the tour, before it is replaced', async () => {

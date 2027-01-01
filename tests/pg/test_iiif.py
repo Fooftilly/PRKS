@@ -93,7 +93,7 @@ class IiifTests(ServerApiTestCase):
             picture = f"/api/assets/{answer['pages'][1]['asset_id']}/iiif-picture"
             self.user("Reader", library=self.lib, role="reader")
             self.cookies = self.session_cookie("Reader")
-            self.assertEqual(self.ok(self.get(picture))["levels"], 3)
+            self.assertEqual(self.ok(self.get(picture))["scales"], [1, 2, 4])
             self.assertEqual(self.get(picture + "/2/0/0").status, 200)
             self.assertEqual(self.ok(self.get(f"/api/works/{work}/iiif-search?q=arca"))["hits"][0]["match"], "arca")
             for method, path in (("POST", "/api/works/iiif-source"), ("PUT", f"/api/works/{work}/iiif-source"), ("PUT", picture + "/file")):
@@ -105,7 +105,7 @@ class IiifTests(ServerApiTestCase):
             _work, answer = self.add()
             picture = f"/api/assets/{answer['pages'][1]['asset_id']}/iiif-picture"
             self.assertEqual(self.ok(self.get(picture)), {
-                "width": 2600, "height": 3900, "tile": 1024, "levels": 3, "frames": 1, "place": "none", "has_copy": False})
+                "width": 2600, "height": 3900, "tile": 1024, "tile_height": 1024, "scales": [1, 2, 4], "frames": 1, "place": "none", "has_copy": False})
             tile = self.get(picture + "/0/2/3")
             self.assertEqual((tile.status, tile.header("Content-Type"), Image.open(io.BytesIO(tile.raw)).size),
                              (200, ["image/jpeg"], (552, 828)))

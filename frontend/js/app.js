@@ -654,6 +654,7 @@ async function prksRepaintAfterUndo(except) {
     const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
+        if (ctx.tabId !== except && !route) return prksRefreshFolderShelf(ctx);
         if (ctx.tabId === except || !route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') shown.push(prksReloadPlaylistDetail(ctx, route.params.playlistId));
