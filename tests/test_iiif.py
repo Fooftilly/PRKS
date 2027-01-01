@@ -87,6 +87,19 @@ class ManifestTests(unittest.TestCase):
         painted[1]["target"] = canvas
         self.assertEqual([page.image for page in iiif_manifest.read(halves).pages], [HOST + "/image/1"])
 
+    def test_a_page_that_shows_only_a_part_of_a_picture_is_no_page(self) -> None:
+        full = {"type": "ImageApiSelector", "region": "full", "size": "max", "rotation": "0"}
+        for selector, pages in (
+                (None, 1), (full, 1), ([full], 1), ({"type": "ImageApiSelector"}, 1),
+                ({**full, "region": "1000,0,1000,1000"}, 0), ({**full, "rotation": "90"}, 0), ({**full, "rotation": "!0"}, 0),
+                ({"type": "FragmentSelector", "value": "xywh=1000,0,1000,1000"}, 0), ({"type": "SvgSelector"}, 0), ("part", 0)):
+            with self.subTest(selector=selector):
+                manifest = manifest3(2)
+                annotation = manifest["items"][0]["items"][0]["items"][0]
+                annotation["body"] = {"type": "SpecificResource", "source": annotation["body"], **({"selector": selector} if selector else {})}
+                found = iiif_manifest.read(manifest)
+                self.assertEqual((len(found.pages), found.left_out), (1 + pages, 1 - pages))
+
     def test_the_terms_of_a_page_count_beside_those_of_its_source(self) -> None:
         closed = "http://rightsstatements.org/vocab/InC/1.0/"
 
