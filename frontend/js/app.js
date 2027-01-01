@@ -1074,13 +1074,15 @@ async function prksOfflineListFetch(listKey, path, signal, options) {
         return { value: null, source: 'unavailable', cachedAt: null };
     }
     const opts = options && typeof options === 'object' ? options : {};
-    return await prksOfflineReadList(listKey, path, {
+    const read = {
         signal: signal,
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
-        requestPolicy: Object.assign({}, opts.routeDisplay === true && { offlineFallback: true }, opts.fresh === true && { dedupe: false }),
-    });
+        requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,
+    };
+    if (opts.fresh === true) read.requestPolicy = Object.assign({}, read.requestPolicy, { dedupe: false });
+    return await prksOfflineReadList(listKey, path, read);
 }
 
 // Server projection bounds; keep aligned with backend/domain/research/research_graph.py.
