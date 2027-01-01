@@ -452,7 +452,7 @@
       "listCited_one": "Bibliography of the cited file ({{count}})",
       "listCited_other": "Bibliography of the cited files ({{count}})",
       "bibliography": "Bibliography",
-      "checking": "Reading what the note cites…",
+      "checking": "Reading what the text cites…",
       "incomplete": "These files have no author, year or title. Their citations have gaps.",
       "gap": "{{title}}: no {{missing}}",
       "author": "author",
@@ -466,7 +466,7 @@
       "saved": "Saved. Your browser has the file.",
       "offline": "PRKS does not answer. The citations need a connection.",
       "failed": "The document could not be made. Try again.",
-      "empty": "The note is empty."
+      "empty": "There is no text yet."
     },
     "helpTitle": "Notes help",
     "helpFallback": "Notes help: see wiki links [[...]] and [[pdf:...]].",
