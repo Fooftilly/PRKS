@@ -60,6 +60,7 @@
     "playFrom": "Play from {{time}}",
     "loading": "Opening the transcript…",
     "notRead": "The transcript could not be opened.",
+    "notAllRead": "Another transcript could not be opened. The words of your search may be in it.",
     "saving": "Saving the transcript…",
     "notSaved": "The transcript was not saved. Try again when PRKS is online.",
     "waits": "Not saved: {{name}}",

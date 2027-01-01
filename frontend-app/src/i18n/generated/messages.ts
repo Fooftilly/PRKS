@@ -4080,6 +4080,7 @@ export interface MessageParams {
   'sound.transcript.loading': never
   'sound.transcript.noHit': never
   'sound.transcript.none': never
+  'sound.transcript.notAllRead': never
   'sound.transcript.notDeleted': never
   'sound.transcript.notRead': never
   'sound.transcript.notSaved': never

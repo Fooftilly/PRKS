@@ -14,6 +14,7 @@ import { clock } from '../places/place'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { holdsPhrase, matchParts } from '../search/found-text'
 import { takeState } from './recordings'
+import { spanFinder, wholeText } from './transcript-find'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
 const props = defineProps<{
@@ -51,6 +52,8 @@ const lang = computed(() => languageOf(shown.value?.name ?? ''))
 const query = ref('')
 /** Texts of the search that wait for the transcript. */
 let wanted = props.found ?? null
+/** Those texts again, after one of the transcripts could not be read. */
+let unsure: typeof wanted = null
 const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 const notRead = ref<LiveText | null>(null)
@@ -78,17 +81,20 @@ watch([unsaved, opening], leave.sync)
 let reading = new AbortController()
 async function open(): Promise<void> {
   reading.abort()
-  notRead.value = null
   const wants = shown.value
-  if (!wants || isRead(wants)) return
+  if (!unsure) notRead.value = null
+  if (!wants || (isRead(wants) && !wanted)) return
+  notRead.value = null
+  unsure = null
   const { signal } = reading = new AbortController()
   /** Which text of the search it holds: the first ones say more. */
   const rank = (one: Transcript) => {
-    const keys = one.cues.map((cue) => nameFilterKey(cue.text))
+    const text = wholeText(one.cues)
+    const key = nameFilterKey(text)
     for (const [at, words] of (wanted ?? []).entries()) {
-      if (one.cues.some((cue) => holdsPhrase(cue.text, words))) return 3 * at
+      if (holdsPhrase(text, words)) return 3 * at
       // Inside other words, then in another order.
-      if (keys.some((key) => keyHas(key, nameFilterKey(words)))) return 3 * at + 1
+      if (keyHas(key, nameFilterKey(words))) return 3 * at + 1
       if (one.cues.some((cue) => nameMatches(cue.text, words))) return 3 * at + 2
     }
     return Infinity
@@ -96,14 +102,20 @@ async function open(): Promise<void> {
   try {
     let answer = await readTranscript(props.assetId, wants.id, signal)
     let best = rank(answer)
+    let missed = false
     // The search does not tell which transcript has its words.
     for (const { id } of wanted ? names.value.filter((one) => one.id !== wants.id) : []) {
       if (!best || signal.aborted) break
       const other = await readTranscript(props.assetId, id, signal).catch(() => null)
+      missed ||= !other
       if (other && rank(other) < best) [answer, best] = [other, rank(other)]
     }
     if (signal.aborted) return
     const words = wanted?.[Math.floor(best / 3)]
+    if (missed && best) {
+      unsure = wanted
+      notRead.value = () => t('sound.transcript.notAllRead')
+    }
     wanted = null
     read.value = answer
     query.value = words ?? query.value
@@ -125,17 +137,26 @@ onBeforeUnmount(() => {
   opening.value = null
 })
 
+function retry(): void {
+  wanted = unsure ?? wanted
+  void open()
+}
+
 function choice(id: string): void {
-  wanted = null
+  wanted = unsure = null
   chosen.value = id
 }
 
 // -- the list ---------------------------------------------------------------------------
 
 const search = computed(() => query.value.trim())
-const rows = computed(() => cues.value
-  .map((cue, at) => ({ cue, at }))
-  .filter(({ cue }) => !search.value || nameMatches(cue.text, search.value) || holdsPhrase(cue.text, search.value)))
+const spansOf = computed(() => spanFinder(cues.value))
+const rows = computed(() => {
+  const all = cues.value.map((cue, at) => ({ cue, at }))
+  if (!search.value) return all
+  const spans = spansOf.value(search.value)
+  return all.filter(({ cue, at }) => spans.has(at) || nameMatches(cue.text, search.value) || holdsPhrase(cue.text, search.value))
+})
 const now = computed(() => cueAt(cues.value, props.time))
 
 const rowOf = (at: number) => list.value?.querySelector<HTMLElement>(`[data-cue="${at}"]`) ?? null
@@ -276,7 +297,7 @@ async function undo(): Promise<void> {
     <p v-if="!names.length && !deleted" class="meta-row">{{ t('sound.transcript.none') }}</p>
     <p v-if="notRead" class="prks-status prks-status--danger sound-transcript__line" role="alert">
       {{ notRead() }}
-      <PrksButton size="sm" @click="open">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" @click="retry">{{ t('common.action.retry') }}</PrksButton>
     </p>
     <p v-else-if="shown && !cues.length" class="meta-row" role="status">{{ t('sound.transcript.loading') }}</p>
     <p v-if="search && cues.length" class="meta-row" role="status">{{ rows.length ? t('sound.transcript.count', { count: rows.length }) : t('sound.transcript.noHit') }}</p>

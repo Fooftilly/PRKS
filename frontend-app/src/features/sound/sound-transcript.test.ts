@@ -193,6 +193,33 @@ describe('the transcript of a recording', () => {
     expect(texts(await show({ found: ['art history'] }))).toEqual(['A course in art-history'])
   })
 
+  it('finds words that stand in two rows, and a word that is cut between them', async () => {
+    const cut = [{ text: 'chapter one over-' }, { text: 'all is long' }, { text: 'and ends' }].map((cue) => ({ at_ms: null, end_ms: null, ...cue }))
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: cut })
+    for (const [words, found] of [['overall', 2], ['one overall', 2], ['long and', 2], ['one overall is long and', 3]] as const) {
+      const page = await show({ found: [words] })
+      expect([words, texts(page)]).toEqual([words, cut.map(({ text }) => text).slice(words === 'long and' ? 1 : 0).slice(0, found)])
+      page.unmount()
+    }
+    const page = await show({ found: ['overall'] })
+    await page.get('.sound-transcript__find input').setValue('all long')
+    expect(texts(page)).toEqual(['all is long'])
+  })
+
+  it('offers to look again when the transcript that may have the words could not be read', async () => {
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Many brigantines' }] })
+    const usual = fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (String(url).includes('TR-B') ? json({}, 500) : usual(url, init)))
+    const page = await show({ found: ['brigantines'] })
+    expect(texts(page)).toHaveLength(3)
+    expect(page.get('[role="alert"]').text()).toContain('may be in it')
+    await press(page, 'Retry')
+    expect(page.find('[role="alert"]').exists()).toBe(true)
+    vi.stubGlobal('fetch', usual)
+    await press(page, 'Retry')
+    expect([texts(page), page.find('[role="alert"]').exists()]).toEqual([['Many brigantines'], false])
+  })
+
   it('shows the row of a phrase that is written with other signs', async () => {
     const page = await show({ found: ['says: "thirty"'] })
     expect(texts(page)).toEqual(['Later Đorđe says thirty.'])

@@ -25,14 +25,16 @@ function searchedWords(query: string): SearchedWord[] {
 // A letter of a script that writes no spaces.
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Khmer}]/u
 
+/** The words of `text` as keys, with one space between them: signs do not count. */
+export const wordsKey = (text: string): string => nameFilterKey(text).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()
+
 /** Whether `text` has the whole words of `phrase` in their order, as the server finds a phrase: signs do not count. */
 export function holdsPhrase(text: string, phrase: string): boolean {
-  const spaced = (value: string) => ` ${nameFilterKey(value).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `
-  const words = spaced(phrase).trim()
+  const words = wordsKey(phrase)
   if (!words) return false
   const letters = Array.from(words)
   const edge = (letter: string) => (NO_SPACES.test(letter) ? '' : ' ')
-  return keyHas(spaced(text), edge(letters[0]!) + words + edge(letters.at(-1)!))
+  return keyHas(` ${wordsKey(text)} `, edge(letters[0]!) + words + edge(letters.at(-1)!))
 }
 
 /** Where the first of `wanted` stands in a run of words. The run can be a whole text, if it is written without spaces. */
