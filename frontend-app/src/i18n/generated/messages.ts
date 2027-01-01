@@ -172,6 +172,7 @@ export interface MessageParams {
   'addSource.refused.video': { format: string | number }
   'addSource.refused.webPage': { format: string | number }
   'addSource.text.encoding': { encoding: string | number }
+  'addSource.text.sample': never
   'addSource.text.start': never
   'addSource.unknownAddress': { host: string | number }
   'addSource.withoutFile': never
