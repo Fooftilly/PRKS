@@ -186,6 +186,13 @@ class SaveTests(SourceTestCase):
         self.assertEqual(self.saved_from(work_id), {"source": "vault", "id": "abc.12", "url": "https://vault.example/id/abc.12",
                                                     "version": "", "rights": "Public domain"})
 
+    def test_a_recording_is_not_the_pdf_of_a_source(self) -> None:
+        item = self.ok(self.raw_upload(b"ID3\x04" + bytes(64), filename="talk.mp3", content_type="audio/mpeg"), 201)["item"]
+        for chosen in ({"work_id": self.work()}, {}):
+            with invented():
+                self.refused(self.import_item(item, saved_from=ABC, **chosen), 409, "PROCESSING_NOT_A_PDF")
+        self.ok(self.import_item(item), 201)
+
     def test_a_person_cannot_rename_the_source_of_a_downloaded_pdf(self) -> None:
         item = self.taken("k1")
         with invented():

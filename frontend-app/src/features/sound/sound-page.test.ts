@@ -146,6 +146,43 @@ describe('the page of a recording', () => {
     expect(saved).toEqual([[assetId, 61], [assetId, 71], [assetId, 1]])
   })
 
+  it('moves and takes a typed time only when the length is known', async () => {
+    readOnly.value = true
+    const saved: unknown[] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (...place: unknown[]) => saved.push(place), open: () => null })
+    const pane = show({ duration_ms: null, bars: null, byte_size: 300 * 1024 * 1024 })
+    const forward = () => pane.get<HTMLButtonElement>('[aria-label="Forward 10 seconds"]').element.disabled
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    expect([position(pane).attributes('aria-valuenow'), forward(), saved]).toEqual(['0', true, []])
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    const time = () => pane.get<HTMLInputElement>('[data-mark-time]').element.readOnly
+    expect(time()).toBe(true)
+    FakeAudio.last.duration = 600
+    FakeAudio.last.onloadedmetadata!()
+    await flushPromises()
+    expect([forward(), time()]).toEqual([false, false])
+    await position(pane).trigger('keydown', { key: 'End' })
+    expect(position(pane).attributes('aria-valuetext')).toBe('10:00 of 10:00')
+    await pane.get('[data-mark-time]').setValue('20:00')
+    await pane.get('.sound-marks__form').trigger('submit')
+    expect(pane.get('[role="alert"]').text()).toContain('10:00')
+    expect(requests).toEqual([])
+  })
+
+  it('keeps no place of a file that the player does not know yet', async () => {
+    const saved: number[] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (_id: string, view: { page: number }) => saved.push(view.page), open: () => null })
+    const pane = show({ duration_ms: null, bars: null, byte_size: 300 * 1024 * 1024 })
+    await press(pane, 'Play')
+    await press(pane, 'Forward 10 seconds')
+    await press(pane, 'Pause')
+    expect(saved).toEqual([])
+    FakeAudio.last.know(600)
+    FakeAudio.last.reach(10)
+    await press(pane, 'Forward 10 seconds')
+    expect(saved).toEqual([21])
+  })
+
   it('leaves another recording alone when the length of a followed link comes late', async () => {
     const say = vi.fn()
     vi.stubGlobal('prksAlertMessage', say)
@@ -472,6 +509,21 @@ describe('the page of a recording', () => {
     expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
     pane.unmount()
     expect([await assessDetailEditLeave(owner), pageLeaveGuard().held()]).toEqual([null, []])
+    delete window.prksConfirmUnsavedRouteLeave
+  })
+
+  it('asks before the pane drops a new mark that is on its way', async () => {
+    const owner = { tabId: 'main' }
+    const pane = show({ marks: [] }, null, owner)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    let fail!: (error: Error) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((_resolve, reject) => { fail = reject }))
+    await press(pane, 'Add mark')
+    expect(pageLeaveGuard().held()).toEqual(['detail-edit:main'])
+    expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    fail(new TypeError('Failed to fetch'))
+    await flushPromises()
+    expect(rows(pane)).toEqual(['Not saved: 0:00Retry'])
     delete window.prksConfirmUnsavedRouteLeave
   })
 

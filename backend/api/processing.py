@@ -561,7 +561,8 @@ ROUTES = (
                        "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that "
                        "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
-                       "(PROCESSING_OBJECT_MISSING).")},
+                       "(PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside "
+                       "source (PROCESSING_NOT_A_PDF).")},
         request=body(ProcessingItemImportRequest, "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )
