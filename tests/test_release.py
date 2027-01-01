@@ -602,6 +602,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self._needs("publish"), {"candidate", "gates", "image", "approval"})
         self.assertEqual(self.jobs["image"]["uses"], "./.github/workflows/image.yml")
         self.assertNotIn("grype", set().union(*(self._needs(name) for name in self.image["jobs"])))
+        self.assertEqual([name for name, job in self.image["jobs"].items() if job.get("continue-on-error")],
+                         ["grype"])
         condition = self.jobs["approval"]["if"]
         for part in ("github.event_name == 'workflow_dispatch'", "inputs.publish",
                      "needs.candidate.outputs.rehearsal == 'false'"):

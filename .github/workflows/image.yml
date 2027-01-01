@@ -291,8 +291,9 @@ jobs:
           if-no-files-found: error
 
   grype:
-    # Advisory: nothing needs this job, so a scanner failure cannot block or
-    # skip a release (SECURITY.md, Vulnerability Triage).
+    # Advisory (SECURITY.md, Vulnerability Triage). A caller sees one result for this
+    # whole workflow, so a scanner failure here must not fail it.
+    continue-on-error: true
     name: Grype scan of the SBOM (advisory, ${{ matrix.processor }})
     needs: test
     runs-on: ubuntu-24.04
