@@ -56,6 +56,15 @@ class EpubTests(unittest.TestCase):
             "two": f'<div role="doc-pagebreak">{words}</div><p>end</p>'})), 1000)
         self.assertEqual(found.text, f"one two three\n{words}\nend")
 
+    def test_what_the_book_hides_is_no_text_except_its_notes(self) -> None:
+        found = epub.extract_text(self.stored(book(sections={
+            "one": '<p>The one <span style="color: red; display : none">omitted <span>inner</span></span><span hidden="hidden">alternate</span>two</p>'
+                   '<div hidden=""><p>unseen</p><div>deep</div></div><p hidden="" style="display: block">shown</p><img hidden="" alt=""/><p>three</p>',
+            "two": '<aside epub:type="footnote" hidden="">The note.</aside><ol epub:type="endnotes" style="display:none"><li>Last</li></ol>'
+                   '<p style="/* display: none */ display: none !important; display: block">gone</p><p style="display: none; display: block">end</p>',
+            "three": "<html><body><p hidden>old<p>new</body></html>"})), 1000)
+        self.assertEqual(found.text, "The one two\nshown\nthree\nThe note.\nLast\nend\nnew")
+
     def test_a_long_text_is_cut_and_says_so(self) -> None:
         found = epub.extract_text(self.stored(book()), 50)
         self.assertEqual((len(found.text), found.truncated), (50, True))

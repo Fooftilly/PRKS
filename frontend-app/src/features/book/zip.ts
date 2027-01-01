@@ -19,6 +19,8 @@ interface Entry {
 }
 
 const MOST_ENTRIES = 50_000
+/** Bytes of the list of entries, which is read whole. */
+const MOST_LIST = 16 * 1024 * 1024
 /** The longest comment that can stand after the last record of an archive, and the record. */
 const TAIL = 65_557
 const LOCAL = 0x04034b50
@@ -41,7 +43,7 @@ export class Zip {
     const count = tail.getUint16(last + 10, true)
     const size = tail.getUint32(last + 12, true)
     const at = tail.getUint32(last + 16, true)
-    if (count > MOST_ENTRIES || at + size > file.size) throw new BookProblem('damaged')
+    if (count > MOST_ENTRIES || size > MOST_LIST || at + size > file.size) throw new BookProblem('damaged')
 
     const list = await view(file.slice(at, at + size))
     const names = new TextDecoder()

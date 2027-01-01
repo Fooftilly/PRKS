@@ -195,6 +195,8 @@ export class ProcessingQueue {
   private closed = false
   /** Items that left the queue while this page is open. */
   private readonly gone = new Set<string>()
+  /** Every item that a page of the queue listed. */
+  private readonly listed = new Set<string>()
   private readonly alike = new Map<string, readonly AlikeWork[]>()
 
   constructor(
@@ -254,9 +256,20 @@ export class ProcessingQueue {
   }
 
   /** An upload's answer. The queue can have shown, changed or imported its item before it came. */
-  private receive(item: ProcessingItem): void {
-    const shown = this.state.items.find((one) => one.id === item.id)
-    if (!this.gone.has(item.id) && !(shown && shown.revision >= item.revision)) this.place(item)
+  private async receive(item: ProcessingItem): Promise<void> {
+    const shown = (id: string) => this.state.items.find((one) => one.id === id)
+    let now = item
+    // Listed once and not any more: another tab took it, or it stands on a later page.
+    if (this.listed.has(item.id) && !this.gone.has(item.id) && !shown(item.id)) {
+      try {
+        now = await this.api.item(item.id)
+      } catch (error) {
+        noteFinalPrksTransportFailure(error)
+        return
+      }
+    }
+    const painted = shown(now.id)
+    if (!this.gone.has(now.id) && !(painted && painted.revision >= now.revision)) this.place(now)
   }
 
   private depart(departure: ProcessingDeparture): void {
@@ -373,6 +386,7 @@ export class ProcessingQueue {
         overtaken = !this.state.loaded
         return
       }
+      for (const one of page.items) this.listed.add(one.id)
       if (more) {
         const known = new Set(this.state.items.map((one) => one.id))
         this.state.items = [...this.state.items, ...page.items.filter((one) => !known.has(one.id))]
@@ -438,7 +452,7 @@ export class ProcessingQueue {
         const uploaded = await (file.size > LARGE_FILE_BYTES ? send() : this.write(send))
         this.epoch += 1
         if (this.closed) arrived.value += 1
-        this.receive(uploaded.item)
+        await this.receive(uploaded.item)
         const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
         const dup = uploaded.duplicates
