@@ -25,7 +25,7 @@ const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 1
 let time = 0
 /** The marks that the server holds. */
 let held: TimeMark[] = []
-const state = () => ({ changed: ++time, duration_ms: 3_012_000, marks: held, transcripts: [] })
+const state = () => ({ changed: ++time, cover: null, duration_ms: 3_012_000, marks: held, transcripts: [] })
 function kept(over: Partial<TimeMark>) {
   const one = mark(over)
   held = [...held.filter(({ id }) => id !== one.id), one].sort((a, b) => a.at_ms - b.at_ms)
