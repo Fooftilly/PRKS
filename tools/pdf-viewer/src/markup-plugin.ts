@@ -10,8 +10,8 @@ import { planJoin, type JoinPlan, type Marked, type Quad } from './markup-join';
 type MarkupTool = keyof typeof PRKS_TOOL_DEFAULTS;
 
 export interface PrksMarkupCapability {
-    /** Marks the selected text and selects the annotation that then holds it. */
-    markSelection(tool: MarkupTool): Promise<void>;
+    /** Marks the selected text. Unless `quiet`, it selects the annotation that then holds the text. */
+    markSelection(tool: MarkupTool, quiet?: boolean): Promise<void>;
 }
 
 export const PrksMarkupToken = createCapabilityToken<PrksMarkupCapability>('prks-markup', {
@@ -94,13 +94,17 @@ export const prksMarkupPlugin = (author: string | null, meanings: HighlightMeani
 
         return {
             api: {
-                async markSelection(tool) {
+                async markSelection(tool, quiet = false) {
                     const joined = join(tool);
-                    if (joined) return select(await joined);
+                    if (joined) {
+                        const held = await joined;
+                        if (!quiet) select(held);
+                        return;
+                    }
                     const annotation = ctx.get(AnnotationToken);
                     const { annotations } = await annotation.createFromSelection(tool, { clear: true });
                     const last = annotations[annotations.length - 1];
-                    if (last) annotation.selection.select([last.ref]);
+                    if (last && !quiet) annotation.selection.select([last.ref]);
                 },
             },
             connect: () => {

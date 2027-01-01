@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/G1XQ/fr00mJu1EYG2qisVJJ0f0Y</id>
+  <title>arXiv Query: search_query=&amp;id_list=2410.11112&amp;start=0&amp;max_results=10</title>
+  <updated>2026-12-31T20:13:03Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=&amp;start=0&amp;max_results=10&amp;id_list=2410.11112" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>10</opensearch:itemsPerPage>
+  <opensearch:totalResults>1</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2410.11112v5</id>
+    <title>Differentiable Weightless Neural Networks</title>
+    <updated>2025-03-02T17:48:06Z</updated>
+    <link href="https://arxiv.org/abs/2410.11112v5" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2410.11112v5" rel="related" type="application/pdf" title="pdf"/>
+    <summary>We introduce the Differentiable Weightless Neural Network (DWN), a model based on interconnected lookup tables. Training of DWNs is enabled by a novel Extended Finite Difference technique for approximate differentiation of binary values. We propose Learnable Mapping, Learnable Reduction, and Spectral Regularization to further improve the accuracy and efficiency of these models. We evaluate DWNs in three edge computing contexts: (1) an FPGA-based hardware accelerator, where they demonstrate superior latency, throughput, energy efficiency, and model area compared to state-of-the-art solutions, (2) a low-power microcontroller, where they achieve preferable accuracy to XGBoost while subject to stringent memory constraints, and (3) ultra-low-cost chips, where they consistently outperform small models in both accuracy and projected hardware area. DWNs also compare favorably against leading approaches for tabular datasets, with higher average rank. Overall, our work positions DWNs as a pioneering solution for edge-compatible high-throughput neural networks.</summary>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-10-14T21:43:48Z</published>
+    <arxiv:primary_category term="cs.LG"/>
+    <arxiv:journal_ref>International Conference on Machine Learning (ICML) 2024</arxiv:journal_ref>
+    <author>
+      <name>Alan T. L. Bacellar</name>
+    </author>
+    <author>
+      <name>Zachary Susskind</name>
+    </author>
+    <author>
+      <name>Mauricio Breternitz</name>
+    </author>
+    <author>
+      <name>Eugene John</name>
+    </author>
+    <author>
+      <name>Lizy K. John</name>
+    </author>
+    <author>
+      <name>Priscila M. V. Lima</name>
+    </author>
+    <author>
+      <name>Felipe M. G. França</name>
+    </author>
+  </entry>
+</feed>

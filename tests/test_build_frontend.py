@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ if str(ROOT) not in sys.path:
 from backend.runtime import frontend_inventory  # noqa: E402
 from scripts import build_classic_distribution, build_frontend, dependency_gate  # noqa: E402
 from scripts.ci.deploy_scope import image_sources  # noqa: E402
+from tests.e2e.axe_scan import AXE_JS  # noqa: E402
 
 
 def _stages(dockerfile: str) -> list[str]:
@@ -524,12 +526,11 @@ class CIFrontendBuildTests(unittest.TestCase):
         "e2e-classic-distribution-gate.yml": (
             "frontend-build", "worker-upgrade-rollback", "packaged-frontend", "packaged-smoke",
         ),
-        "axe-playwright-advisory.yml": ("axe-smoke",),
         "cross-browser-smoke.yml": ("browser-portability",),
         "performance-benchmarks.yml": ("benchmarks",),
         "e2e-coverage-map.yml": ("record",),
         "formal-dafny.yml": ("verify",),
-        "schemathesis-readonly-pilot.yml": ("publishers-get",),
+        "schemathesis-readonly.yml": ("publishers-get",),
         "schemathesis-mutations.yml": ("mutations",),
     }
 
@@ -539,6 +540,7 @@ class CIFrontendBuildTests(unittest.TestCase):
         key = next(step for step in steps if step.get("id") == "key")["run"]
         for flag in ("--fingerprint", "--node-version", "--outputs"):
             self.assertIn(f"python scripts/build_frontend.py {flag}", key)
+        self.assertIn(f'echo "{AXE_JS.relative_to(ROOT).as_posix()}"', key)
         restore = next(step for step in steps if step.get("id") == "restore")
         self.assertEqual(restore["with"]["key"], "frontend-build-v1-${{ steps.key.outputs.fingerprint }}")
         check = next(step for step in steps if step.get("id") == "restored")
@@ -619,6 +621,21 @@ class DockerfileFrontendBuildTests(unittest.TestCase):
         )
         for source in ("frontend-app", "tools", "scripts/build_frontend.py", "scripts/dependency_gate.py"):
             self.assertIn(source, image_sources(self.dockerfile))
+
+    def test_builder_has_every_module_the_build_scripts_import(self) -> None:
+        builder = next(stage for stage in self.stages if " AS frontend-builder" in stage.splitlines()[0])
+        with tempfile.TemporaryDirectory() as folder:
+            context = Path(folder)
+            modules = [rel for rel in image_sources(builder) if rel.endswith(".py")]
+            for rel in modules:
+                (context / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / rel, context / rel)
+            for script in ("scripts/build_frontend.py", "scripts/build_classic_distribution.py"):
+                with self.subTest(script=script):
+                    run = subprocess.run(
+                        [sys.executable, "-m", script.removesuffix(".py").replace("/", "."), "--help"],
+                        cwd=context, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_runtime_stage_has_no_node(self) -> None:
         runtime = self.stages[-1]

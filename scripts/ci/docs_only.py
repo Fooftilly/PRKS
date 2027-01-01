@@ -71,6 +71,7 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/releases.md",
     "docs/secure-coding.md",
     "docs/security-events.md",
+    "docs/wiki/Configuration-and-Operations.md",
     "docs/wiki/Research-Network.md",
     "docs/wiki/User-Guide.md",
     "docs/wiki/Workspace-Tabs-and-Split-View.md",

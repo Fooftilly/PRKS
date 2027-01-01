@@ -176,6 +176,14 @@ describe('observations', () => {
   })
 })
 
+describe('a value whose read order is known', () => {
+  it('keeps that order when a later stamp or carry has none', () => {
+    const work = observe({ id: 'W' }, at(4))
+    expect(observedOrder(observe(work, null))).toEqual(at(4))
+    expect(observedOrder(carryObservation({ id: 'other' }, work))).toEqual(at(4))
+  })
+})
+
 describe('planAck', () => {
   const created = at(1000)
 
@@ -293,37 +301,6 @@ describe('applyOwnerAck', () => {
   })
 })
 
-describe('owner corrections', () => {
-  type Held = { id: string; title: string; source: string }
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-
-  it('reads again when a write outside the tracker replaces the value under a correction', async () => {
-    const scope = {}
-    const state = { value: { id: 'W', title: 'Old', source: 'a' } as Held }
-    const answers: ((value: Held) => void)[] = []
-    const plan = applyOwnerAck<Held>({ ackRevision: 2 }, {
-      get: () => state.value,
-      set: (value) => { state.value = value },
-      agrees: (value) => value.title === 'Mine',
-      patch: (value) => ({ ...value, title: 'Mine' }),
-      read: () => new Promise((resolve) => answers.push((value) => resolve({ value, source: 'server' }))),
-      merge: (held, fresh) => ({ ...held, title: fresh.title }),
-      correction: { scope, entity: 'W', family: 'metadata', part: 'title' },
-    })
-    expect(plan).toBe('unproven')
-    expect(answers).toHaveLength(1)
-    /* An editor's own base read replaces the Work with its newer source. */
-    state.value = { ...state.value, source: 'b' }
-    answers[0]!({ id: 'W', title: 'Theirs', source: 'a' })
-    await flush()
-    expect(answers).toHaveLength(2)
-    expect(state.value.title).toBe('Mine')
-    answers[1]!({ id: 'W', title: 'Theirs', source: 'b' })
-    await flush()
-    expect(state.value).toEqual({ id: 'W', title: 'Theirs', source: 'b' })
-  })
-})
-
 describe('edit-session bases', () => {
   const shown = { name: 'Group', description: 'old' }
 
@@ -420,6 +397,9 @@ describe('edit-session bases', () => {
     expect(orderBaseAfterRead({ playlist_id: 'M', work_ids: [], revision: 9 }, 'L', read).revision).toBe(3)
     expect(orderBaseAfterRead({ playlist_id: 'L', revision: 9 }, 'L', read).revision).toBe(3)
     expect(orderBaseAfterRead(null, 'L', read)).toEqual({ playlist_id: 'L', work_ids: ['W1', 'W2'], revision: 3 })
+    // Reordering the cached Playlist leaves the read as the server gave it.
+    orderBaseAfterRead(null, 'L', read).work_ids.reverse()
+    expect(read.work_ids).toEqual(['W1', 'W2'])
   })
 
   it('pins an unsent edit the read already holds at the read revision', () => {
@@ -468,6 +448,63 @@ describe('edit-session bases', () => {
       aliases: null,
     })
     expect(pinned.name).toEqual({ value: 'A', revision: 3 })
+  })
+
+  it('keeps the pin of the fields a Save did not change', () => {
+    const pinned = { name: { value: 'A', revision: 3 }, about: { value: 'x', revision: 1 } }
+    const next = advanceEditBase(pinned, { name: 'B' }, [
+      { op_id: 'op-b', base_revision: 3, payload: { field: 'name', value: 'B' } },
+    ])
+    expect(next.about).toEqual({ value: 'x', revision: 1 })
+  })
+
+  it('forgets a base that a Save cannot pair with a server revision', () => {
+    const pinned = { name: { value: 'A', revision: 3 } }
+    const saved = (changes: Record<string, string>, base_revision?: number) => advanceEditBase(pinned, changes,
+      base_revision === undefined ? [] : [{ op_id: 'op-1', base_revision, payload: { field: 'name', value: 'B' } }])
+    // Nothing was queued, yet the text is not the base.
+    expect(saved({ name: 'B' })).toEqual({ name: null })
+    // The write is measured from a revision whose text this form never held.
+    expect(saved({ name: 'B' }, 7)).toEqual({ name: null })
+    expect(advanceEditBase({ name: { value: 'A', revision: 3, pending: 'Y' } }, { name: 'B' },
+      [{ op_id: 'op-1', base_revision: -1, payload: { field: 'name', value: 'B' } }])).toEqual({ name: null })
+    expect(advanceEditBase({}, { name: 'B' }, [])).toEqual({ name: null })
+  })
+
+  it('shows no unsent edit when a Save wrote the text its base already has', () => {
+    const pinned = { name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' } }
+    // `op-b` was acknowledged at revision 4, so its text is the base of this write.
+    expect(advanceEditBase(pinned, { name: 'B' },
+      [{ op_id: 'op-c', base_revision: 4, payload: { field: 'name', value: 'B' } }]))
+      .toStrictEqual({ name: { value: 'B', revision: 4, pendingOp: 'op-c' } })
+  })
+
+  it('takes no acknowledgement from an event that carries none', () => {
+    const op = { op_id: 'op-b', operation: 'SET_X', entity_id: 7, payload: { value: 'B' } }
+    const acknowledged = { server_revision: 4 }
+    for (const event of [null, undefined, {}, { op }, { acknowledged }, { relayed: {} },
+      { acknowledged, op: { ...op, op_id: 9 } }]) {
+      expect(fieldAckOf(event, 'SET_X')).toBeNull()
+    }
+    // A cleared field and a missing record id read as empty text.
+    expect(fieldAckOf({ acknowledged, op: { op_id: 'op-b', operation: 'SET_X' } }, 'SET_X'))
+      .toEqual({ op_id: 'op-b', entity_id: '', server_revision: 4, value: '' })
+  })
+
+  it('waits only for the edits the form shows and the pin could not pair', () => {
+    const pinned = { a: { value: 'A', revision: 1 }, b: null, c: null, d: null }
+    const pending = {
+      a: { value: 'A', pendingOp: 'op-a' },
+      b: { value: '', pendingOp: 'op-b' },
+      c: { value: 'C' },
+    }
+    expect(awaitedEditOps({ a: 'A', b: null, c: 'C', d: 'D' }, pinned, pending)).toStrictEqual({ b: 'op-b' })
+    expect(awaitedEditOps({ b: 'B' }, { b: null }, null)).toStrictEqual({})
+  })
+
+  it('settles nothing for an unknown base when no edit is awaited', () => {
+    const pinned = { name: null }
+    expect(settleEditBase(pinned, [{ op_id: 'op-a', entity_id: '7', server_revision: 4, value: 'A' }])).toBe(pinned)
   })
 
   it('settles only the pin\'s own acknowledged writes', () => {

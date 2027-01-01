@@ -1,5 +1,6 @@
 import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
+import type { AskText } from '../research-text/text-edit'
 import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail, ConceptParentChoice } from './types'
 
 /** Owning TabContext fields Concept intents need. Not a second route model. */
@@ -13,7 +14,8 @@ export interface ConceptIntents {
   create(initialName?: string): Promise<void>
   rename(concept: ConceptDetail): Promise<void>
   remove(concept: ConceptDetail): Promise<void>
-  editDefinition(concept: ConceptDetail): Promise<void>
+  /** `ask` shows the text in the page of the Concept. */
+  editDefinition(concept: ConceptDetail, ask: AskText): Promise<void>
   editAliases(concept: ConceptDetail): Promise<void>
   addParent(concept: ConceptDetail): Promise<void>
   removeParent(concept: ConceptDetail, parentId: string): Promise<void>
@@ -323,8 +325,7 @@ export function browserConceptIntents(
       }
     },
 
-    async editDefinition(concept) {
-      const current = () => ownsDetail(owner, generation, concept.id)
+    async editDefinition(concept, ask) {
       /* The base is read when the editor opens, with the text it shows, so a
        * Save measures this draft against what it was typed on rather than
        * against whatever another tab stored meanwhile (#568). */
@@ -352,16 +353,8 @@ export function browserConceptIntents(
       if (!ownsDetail(owner, generation, concept.id)) return
       let draft = session.value
       let notice = ''
-      let submitted = false
       for (;;) {
-        const next = await promptText(current, {
-          title: t('concepts.detail.definition'),
-          message: notice || t('concepts.dialog.markdown'),
-          defaultValue: draft,
-          multiline: true,
-          unsaved: submitted,
-          okLabel: t('common.action.save'),
-        }, submitted)
+        const next = await ask({ message: notice, defaultValue: draft, unsaved: !!notice })
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null) {
           // The page may still show text from before the editor opened.
@@ -383,7 +376,6 @@ export function browserConceptIntents(
         /* Changed in another tab or device since this editor opened. Keep the
          * draft, show what PRKS has now, and let the user decide: Save again
          * replaces that text deliberately, Cancel keeps it. */
-        submitted = true
         const fresh = await window.prksBeginConceptDefinitionEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
@@ -516,7 +508,8 @@ export function browserConceptIntents(
     create: (initialName?: string) => oneDialogPerOwner(owner, generation, () => create(initialName)),
     rename: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => rename(concept)),
     remove: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => remove(concept)),
-    editDefinition: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editDefinition(concept)),
+    editDefinition: (concept: ConceptDetail, ask: AskText) =>
+      oneDialogPerOwner(owner, generation, () => editDefinition(concept, ask)),
     editAliases: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editAliases(concept)),
     addParent: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => addParent(concept)),
     removeParent: (concept: ConceptDetail, parentId: string) =>

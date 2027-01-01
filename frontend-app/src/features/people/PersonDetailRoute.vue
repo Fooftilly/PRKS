@@ -14,6 +14,7 @@ import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
 import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
 import OnMapsSection from '../pictures/OnMapsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -456,7 +457,10 @@ useWorkCardCollection(worksHost, {
     />
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
-        <h1 class="prks-page-title">{{ displayName }}</h1>
+        <div class="prks-pin-title">
+          <h1 class="prks-page-title">{{ displayName }}</h1>
+          <PinButton type="person" :id="person.id" :title="displayName" />
+        </div>
         <PrksButton
           v-if="!showForm && person.works.length"
           icon="files"

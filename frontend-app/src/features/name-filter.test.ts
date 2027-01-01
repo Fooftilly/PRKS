@@ -33,6 +33,14 @@ describe('the authors of a file with some linked people', () => {
     expect(window.prksWholeAuthors!(work)).toBe('Ana Zec, Iva Kos')
     expect(window.prksWholeAuthors!({ ...work, source_kind: 'video' })).toBe('')
   })
+
+  it('names every person interviewed until an author is linked', () => {
+    const person = (role_type: string, display_name: string) => ({ role_type, display_name })
+    const author_text = 'Zec, Ana; Kos, Iva'
+    const linked_people = [person('Interviewer', 'Jana Novak'), person('Interviewee', 'Ana Zec')]
+    expect(window.prksWholeAuthors!({ author_text, linked_people })).toBe('Ana Zec, Iva Kos')
+    expect(window.prksWholeAuthors!({ author_text, linked_people: [...linked_people, person('Author', 'Mark Twain')] })).toBe('')
+  })
 })
 
 describe('similarNames', () => {

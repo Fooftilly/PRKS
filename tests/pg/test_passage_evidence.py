@@ -1,7 +1,8 @@
-"""A Passage as evidence in a Research Project (#50, #315).
+"""A Passage as evidence: of a Research Project link (#50, #315) and of an Argument (#2244).
 
 A Project link names a Passage by id: the link carries the reading, the
-Passage the quote. The link follows the Passage through a delete.
+Passage the quote. The link follows the Passage through a delete. A citation
+of an Argument keeps its Work and its pages when its Passage goes.
 """
 
 from __future__ import annotations
@@ -9,10 +10,15 @@ from __future__ import annotations
 from typing import Any
 
 from backend.domain.annotations import annotation_commands
-from backend.domain.identity.library_scope import library_query
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects import links
+from backend.domain.research import argument_commands, arguments
+from backend.domain.research.rules import ResearchError
 from backend.domain.works import work_commands
+from tests import acting_context as facade_context
+from tests import works_fixtures
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_page_labels import pdf
 from tests.pg.test_passages import PassageTestCase
@@ -214,3 +220,171 @@ class PassageEvidenceTests(PassageTestCase):
         self.assertEqual([r["project_id"] for r in self.ok("GET", f"/api/projects/references?type=passage&id={passage['id']}")],
                          [pid])
         self.assertIn(f"work:{work_id}", [n["id"] for n in layer["nodes"]])
+
+
+class CitedPassageTests(PassageTestCase):
+    def captured(self, asset_id: str, first: int = 3) -> str:
+        return str(self.ok("POST", "/api/passages", self.body(asset_id, first), 201)["id"])
+
+    def argument(self, *sources: dict[str, Any], status: int = 201) -> dict[str, Any]:
+        return self.ok("POST", "/api/arguments", {"name": "Claim", "kind": "argument", "sources": list(sources)}, status)
+
+    def rows(self, argument_id: str) -> list[tuple[str, str, Any, Any]]:
+        return [(row["work_id"], row["pages"], row["manifestation_id"], row["passage_id"]) for row in self.sql(
+            "SELECT work_id, pages, manifestation_id, passage_id FROM prks.argument_sources WHERE argument_id = %s"
+            " ORDER BY order_index", (argument_id,))]
+
+    def version(self, asset_id: str) -> str:
+        return str(self.sql("SELECT manifestation_id AS id FROM prks.assets WHERE id = %s", (asset_id,))[0]["id"])
+
+    def revision(self, argument_id: str) -> int:
+        return int(self.ok("GET", f"/api/arguments/{argument_id}/sync-state")["sources"]["revision"])
+
+    def sources_op(self, argument_id: str, sources: list[Any], base: int) -> dict[str, Any]:
+        return self.envelope("SET_ARGUMENT_SOURCES", argument_id, {"sources": sources}, base, entity_type="argument")
+
+    def test_a_citation_shows_the_passage_it_quotes(self) -> None:
+        work_id, asset_id = self.book()
+        first, second = self.captured(asset_id), self.captured(asset_id, 4)
+        made = self.argument({"work_id": work_id, "pages": "1", "passage_id": first}, {"work_id": work_id, "pages": ""},
+                             {"work_id": work_id, "pages": "2", "passage_id": second})
+        quoting, plain, _other = made["sources"]
+        self.assertEqual((quoting["passage_id"], quoting["manifestation_id"]), (first, self.version(asset_id)))
+        self.assertEqual({key: quoting["passage"][key] for key in (
+            "quote", "work_id", "asset_id", "asset_primary", "source_state", "page_index_start", "page_label_start")},
+            {"quote": "page 3", "work_id": work_id, "asset_id": asset_id, "asset_primary": True,
+             "source_state": "current", "page_index_start": 3, "page_label_start": "1"})
+        self.assertEqual((plain["passage_id"], plain["passage"]), (None, None))
+        self.assertEqual(self.ok("GET", "/api/arguments")[0]["sources"], made["sources"])
+
+    def test_a_citation_of_a_repaired_file_is_of_the_document_that_is_shown(self) -> None:
+        work_id, asset_id = self.book()
+        before = self.captured(asset_id)
+        self.sql("UPDATE prks.assets SET source_locator = 'pristine.pdf', repaired_sha256 = %s WHERE id = %s",
+                 ("b" * 64, asset_id))
+        after = self.captured(asset_id, 4)
+        made = self.argument(*({"work_id": work_id, "pages": page, "passage_id": passage}
+                               for page, passage in (("1", before), ("2", after))))
+        self.assertEqual([source["passage"]["source_state"] for source in made["sources"]], ["replaced", "current"])
+
+    def test_a_list_names_a_passage_of_its_work_once(self) -> None:
+        work_id, asset_id = self.book()
+        other_work = self.add(pdf(2), "other.pdf")
+        passage = self.captured(asset_id)
+        quoting = {"work_id": work_id, "pages": "", "passage_id": passage}
+        for status, code, sources in (
+                (400, "invalid_sources", [quoting, {**quoting, "pages": "3"}]),
+                (400, "invalid_sources", [{**quoting, "passage_id": 3}]),
+                (404, "argument_source_passage_not_found", [{**quoting, "work_id": other_work}]),
+                (404, "argument_source_passage_not_found", [{**quoting, "passage_id": "PS-" + "0" * 32}]),
+                (409, "argument_source_version_mismatch",
+                 [{**quoting, "manifestation_id": self.sql(
+                     "INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s) RETURNING id",
+                     (self.actor.library_id, "MF-" + "A" * 32, work_id))[0]["id"]}])):
+            with self.subTest(code=code, sources=str(sources)[:80]):
+                self.refused(status, code, "POST", "/api/arguments",
+                             {"name": "Claim", "kind": "argument", "sources": sources})
+        pinned = self.argument({**quoting, "manifestation_id": self.version(asset_id)})
+        unnamed = self.argument({**quoting, "manifestation_id": None})
+        for made in (pinned, unnamed):
+            self.assertEqual(self.rows(made["id"]), [(work_id, "", self.version(asset_id), passage)])
+
+    def test_another_library_cannot_cite_the_passage(self) -> None:
+        _work_id, asset_id = self.book()
+        passage = self.captured(asset_id)
+        other = self.other_actor().context
+        with facade_context.acting_as(other):
+            theirs = works_fixtures.add_work(self.db, other, self.storage, "Theirs")
+        with self.assertRaises(ResearchError) as caught:
+            argument_commands.create(self.db, other, name="Claim", kind="argument",
+                                     sources=[{"work_id": theirs, "pages": "", "passage_id": passage}])
+        self.assertEqual(caught.exception.code, "argument_source_passage_not_found")
+
+    def test_another_library_neither_reads_nor_changes_the_citation(self) -> None:
+        work_id, asset_id = self.book()
+        passage = self.captured(asset_id)
+        argument = self.argument({"work_id": work_id, "pages": "1", "passage_id": passage},
+                                 {"work_id": work_id, "pages": "1"})["id"]
+        mine, revision = self.ok("GET", f"/api/arguments/{argument}"), self.revision(argument)
+        other = self.other_actor().context
+        self.assertEqual(argument_commands.catalog(self.db, other), [])
+        self.assertIsNone(argument_commands.detail(self.db, other, argument))
+
+        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: arguments.release_passage(scope, passage))
+        with facade_context.acting_as(other):
+            source, target = (works_fixtures.add_work(self.db, other, self.storage, title) for title in ("A", "B"))
+            theirs = argument_commands.create(self.db, other, name="Theirs", kind="argument",
+                                              sources=[{"work_id": source, "pages": ""}])["id"]
+        preview = work_commands.merge_preview(self.db, other, source, target)
+        work_commands.merge_works(self.db, other, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  request_key("POST /api/works/{work_id}/merge"))
+        self.assertEqual(self.rows(theirs), [(target, "", None, None)])
+        self.assertEqual((self.ok("GET", f"/api/arguments/{argument}"), self.revision(argument)), (mine, revision))
+
+    def test_a_citation_that_loses_its_quote_keeps_its_version(self) -> None:
+        work_id, asset_id = self.book()
+        first, second = self.captured(asset_id), self.captured(asset_id, 4)
+        version = self.version(asset_id)
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s) RETURNING id",
+                 (self.actor.library_id, "MF-" + "A" * 32, work_id))
+        quoting, kept = ({"work_id": work_id, "pages": page, "passage_id": passage}
+                         for page, passage in (("1", first), ("2", second)))
+        argument = self.argument(quoting, kept)["id"]
+        self.refused(409, "argument_source_version_required", "PUT", f"/api/arguments/{argument}/sources",
+                     {"sources": [quoting, kept, {"work_id": work_id, "pages": "2"}]})
+        self.ok("PUT", f"/api/arguments/{argument}/sources", {"sources": [{"work_id": work_id, "pages": "1"}, kept]})
+        self.assertEqual(self.rows(argument), [(work_id, "1", version, None), (work_id, "2", version, second)])
+
+    def test_the_citation_stays_when_its_passage_goes(self) -> None:
+        work_id, asset_id = self.book()
+        passage, kept = self.captured(asset_id), self.captured(asset_id, 4)
+        version = self.version(asset_id)
+        quoting = {"work_id": work_id, "pages": "1", "passage_id": passage}
+        first = self.argument(quoting, {"work_id": work_id, "pages": "2", "passage_id": kept})["id"]
+        # The same Work and pages twice: once quoting, once not.
+        second = self.argument({"work_id": work_id, "pages": "1"}, quoting)["id"]
+        untouched = self.argument({"work_id": work_id, "pages": "2", "passage_id": kept})["id"]
+
+        self.ok("DELETE", f"/api/passages/{passage}")
+        self.assertEqual(self.rows(first), [(work_id, "1", version, None), (work_id, "2", version, kept)])
+        self.assertEqual(self.rows(second), [(work_id, "1", version, None)])
+        self.assertEqual([self.revision(one) for one in (first, second, untouched)], [1, 1, 0])
+
+        work_commands.delete(self.db, self.ctx, work_id)
+        self.assertEqual((self.rows(first), self.rows(untouched)), ([], []))
+
+    def test_the_citation_follows_its_passage_through_a_merge(self) -> None:
+        source, asset_id = self.book()
+        target = self.add(pdf(2), "other.pdf")
+        passage = self.captured(asset_id)
+        argument = self.argument({"work_id": source, "pages": "1", "passage_id": passage},
+                                 {"work_id": source, "pages": "1"}, {"work_id": target, "pages": ""})["id"]
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  request_key("POST /api/works/{work_id}/merge"))
+        version = self.version(asset_id)
+        self.assertEqual(self.rows(argument),
+                         [(target, "1", version, passage), (target, "1", version, None), (target, "", None, None)])
+
+    def test_a_device_sends_a_quoting_citation(self) -> None:
+        work_id, asset_id = self.book()
+        passage = self.captured(asset_id)
+        argument = self.argument()["id"]
+        quoting = {"work_id": work_id, "pages": "1", "passage_id": passage}
+        wanted = [{"work_id": work_id, "pages": "1"}, quoting]
+        self.assertEqual(self.send(self.sources_op(argument, wanted, 0)),
+                         (200, {"argument_id": argument, "code": "ACKNOWLEDGED", "changed": True, "server_revision": 1}))
+        # A stale base agrees with the same Passage, and conflicts without it.
+        self.assertEqual(self.send(self.sources_op(argument, wanted, 0))[1]["changed"], False)
+        self.assertEqual(self.send(self.sources_op(argument, wanted[:1], 0))[1]["code"], "REVISION_CONFLICT")
+        missing = {**quoting, "passage_id": "PS-" + "0" * 32}
+        self.assertEqual(self.send(self.sources_op(argument, [missing], 1)),
+                         (404, {"argument_id": argument, "code": "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND"}))
+        for bad in ([quoting, {**quoting, "pages": "2"}], [{**quoting, "passage_id": None}],
+                    [{**quoting, "passage_id": "PS-1"}], [{**quoting, "passage_id": f" {passage}"}],
+                    [{"work_id": work_id, "pages": "1"}] * 2):
+            with self.subTest(sources=str(bad)[:90]):
+                self.assertEqual(self.send(self.sources_op(argument, bad, 1)), (400, {"code": "INVALID_ENVELOPE"}))
+        self.assertEqual(self.rows(argument)[1][3], passage)

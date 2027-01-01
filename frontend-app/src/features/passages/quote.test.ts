@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderNoteMarkdown } from '../../note-markdown/render'
-import { citeLabel, quoteMarkup } from './quote'
+import { citeLabel, quoteMarkup, sourcePages } from './quote'
 
 const page = { page_index_start: 3, page_index_end: 3, page_label_start: '', page_label_end: '' }
 const author = (last_name: string, more: object = {}) => ({ role_type: 'Author', first_name: 'A.', last_name, ...more })
@@ -36,6 +36,16 @@ describe('citeLabel', () => {
   it('uses the name on the title page when it is another one', () => {
     expect(citeLabel({ roles: [author('Clemens', { credit_name: 'Mark Twain' })] }, page)).toBe('Twain, p. 4')
     expect(citeLabel({ roles: [author('Waals', { credit_name: 'van der Waals, Johannes Diderik' })] }, page)).toBe('van der Waals, p. 4')
+  })
+})
+
+describe('sourcePages', () => {
+  it('gives the printed pages of a book, and never the number of its part', () => {
+    const passage = { ...page, chapter: 'Storm' }
+    expect(sourcePages(passage)).toBe('')
+    expect(sourcePages({ ...passage, page_label_start: '7', page_label_end: '7' })).toBe('7')
+    expect(sourcePages({ ...passage, page_label_start: '7', page_label_end: '8' })).toBe('7–8')
+    expect(sourcePages({ ...page, page_label_start: 'iv', page_label_end: 'iv' })).toBe('iv')
   })
 })
 

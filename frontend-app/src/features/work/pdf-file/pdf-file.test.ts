@@ -204,6 +204,15 @@ describe('a Work without a file', () => {
     expect(wrapper!.find('[data-prks-queued-pdfs] input').exists()).toBe(true)
   })
 
+  it('offers no recording as a waiting PDF', async () => {
+    const rows = [processingItemRow({ id: 'PI-0', original_filename: 'talk.mp3', media_format: 'mp3' }), processingItemRow({ id: 'PI-1', original_filename: 'paper.pdf' })]
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows, next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    expect(wrapper!.findAll('[data-prks-queued-pdfs] li button').map((one) => one.text())).toEqual([expect.stringContaining('paper.pdf')])
+  })
+
   it.each(['dorde', 'djordje', 'Krstić, Đorđe'])('finds a waiting PDF of Đorđe Krstić by "%s"', async (typed) => {
     const authors = ['Đorđe Krstić', 'Ada', 'Ben', 'Cleo', 'Dina', 'Ema', 'Finn']
     const rows = authors.map((author, at) => {
@@ -234,6 +243,25 @@ describe('a Work without a file', () => {
     expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('The details of this PDF changed after the list was shown. Read them again, then choose it.')
     expect(wrapper!.get('[data-prks-queued-pdfs] li button').text()).toContain('Vita Activa')
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('waits until PRKS has a Work that was made a moment ago', async () => {
+    answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
+    let stored = (_known: boolean) => {}
+    const asked = vi.fn(() => new Promise<boolean>((resolve) => { stored = resolve }))
+    vi.stubGlobal('prksWaitForWorkOnServer', asked)
+    await empty()
+    await drop(pdf())
+    expect([asked.mock.calls, changes()]).toEqual([[['W1']], []])
+    stored(false)
+    await flushPromises()
+    expect(changes()).toEqual([])
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('PRKS has not stored this entry yet. Try again in a moment.')
+    await drop(pdf())
+    stored(true)
+    await flushPromises()
+    expect(changes()).toHaveLength(1)
+    expect(navigate).toHaveBeenCalledOnce()
   })
 
   it.each([
