@@ -6,14 +6,14 @@ PRKS is self-hosted. A release publishes files that operators install; nothing i
 
 | File | Where | What it is |
 | --- | --- | --- |
-| Container image | `ghcr.io/fooftilly/prks:<version>`, pinned by digest | The production runtime. Python only: Node and npm are build-time tools. |
+| Container image | `ghcr.io/fooftilly/prks:<version>`, pinned by digest | The production runtime, for amd64 and arm64. The tag and the digest name a list (OCI index) of both images, and each computer pulls the image for its processor. Python only: Node and npm are build-time tools. |
 | `prks-<version>-source.tar.gz` | GitHub Release | The source of the release commit. It holds no built frontend: building it needs Node 24 (`python scripts/build_frontend.py`). |
-| `prks-<version>.tar.gz` | GitHub Release | The runnable source distribution: the source archive with its `frontend/` replaced by the built frontend of the tested image. It runs from source without Node. |
-| `prks-runtime.spdx.json` | GitHub Release | The SPDX JSON SBOM of the image. SPDX JSON is the only SBOM format. |
-| `image-digest.txt` | GitHub Release | The image's manifest digest. |
-| `SHA256SUMS` | GitHub Release | Checksums of the other four release files. |
+| `prks-<version>.tar.gz` | GitHub Release | The runnable source distribution: the source archive with its `frontend/` replaced by the built frontend of the tested images. It runs from source without Node. |
+| `prks-runtime-amd64.spdx.json`, `prks-runtime-arm64.spdx.json` | GitHub Release | The SPDX JSON SBOM of each image. SPDX JSON is the only SBOM format. |
+| `image-digest.txt` | GitHub Release | The digest of the list. It is the same for every computer. The release notes also give the digest of each image. |
+| `SHA256SUMS` | GitHub Release | Checksums of the other five release files. |
 
-The image, both archives and the SBOM each have a build provenance attestation.
+The list, both images, both archives and both SBOMs each have a build provenance attestation.
 
 ## Install a release
 
@@ -72,27 +72,29 @@ If the offline copy is lost, recover the content: start the previous release as 
 gh attestation verify oci://ghcr.io/fooftilly/prks@<digest> --repo Fooftilly/PRKS
 gh release download v<version> --repo Fooftilly/PRKS
 sha256sum --check --strict SHA256SUMS
-gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS
+gh attestation verify prks-runtime-amd64.spdx.json --repo Fooftilly/PRKS
+gh attestation verify prks-runtime-arm64.spdx.json --repo Fooftilly/PRKS
 gh attestation verify prks-<version>-source.tar.gz --repo Fooftilly/PRKS
 gh attestation verify prks-<version>.tar.gz --repo Fooftilly/PRKS
 ```
 
 ## Make a release (maintainer)
 
-The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once and publishes those same bytes. It never rebuilds after the tests.
+The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once for each processor, each on a machine of its kind, and publishes those same bytes. It never rebuilds after the tests. When one processor fails, nothing is published.
 
 1. Merge a pull request that sets `PRKS_VERSION` in `backend/version.py` and adds a `## <version>` section to `CHANGELOG.md`. Use `X.Y.Z`, or `X.Y.ZrcN` for a release candidate, which is published as a prerelease.
 2. Run the workflow on `master` with `sha` set to master's head and the same `version`. Every job uses the commit the run started on; `sha` MUST name that commit. Leave `publish` unset for a dry run.
 3. The workflow then:
    - refuses a commit that is not master's head, a version that `backend/version.py` does not declare, a version without a changelog section, and a tag that exists;
    - runs every gate that master CI runs on exactly that commit;
-   - builds the image and the source archive once, copies the image's `/app/frontend` into the runnable archive, and records the checksums and the image digests;
-   - loads that image and tests it: no Node or npm, the runnable archive equal to the source archive outside `frontend/` and to the image's built frontend inside it, that frontend matching its file inventory, the runtime smoke with the frontend licence notices and a backup and restore round trip, the Compose acceptance (migrations, restarts, stale copies, a recreated volume) and an upgrade from the latest published release;
-   - generates the SBOM from the image archive. A Grype scan of it is advisory and cannot block the release.
-4. With `publish` set, a job checks the `release` environment: the maintainer is the only required reviewer, self-review is allowed, and only the `master` branch may deploy. The publish job then waits for that review. It verifies every file against the build's checksums. It refuses an image tag that exists with another digest, pushes the image by digest and checks the registry's digest. It attests the image, both archives and the SBOM, writes `SHA256SUMS` for the published files, and creates the tag and the GitHub Release.
-5. A last job pulls the image by digest, verifies its attestation, runs the runtime smoke on it, and checks that the release holds exactly the published files, that `SHA256SUMS` covers each of them, that `image-digest.txt` names the built image, and the attestations.
+   - builds each image once, and records the checksums and the image digests. It makes the two archives once: the runnable archive gets the `/app/frontend` of the amd64 image;
+   - loads each image on a machine of its kind and tests it: no Node or npm, the runnable archive equal to the source archive outside `frontend/` and to the image's built frontend inside it (so both images hold the same frontend), that frontend matching its file inventory, the runtime smoke with the frontend licence notices and a backup and restore round trip, the Compose acceptance (migrations, restarts, stale copies, a recreated volume) and an upgrade from the latest published release, if that release has an image for the processor;
+   - generates an SBOM from each image archive. A Grype scan of it is advisory and cannot block the release;
+   - combines both tested images and their list into one file, after every test passed. It refuses an image with another digest or changed content, an image for another processor, and images of two commits. It copies the result into a folder with the command of the publish job and compares the digest.
+4. With `publish` set, a job checks the `release` environment: the maintainer is the only required reviewer, self-review is allowed, and only the `master` branch may deploy. The publish job then waits for that review. It verifies every file against the recorded checksums. It refuses a list that does not name exactly the tested images, and an image tag that exists with another digest. It pushes both images by digest and then the list, which alone gets the tag, and checks the three digests in the registry. It attests the list, both images, both archives and both SBOMs, writes `SHA256SUMS` for the published files, and creates the tag and the GitHub Release.
+5. A last job runs on a machine of each kind. It pulls by the digest of the list, verifies the attestations of the list and of the image, and runs the runtime smoke. It also checks that the release holds exactly the published files, that `SHA256SUMS` covers each of them, that `image-digest.txt` names the list, and the attestations.
 
-A pull request that changes the release path rehearses the build, the tests, the SBOM and the notes. It never publishes.
+A pull request that changes the release path rehearses the build, the tests, the SBOMs, the list and the notes on both processors. It never publishes.
 
 One-time setup before the first publish:
 

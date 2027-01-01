@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start a built PRKS production image beside a volatile PostgreSQL, set up an
 # owner as an operator would, and check the works API and the served bundles
-# byte for byte against the files inside the image (#339).
+# byte for byte against the files inside the image (#339). Then add a PDF, read
+# and search it, and take it through a backup and a restore.
 #
 # Usage: scripts/ci/runtime_smoke.sh IMAGE
 set -euo pipefail
@@ -210,6 +211,37 @@ tag_names() {
   curl --fail --silent --show-error --max-time 5 --cookie "$jar" https://127.0.0.1:18080/api/tags \
     | jq -c '[.[].name] | sort'
 }
+
+# A PDF: PRKS reads its pages and its text only in the restricted child, so this
+# fails on a processor where that child cannot run.
+pdf="tests/browser/assets/minimal.pdf"
+send() {
+  curl --fail-with-body --silent --show-error --max-time 30 --cookie "$jar" \
+    --header 'Origin: https://127.0.0.1:18080' --header "PRKS-Library-Epoch: $epoch" "$@"
+}
+item="$(send --header 'Content-Type: application/pdf' --header 'Idempotency-Key: runtime-smoke-pdf' \
+  --data-binary "@$pdf" https://127.0.0.1:18080/api/processing-items | jq -er '.item.id')"
+work="$(send --header 'Content-Type: application/json' --data '{}' \
+  "https://127.0.0.1:18080/api/processing-items/${item}/import" | jq -er '.work_id')"
+pdf_asset="$(send "https://127.0.0.1:18080/api/works/${work}" | jq -er '.primary_asset_id')"
+# pdf_works WHEN: the PDF has the bytes that were sent, two pages, and words that the search finds.
+pdf_works() {
+  local attempt found=""
+  send "https://127.0.0.1:18080/api/assets/${pdf_asset}/content" | cmp - "$pdf" \
+    || { echo "::error::The PDF $1 is not the one that was added."; return 1; }
+  send "https://127.0.0.1:18080/api/assets/${pdf_asset}/pages" | jq -e '.page_count == 2' >/dev/null \
+    || { echo "::error::The pages of the PDF $1 cannot be read."; return 1; }
+  for attempt in $(seq 1 60); do
+    found="$(send --get --data-urlencode 'q=!pdf selectable fixture' https://127.0.0.1:18080/api/search)"
+    jq -e --arg work "$work" 'any(.[]; .id == $work)' >/dev/null <<<"$found" && return 0
+    sleep 1
+  done
+  echo "::error::The search does not find the text of the PDF $1 (${attempt} attempts)."
+  return 1
+}
+pdf_works "before the backup"
+echo "PDF added, read and searched: PASS"
+
 make_tag "$epoch" "kept-by-backup"
 docker exec "$container" mkdir -p /tmp/prks-backup
 admin_root=(docker exec "$container" python /app/prks_app.py admin)
@@ -238,6 +270,7 @@ await_restored_tags() {
   return 1
 }
 await_restored_tags
+pdf_works "after the restore"
 echo "Backup and restore round trip: PASS"
 
 echo "Production Docker startup, works API, byte-matched JS bundles and service worker: PASS"

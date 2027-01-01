@@ -280,8 +280,31 @@ class WorkflowTests(unittest.TestCase):
         listed = re.search(r"(?m)^  all \| (.+)\) ;;$", script)
         assert listed
         job = self.jobs["compose"]
-        self.assertEqual(job["strategy"], {"fail-fast": False, "matrix": {"part": listed[1].split(" | ")}})
+        self.assertEqual(job["strategy"]["matrix"]["part"], listed[1].split(" | "))
         self.assertIn('bash scripts/ci/test_postgres_compose.sh "$PART"', [s.get("run") for s in job["steps"]])
+
+    def test_both_jobs_run_on_a_machine_of_each_processor(self):
+        machines = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
+        for name in ("runtime", "compose"):
+            job = self.jobs[name]
+            with self.subTest(job=name):
+                self.assertIs(job["strategy"]["fail-fast"], False)
+                self.assertEqual(job["strategy"]["matrix"]["processor"], list(machines))
+                self.assertEqual({processor: evaluate(job["runs-on"], processor=processor) for processor in machines},
+                                 machines)
+                self.assertIn("${{ matrix.processor }}", job["name"])
+                self.assertNotIn("continue-on-error", job)
+        self.assertNotRegex(self.text, r"qemu|--platform")
+
+    def test_the_image_runs_the_tests_of_the_restricted_child(self):
+        script = next(s for s in self.jobs["runtime"]["steps"] if "restricted child" in s["name"])["run"]
+        self.assertIn('--volume "$PWD/tests:/app/tests:ro" --entrypoint python prks-ci-runtime-smoke:latest', script)
+        names = re.findall(r"tests\.test_restricted_process\.\w+", script)
+        self.assertGreater(unittest.defaultTestLoader.loadTestsFromNames(names).countTestCases(), 15)
+        for path in ("tests/test_restricted_process.py", "tests/restricted_probe_child.py",
+                     "tests/browser/assets/minimal.pdf"):
+            self.assertTrue((ROOT / path).is_file())
+            self.assertIn(path, deploy_scope.DEPLOYMENT_FILES)
 
     def test_a_python_series_change_upgrades_a_library_from_the_base_image(self):
         step = next(s for s in self.jobs["runtime"]["steps"] if s["name"].startswith("Upgrade a Library"))

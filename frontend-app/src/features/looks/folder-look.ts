@@ -21,6 +21,7 @@ async function lookAll(shown: Map<string, Look>, look: Look): Promise<string | n
       try {
         await window.patchFolder?.(id, { ...look }, { shown: had })
         shown.set(id, look)
+        window.prksPins?.changed({ type: 'folder', id, ...look })
       } catch (error) {
         if ((error as { code?: string } | null)?.code === 'changed_elsewhere') {
           shown.delete(id)
