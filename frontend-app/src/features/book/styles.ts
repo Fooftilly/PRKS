@@ -107,11 +107,15 @@ export function readerSheet(): CSSStyleSheet {
 @layer reader { body { display: block !important; float: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important;
   font-family: inherit !important; font-size: inherit !important; border: 0 !important; }
   /* As its element is without a style, so that a note of a list keeps its number. */
-  [data-note] { display: revert !important; visibility: visible !important; } }
+  [data-note] { display: revert !important; visibility: visible !important; }
+  /* Attributes of a picture stand below every style of the book. */
+  [data-side="width"] { width: var(--own-side); }
+  [data-side="height"] { height: var(--own-side); } }
 .book > .section { min-height: 1px; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
 p { margin: 0 0 .8em; orphans: 2; widows: 2; }
-img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }
+img { max-width: 100%; object-fit: contain; break-inside: avoid; }
+img:not([data-side="height"]) { height: auto; }
 .txt .line { position: relative; white-space: pre-wrap; }
 @media (max-width: 600px) { :host([data-lines]:not([data-pages])) .book { padding-inline-start: 0; } }
 :host([data-lines]) .txt { padding-inline-start: 3.5em; }
