@@ -19,6 +19,7 @@ import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, processingName, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
+import LookIcon from '../features/looks/LookIcon.vue'
 import { pinHash, pinIcon, pinKey, pinned } from '../features/pins/pins'
 import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
@@ -362,7 +363,7 @@ function toggleDetails(): void {
       </a>
       <template v-if="!phone">
         <a v-for="pin in pinned.slice(0, RAIL_PINS)" :key="pinKey(pin)" class="rail-pin" :href="pinHash(pin)" :title="pin.title || t('pins.untitled')">
-          <ShellIcon :name="pinIcon(pin)" size="nav" />
+          <LookIcon :color="pin.color" :symbol="pin.symbol" :fallback="pinIcon(pin)" size="nav" />
           <span class="rail-pin__label">{{ pin.title || t('pins.untitled') }}</span>
         </a>
         <a v-for="link in RAIL_LINKS" :key="link.href" :href="link.href"
