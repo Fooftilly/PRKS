@@ -109,15 +109,12 @@ def _text(head: bytes) -> bool:
     """Whether these can be the first letters of a text. A zero stands only beside each letter of UTF-16."""
     if head.startswith((b"%PDF-", b"PK\x03\x04")):
         return False
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = codecs.getincrementaldecoder("utf-16")("replace").decode(head)
-        return "\ufffd" not in text and not _controls(map(ord, text))
-    zeros = {at % 2 for at, byte in enumerate(head) if not byte}
-    signs: Iterable[int] = head
     if (encoding := encoding_of(head, cut=True)).startswith("utf-16"):
-        # A byte of a letter can look like a control sign: Č is 0C 01.
-        signs = map(ord, codecs.getincrementaldecoder(encoding)("replace").decode(head))
-    return len(zeros) < 2 and not _controls(signs)
+        # A byte of a letter can look like a control sign or be zero: Č is 0C 01, and 一 is 00 4E.
+        text = codecs.getincrementaldecoder(encoding)("replace").decode(head)
+        return not {"\0", "\ufffd"} & set(text) and not _controls(map(ord, text))
+    zeros = {at % 2 for at, byte in enumerate(head) if not byte}
+    return len(zeros) < 2 and not _controls(head)
 
 
 def holds(media_format: str, head: bytes) -> bool:
