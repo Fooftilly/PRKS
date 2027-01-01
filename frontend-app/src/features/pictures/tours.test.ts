@@ -278,6 +278,20 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One more'])
   })
 
+  it.each([
+    ['got no answer', () => { throw new TypeError('offline') }, 1],
+    ['was refused', () => json({ error: 'The title is too long.' }, 400), 0],
+  ])('does not trust the copy on the device after a save that %s', async (_name, next, times) => {
+    const pane = await open([tour([])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-add]')
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
+    answer = next
+    await fill(pane, 'One')
+    expect(marked.mock.calls).toEqual(Array.from({ length: times }, () => ['work', pane.props().workId, { refill: true }]))
+  })
+
   it('asks before it forgets a name that was put back after a save without an answer', async () => {
     const ask = vi.fn(async () => false)
     vi.stubGlobal('prksConfirmUnsavedRouteLeave', ask)
