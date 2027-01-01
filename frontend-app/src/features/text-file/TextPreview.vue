@@ -10,10 +10,12 @@ import { decodeText } from './decode'
 const props = defineProps<{ source: File | string }>()
 
 const LETTERS = 1500
+/** Bytes. A file can be far larger than one that PRKS takes, and it is not refused yet. */
+const SAMPLE = 1024 * 1024
 const id = newDomId()
-const read = shallowRef<{ start: string; encoding: string } | null>(null)
+const read = shallowRef<{ start: string; encoding: string; cut: boolean } | null>(null)
 const failure = shallowRef<LiveText | null>(null)
-const old = computed(() => read.value && !read.value.encoding.startsWith('utf') ? read.value.encoding.replace('windows', 'Windows') : '')
+const old = computed(() => read.value && read.value.encoding !== 'utf-8' ? read.value.encoding.replace('windows', 'Windows').replace('utf', 'UTF').replace(/[bl]e$/, (end) => end.toUpperCase()) : '')
 
 let ask: AbortController | null = null
 watch(() => props.source, async (source) => {
@@ -21,9 +23,12 @@ watch(() => props.source, async (source) => {
   const { signal } = ask = new AbortController()
   read.value = failure.value = null
   try {
-    const file = typeof source === 'string' ? (await prksApiDownload(source, { signal })).blob : source
-    const { text, encoding } = decodeText(new Uint8Array(await file.arrayBuffer()))
-    if (!signal.aborted) read.value = { start: text.slice(0, LETTERS), encoding }
+    // One byte more tells that the text goes on.
+    const file = typeof source === 'string' ? (await prksApiDownload(source, { signal, headers: { Range: `bytes=0-${SAMPLE}` } })).blob : source
+    const bytes = new Uint8Array(await file.slice(0, SAMPLE + 1).arrayBuffer())
+    const cut = bytes.length > SAMPLE
+    const { text, encoding } = decodeText(bytes.subarray(0, SAMPLE), cut)
+    if (!signal.aborted) read.value = { start: text.slice(0, LETTERS), encoding, cut }
   } catch (error) {
     if (!signal.aborted) failure.value = requestFailureText(error, () => t('moreFiles.notRead'))
   }
@@ -37,6 +42,7 @@ onBeforeUnmount(() => ask?.abort())
     <template v-else-if="read">
       <p :id="id" class="prks-field__label">{{ t('addSource.text.start') }}</p>
       <pre class="text-preview__text" dir="auto" tabindex="0" role="region" :aria-labelledby="id">{{ read.start }}</pre>
+      <p v-if="read.cut" class="prks-field__help" data-text-sample>{{ t('addSource.text.sample') }}</p>
       <p v-if="old" class="prks-field__help" data-text-encoding>{{ t('addSource.text.encoding', { encoding: old }) }}</p>
     </template>
   </div>

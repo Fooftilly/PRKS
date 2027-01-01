@@ -270,7 +270,7 @@ function attachmentName(header: string | null): string {
 
 /** A file the server makes for the user, with the name it gives. */
 export async function prksApiDownload(
-  path: string, init: { query?: Record<string, string>, signal?: AbortSignal } = {},
+  path: string, init: Pick<PrksRequestInit, 'query' | 'signal' | 'headers'> = {},
 ): Promise<{ blob: Blob, name: string }> {
   const { response, body } = await exchange(path, init, (answer) => answer.blob())
   if (!response.ok) readAnswer(response, await body.text())
