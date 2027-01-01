@@ -2,7 +2,7 @@ import { t } from '../../i18n'
 import { parseRoute } from '../../routing/route-model'
 import { ExpectedPlaces } from '../../route-surface/expected-places'
 import type { NoteOwner } from '../work/notes-freshness'
-import { closeFile, heldFiles, openFile, shownFile } from '../more-files/files'
+import { closeFile, heldFiles, openFile, revealFile, shownFile } from '../more-files/files'
 import { iconOf } from '../more-files/kinds'
 import { clock, parsePlace, placeLabel, type SourcePlace } from './place'
 
@@ -132,6 +132,7 @@ function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
 }
 
 function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
+  revealFile(pane(owner)?.closest('.work-workspace'))
   if (place.kind === 'file') return showFurtherFile(String(owner.tabId), workId, place)
   closeFile(String(owner.tabId), () => showInMain(owner, workId, place))
 }
