@@ -11264,7 +11264,7 @@ export interface components {
             field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "book" | "text" | "copy_place" | "archive" | "place" | "region";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription`` and ``book``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``book`` and ``text``.
              */
             text: string | null;
         };

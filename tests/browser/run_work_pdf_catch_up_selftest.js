@@ -525,6 +525,19 @@ async function aReplacedDocumentOpensBeforeAnyExport() {
     assert.equal(next.enabled, true);
 }
 
+async function anotherMainFileOpensAlsoWithALowerRevision() {
+    const world = await open({ files: { [NEW_FILE]: DOCUMENT_B }, server: { revision: 5, materialized: 5 } });
+    replaceElsewhere(world);
+    Object.assign(world.server, { items: [highlight('b', 'of the new main file')], revision: 0, materialized: 0 });
+    world.notify({});
+    await wait(1000);
+    const [, next] = world.viewers;
+    assert.ok(next, 'the new main file opens');
+    assert.equal(world.runtime.viewer, next);
+    assert.equal(next.text('b'), 'of the new main file');
+    assert.equal(next.enabled, true);
+}
+
 async function aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain() {
     const files = {};
     const world = await open({ files });
@@ -1031,6 +1044,7 @@ void run('Work PDF catch-up', [
     aViewerMountedDuringACatchUpWaitsForTheSet,
     aRefusedExportStillFollowsTheFile,
     aReplacedDocumentOpensBeforeAnyExport,
+    anotherMainFileOpensAlsoWithALowerRevision,
     aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
     aReplacementOpensWhenTheBrowserCannotCacheIt,
     aReplacementWaitsForAnEditThatIsNotRecorded,
