@@ -26705,7 +26705,7 @@
       },
       "CslName": {
         "additionalProperties": false,
-        "description": "A CSL name: ``family`` with an optional ``given``, or one ``literal`` (a channel).",
+        "description": "A CSL name: ``family`` with an optional ``given`` and ``suffix`` (Jr.), or one ``literal`` (a channel).",
         "properties": {
           "family": {
             "title": "Family",
@@ -26713,6 +26713,10 @@
           },
           "given": {
             "title": "Given",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
             "type": "string"
           },
           "literal": {
@@ -41632,7 +41636,9 @@
               "lent",
               "closed",
               "no_pdf",
-              "not_by_program"
+              "not_by_program",
+              "not_public",
+              "issue"
             ],
             "title": "Why Not",
             "type": "string"

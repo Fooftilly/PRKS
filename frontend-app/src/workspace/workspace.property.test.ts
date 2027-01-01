@@ -68,7 +68,7 @@ function treeReferences(node: WorkspacePaneNode | null): object[] {
   return [node, ...treeReferences(node.first), ...treeReferences(node.second)]
 }
 
-describe('fast-check workspace invariant pilot', () => {
+describe('fast-check workspace invariants', () => {
   it('preserves unique Secondary leaves through bounded move sequences', async () => {
     await fc.assert(
       fc.property(distinctIds, steps, (numbers, moves) => {

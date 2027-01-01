@@ -45,7 +45,7 @@ export interface NotesEditorStart {
 export function startNotesEditor(start: NotesEditorStart): void {
   const { ctx, record, isCurrent, signal } = start
   const set = (name: string, value: unknown) => { ctx.setResource?.(name, value) }
-  const text = () => String(classic('prksResearchNotesTextForWork')?.(record.id, record.text_content, ctx) || '')
+  const text = () => String(classic('prksResearchNotesTextForWork')?.(record.id, record.text_content, ctx, record.research_note_revision) || '')
 
   /** Reads one suggestion list. False when the pane moved on. */
   const readList = async (read: () => unknown, keep: (rows: unknown) => void, failed?: () => void): Promise<boolean> => {

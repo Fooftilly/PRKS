@@ -1329,13 +1329,23 @@ BroadcastChannel `prks-sync-acknowledged`, naming its scope's database. A tab
 of the same database whose bound Library epoch equals the operation's
 `library_epoch` emits it as `{ relayed }`, never as `acknowledged`; listeners
 that do not read `relayed` see a bare change. Only the Research Notes editor
-takes one. It accepts a relayed ACK for its Work when this tab's session
+moves its edit base for one. It accepts a relayed ACK for its Work when this tab's session
 queued that row (the session records each row id it queued), or when the
 editor shows the acknowledged body and holds nothing newer. It then moves the
 observed base to the acknowledged revision and shows "All changes saved". Any
 other tab keeps its base, so an edit typed over the older body is still
 refused as stale. A Research Notes save also hears acknowledgements until it
 settles: a queue read that raced the ACK does not leave it "Waiting to sync".
+
+**An answer that comes after newer text.** Each retained Research Notes session
+keeps the highest revision that an ACK, own or relayed, gave its text. The pane
+that wrote the note can be on another page at that time. A committed session
+gives its text up only for a note with a later revision. Without an ACK for its
+text, or with typing, a save on its way or a queued row, the session keeps the
+text. When an ACK is older than the revision the Work holds, an open pane that
+still shows the acknowledged text, and has no newer edit, reads the note of the
+server again. It does so for a relayed ACK too, for Research Notes and for
+reminders, but not when the queue cannot be read.
 
 A relayed note ACK of another window also starts a revision check of the open
 Work (`frontend-app/src/features/work/notes-freshness.ts`). So do focus, a

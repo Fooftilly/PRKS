@@ -278,7 +278,8 @@
         return kind === PRIVATE_KIND ? base.private : base.research;
     }
 
-    function acceptAck(ctx, event) {
+    /** `own` is false for the answer to another tab's save, which never moves this pane's edit base. */
+    function acceptAck(ctx, event, own = true) {
         if (!ctx || !event || !event.acknowledged || !event.op) return;
         const op = event.op;
         const research = isBodyOperation(op);
@@ -316,7 +317,21 @@
             observedOrder: reconcileCore.observedOrder(work),
             operationOrder: operationOrder(op),
         });
-        if (plan === 'superseded') return;
+        if (plan === 'superseded') {
+            /* The pane may still show this save's text over a newer note, or
+             * hold its row's edit base. The row must have left the pending
+             * rows first; rows that cannot be read may hold an unsent note. */
+            if (work[field] !== text || (held && held.editRevision !== undefined)) {
+                void readPendingSnapshot().then(rows => {
+                    if (!rows || ctx.destroyed) return;
+                    pendingRows = rows;
+                    const takeNewer = research ? root.prksTakeNewerResearchNote : root.prksTakeNewerReminders;
+                    if (takeNewer) takeNewer(ctx, op.entity_id, { value: text });
+                });
+            }
+            return;
+        }
+        if (!own) return;
         const fence = advanceNoteFence(ctx, work.id, field);
         if (plan === 'unproven') rereadNoteBody(ctx, work.id, field, fence);
         if (research) {
@@ -497,7 +512,7 @@
      * revision, rather than conflicting with its own save. Never infer an ACK
      * from route body/revision, and never retain private-note text here. */
     const privateNoteAcks = new Map();
-    let privateNoteAcksBound = false;
+    let noteAcksBound = false;
 
     function rememberPrivateNoteAck(event) {
         const op = event && event.op;
@@ -517,6 +532,15 @@
         });
         if (privateNoteAcks.size > 64) {
             privateNoteAcks.delete(privateNoteAcks.keys().next().value);
+        }
+    }
+
+    /* The pane that wrote a note may be on another page when its answer comes. */
+    function rememberBodyAck(event) {
+        const answer = event && (event.acknowledged ? event : event.relayed);
+        const revision = answer && answer.acknowledged && answer.acknowledged.server_revision;
+        if (isRevision(revision) && typeof root.prksResearchNotesAcknowledged === 'function') {
+            root.prksResearchNotesAcknowledged(answer.op, revision);
         }
     }
 
@@ -546,13 +570,13 @@
         if (!ctx || ctx.destroyed || typeof ctx.registerCleanup !== 'function') return;
         if (syncBoundOwners.has(ctx)) return;
         if (!root.prksSync || typeof root.prksSync.subscribe !== 'function') return;
-        if (!privateNoteAcksBound) {
-            root.prksSync.subscribe(rememberPrivateNoteAck);
-            privateNoteAcksBound = true;
+        if (!noteAcksBound) {
+            root.prksSync.subscribe(event => { rememberPrivateNoteAck(event); rememberBodyAck(event); });
+            noteAcksBound = true;
         }
         const stop = root.prksSync.subscribe(function (event) {
             if (event && event.acknowledged) acceptAck(ctx, event);
-            else if (event && event.relayed && ownsRelayedAck(ctx, event.relayed)) acceptAck(ctx, event.relayed);
+            else if (event && event.relayed) acceptAck(ctx, event.relayed, ownsRelayedAck(ctx, event.relayed));
             void refreshPending();
         });
         syncBoundOwners.add(ctx);

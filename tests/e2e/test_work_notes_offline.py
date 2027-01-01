@@ -26,6 +26,9 @@ from tests.e2e.library_store import library_for
 from tests.narrowing import require
 
 
+SYNC = '/api/sync/operations'
+
+
 def load_tests(loader, standard_tests, pattern):
     return standard_tests if os.environ.get('PRKS_E2E') == '1' else unittest.TestSuite()
 
@@ -318,6 +321,120 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
         self.assertEqual(self.editor_text(page), 'Body A then B')
+
+    def hold_answers(self, page, path):
+        """The server answers requests for `path`; the page gets each answer after `release_answers`."""
+        page.evaluate(
+            """(path) => {
+                const real = window.fetch;
+                const held = window.__heldAnswers ||= {};
+                const gate = held[path] = { count: 0 };
+                gate.open = new Promise(resolve => { gate.release = resolve; });
+                window.fetch = async function (input, init) {
+                    const answer = await real.call(window, input, init);
+                    if (new URL(input.url || input, location.href).pathname === path) {
+                        gate.count += 1;
+                        await gate.open;
+                    }
+                    return answer;
+                };
+            }""", path)
+
+    def wait_held_answers(self, page, path):
+        page.wait_for_function('path => window.__heldAnswers[path].count > 0', arg=path)
+
+    def release_answers(self, page, path):
+        page.evaluate('path => window.__heldAnswers[path].release()', path)
+
+    def open_work(self, page, work, text):
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work)
+        page.wait_for_function(
+            """([id, text]) => {
+                const ctx = window.prksGetFocusedTabContext();
+                const work = ctx && ctx.getEntity('work');
+                const notes = ctx && ctx.getResource('workNotes');
+                return !!(work && work.id === id && notes && notes.editor && notes.editor.value() === text);
+            }""",
+            arg=[work, text])
+
+    def write_here_then_on_another_device(self, server, page):
+        """This page shows its own note and waits for the answer; the server has a newer one."""
+        work = server.ids['work_a']
+        self.hold_answers(page, SYNC)
+        self.set_notes(page, 'This device wrote first')
+        self.wait_held_answers(page, SYNC)
+        self.other_device_writes_research(server, work, 'The other device wrote last')
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        self.open_work(page, work, 'This device wrote first')
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote last')
+        return work
+
+    def test_an_answer_that_comes_after_newer_text_leaves_the_newer_text(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+
+        self.release_answers(page, SYNC)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.wait_for_function(
+            "text => window.prksGetFocusedTabContext().getResource('workNotes').editor.value() === text",
+            arg='The other device wrote last')
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote last')
+
+        self.set_notes(page, 'Written on the newer text')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.server_text(server, work), 'Written on the newer text')
+
+    def test_an_answer_that_comes_on_another_page_leaves_the_newer_text(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        self.release_answers(page, SYNC)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.editor_text(page), 'Related notes.')
+        self.open_work(page, work, 'The other device wrote last')
+
+    def test_an_answer_that_comes_after_a_newer_reminder_leaves_the_newer_reminder(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        reminders = page.locator('#prks-private-notes-work-' + work)
+        self.hold_answers(page, SYNC)
+        reminders.fill('First reminder')
+        reminders.blur()
+        self.wait_held_answers(page, SYNC)
+        self.other_device_writes_reminder(server, work, 'Last reminder')
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work)
+        self.wait_cached_field(page, work, 'private_notes', 'Last reminder')
+        shows = "([id, text]) => document.querySelector('#prks-private-notes-work-' + id)?.value === text"
+        page.wait_for_function(shows, arg=[work, 'First reminder'])
+
+        self.release_answers(page, SYNC)
+        page.wait_for_function(shows, arg=[work, 'Last reminder'])
+        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 0)
+
+    def test_a_repair_that_ends_on_another_page_changes_only_its_own_file(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+        other = server.ids['work_b']
+
+        self.other_device_writes_research(server, work, 'The other device wrote again')
+        read = '/api/works/' + work
+        self.hold_answers(page, read)
+        self.release_answers(page, SYNC)
+        self.wait_held_answers(page, read)
+        self.open_work(page, other, 'Related notes.')
+        self.release_answers(page, read)
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote again')
+        self.assertEqual(page.evaluate("""() => {
+            const ctx = window.prksGetFocusedTabContext();
+            const work = ctx.getEntity('work');
+            return [work.id, work.text_content, ctx.getResource('workNotes').editor.value()];
+        }"""), [other, 'Related notes.', 'Related notes.'])
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.open_work(page, work, 'The other device wrote again')
+        self.wait_cached_field(page, other, 'text_content', 'Related notes.')
+        self.open_work(page, other, 'Related notes.')
 
     def test_a_stale_research_revision_is_a_conflict(self):
         """Thin reconnect boundary: a stale base parks as conflict.

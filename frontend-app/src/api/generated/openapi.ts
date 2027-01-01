@@ -5257,7 +5257,7 @@ export interface components {
             /** Volume */
             volume?: string;
         };
-        /** @description A CSL name: ``family`` with an optional ``given``, or one ``literal`` (a channel). */
+        /** @description A CSL name: ``family`` with an optional ``given`` and ``suffix`` (Jr.), or one ``literal`` (a channel). */
         CslName: {
             /** Family */
             family?: string;
@@ -5265,6 +5265,8 @@ export interface components {
             given?: string;
             /** Literal */
             literal?: string;
+            /** Suffix */
+            suffix?: string;
         };
         /** @description One deployment setting as this web process read it at start. */
         DeploymentSetting: {
@@ -10884,7 +10886,7 @@ export interface components {
              * @description Why PRKS does not save it by itself; empty when it does.
              * @enum {string}
              */
-            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program";
+            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program" | "not_public" | "issue";
         };
         SourceItemRequest: {
             /**

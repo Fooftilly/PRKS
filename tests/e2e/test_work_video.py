@@ -1,7 +1,6 @@
 """The page of a video: the shape of the player, Notes under it, and the way to YouTube."""
 from __future__ import annotations
 
-import json
 import os
 import unittest
 
@@ -225,6 +224,12 @@ _PREPRINT = {
     "pdfs": [{"name": "hep-th-9901001v2.pdf", "title": "", "size": 440320}], "parts": [],
     "saving": "automatic", "why_not": "", "playable": False, "picture_url": "", "picture": None,
 }
+_ISSUE = {
+    "source": "gallica", "id": "bpt6k285007b", "url": "https://gallica.bnf.fr/ark:/12148/bpt6k285007b", "medium": "other",
+    "rights": "public", "version": "", "pages": None,
+    "fields": {"title": "Harbour paper, 1 January 1900", "doc_type": "misc", "publisher": "Coast Press", "year": "1900", "published_date": "1900-01-01"},
+    "pdfs": [], "parts": [], "saving": "by_hand", "why_not": "not_by_program", "playable": False, "picture_url": "", "picture": None,
+}
 # The seeded library has the file without the last line.
 _PDF = MINIMAL_PDF.read_bytes() + b"%harbour\n"
 _ITEM = {
@@ -406,28 +411,33 @@ class OutsideSourceTests(unittest.TestCase):
         from playwright.sync_api import expect
 
         page = self.page
-        self._choose({**_ITEM, "pdfs": [], "saving": "by_hand", "why_not": "not_by_program", "playable": False, "version": "2"})
+        self._choose(_ISSUE, "ark:/12148/bpt6k285007b/f1.item")
         expect(page.locator("[data-source-why]")).to_contain_text("No program may download this PDF")
         page.get_by_role("radio", name="Save a PDF that you download yourself").check()
-        expect(page.get_by_role("link", name="Open the page at archive.org")).to_have_attribute("href", _PAGE)
+        expect(page.get_by_role("link", name="Open the page at gallica.bnf.fr")).to_have_attribute("href", _ISSUE["url"])
         page.locator("#save-work-btn").click()
         expect(page.locator("#new-file-item-file-error")).to_contain_text("Choose the PDF that you downloaded")
-        sent = []
-
-        def without_source(route):
-            # No source of PRKS is saved by hand yet, so the server would refuse this one.
-            body = route.request.post_data_json
-            sent.append(body.pop("saved_from"))
-            route.continue_(post_data=json.dumps(body))
-
-        page.route("**/api/processing-items/*/import", without_source)
         page.locator("[data-source-file] input[type=file]").set_input_files({"name": "mine.pdf", "mimeType": "application/pdf", "buffer": _PDF})
         expect(page.locator("[data-source-file]")).to_contain_text("mine.pdf")
-        expect(page.locator("#work-title")).to_have_value("Harbour books")
+        expect(page.locator("#work-title")).to_have_value("Harbour paper, 1 January 1900")
         page.locator("#save-work-btn").click()
         page.locator("[data-prks-role='pdf-viewer']").wait_for()
-        self.assertEqual(sent, [{"source": "archive", "id": "harbour", "version": "2", "rights": "public"}])
-        self.assertEqual(self._work("title", "publisher", "source_url"), ["Harbour books", "Coast Press", _PAGE])
+        title, publisher, address, origin = self._work("title", "publisher", "source_url", "saved_from")
+        self.assertEqual((title, publisher, address), ("Harbour paper, 1 January 1900", "Coast Press", _ISSUE["url"]))
+        self.assertEqual({name: origin[name] for name in ("source", "id", "url", "rights")}, {
+            "source": "gallica", "id": "bpt6k285007b", "url": _ISSUE["url"], "rights": "public"})
+
+    def test_a_periodical_asks_for_one_issue_and_can_be_an_entry(self):
+        from playwright.sync_api import expect
+
+        title = {**_ISSUE, "id": "cb34355551z/date", "url": "https://gallica.bnf.fr/ark:/12148/cb34355551z/date", "rights": "",
+                 "fields": {"title": "Harbour paper", "doc_type": "misc"}, "saving": "none", "why_not": "issue"}
+        self._choose(title, title["url"])
+        expect(self.page.locator("[data-source-why]")).to_contain_text("a whole periodical, not one document")
+        expect(self.page.locator(".new-file-item input[type=radio]")).to_have_count(1)
+        self.page.locator("#save-work-btn").click()
+        self.page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour paper'")
+        self.assertEqual(self._work("source_url"), [title["url"]])
 
     def test_a_book_is_read_at_the_archive_only_after_it_is_opened(self):
         from playwright.sync_api import expect
