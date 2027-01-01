@@ -1,10 +1,12 @@
 import { computed, ref, shallowRef, type Ref } from 'vue'
 import { t } from '../../i18n'
 import type { PictureRegion } from '../../api/pictures'
-import { inPicture, movedBy, onScreen, pointAt, rectBetween, rectInView, screenBox, shapeOf, sizedBy, type Matrix, type Point, type RegionShape } from './region-shape'
+import { inPicture, movedBy, onScreen, outlineOf, pointAt, rectBetween, rectInView, screenBox, shapeOf, sizedBy, type Matrix, type Point, type RegionShape } from './region-shape'
 
 /** Pixels for one press of an arrow key. */
 const STEP = 10
+/** Of a drawn line: with more, each second one goes. */
+const LINE_MAX = 1000
 const ARROWS: Readonly<Record<string, Point>> = {
   ArrowLeft: { x: -STEP, y: 0 }, ArrowRight: { x: STEP, y: 0 }, ArrowUp: { x: 0, y: -STEP }, ArrowDown: { x: 0, y: STEP },
 }
@@ -27,6 +29,10 @@ export function useMarking({ matrix, view, done }: MarkingOptions) {
   const again = shallowRef<PictureRegion | null>(null)
   /** What the pointer drew, as parts of the picture: a zoom on the way keeps it. */
   let line: Point[] = []
+  /** Pixels between two points of the line. */
+  let apart = 2
+  /** The shape before the pointer came. */
+  let before: RegionShape | null = null
 
   /** Where the rectangle of the keyboard stands, as the screen shows the picture. */
   const said = computed(() => {
@@ -64,6 +70,8 @@ export function useMarking({ matrix, view, done }: MarkingOptions) {
   }
 
   function pressed(point: Point): void {
+    before = draft.value
+    apart = 2
     line = matrix.value ? [inPicture(matrix.value, point)] : []
     if (matrix.value && shape.value === 'point') draft.value = pointAt(matrix.value, point)
   }
@@ -79,21 +87,31 @@ export function useMarking({ matrix, view, done }: MarkingOptions) {
       draft.value = rectBetween(m, onScreen(m, line[0]!), point)
       return
     }
-    const before = onScreen(m, last)
-    if (Math.hypot(before.x - point.x, before.y - point.y) < 2) return
+    const from = onScreen(m, last)
+    if (Math.hypot(from.x - point.x, from.y - point.y) < apart) return
     line.push(inPicture(m, point))
-    draft.value = shapeOf(m, line)
+    if (line.length > LINE_MAX) {
+      line = line.filter((_, at) => at % 2 === 0)
+      apart *= 2
+    }
+    draft.value = outlineOf(m, line)
   }
   function released(): void {
-    const drawn = line.length > 0
+    const m = matrix.value
+    if (!line.length || draft.value === before) {
+      line = []
+      return
+    }
+    const drawn = shape.value === 'free' && m ? shapeOf(m, line) : draft.value
     line = []
-    if (drawn && draft.value && draft.value.points !== again.value?.points) finish()
+    draft.value = drawn ?? before
+    if (drawn) finish()
   }
   /** Two fingers zoom. */
   function pinched(): void {
     if (!line.length) return
     line = []
-    draft.value = again.value && { shape: again.value.shape, points: again.value.points }
+    draft.value = before
   }
 
   function middle(m: Matrix): RegionShape {
