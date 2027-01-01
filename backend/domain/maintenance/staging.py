@@ -546,6 +546,7 @@ def with_absent(storage: StorageBackend, files: Mapping[StorageKey, LeftOut], re
     absent = dict(files)
     while True:
         for key in sorted(absent, key=str):
+            renew()
             if storage.stat(key) is not None:
                 _reuse(storage, key, absent.pop(key), renew)
         try:

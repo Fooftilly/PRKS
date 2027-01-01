@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import threading
 import time
 from typing import Any, Optional
@@ -17,6 +18,7 @@ from backend.media import picture_cache
 from backend.domain.works import iiif_sources, pictures
 from tests.iiif_library import HOST, MANIFEST, Library, library, manifest3
 from tests.pg.facade_context import provision_actor
+from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 
@@ -30,6 +32,11 @@ class IiifTests(ServerApiTestCase):
 
     def shown(self, work: str) -> dict[str, Any]:
         return self.ok(self.get(f"/api/works/{work}"))
+
+    def cover(self, work: str) -> Response:
+        """The cover as a browser gets it, which follows the address of a page at the library."""
+        answer = self.get(f"/api/works/{work}/thumbnail")
+        return self.get(dict(answer.headers)["location"]) if answer.status == 307 else answer
 
     def test_a_manifest_is_described_and_nothing_is_saved(self) -> None:
         with library() as other:
@@ -142,7 +149,7 @@ class IiifTests(ServerApiTestCase):
             now = self.ok(self.send("PUT", f"/api/works/{work}/pages", {
                 "base": pages, "pages": [{"asset_id": pages[2]["asset_id"], "turn": 90}, {"asset_id": pages[0]["asset_id"], "turn": 0}]}))["pages"]
             self.assertEqual([(page["name"], page["turn"]) for page in now], [("2r", 90), ("1r", 0)])
-            cover = self.get(f"/api/works/{work}/thumbnail")
+            cover = self.cover(work)
             self.assertEqual(Image.open(io.BytesIO(cover.raw)).size, (600, 400))
 
     def test_a_page_with_terms_of_its_own_stays_at_the_library(self) -> None:
@@ -170,9 +177,24 @@ class IiifTests(ServerApiTestCase):
         other.other[HOST + "/plain/1.jpg"] = (200, "image/jpeg", b"\xff\xd8\xff" + b"0" * 64)
         with library(other):
             work, _answer = self.add()
-            self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
+            self.assertEqual(self.cover(work).status, 200)
             other.gone = True
-            self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 404)
+            self.assertEqual(self.cover(work).status, 404)
+
+    def test_a_cover_that_is_not_kept_is_fetched_by_the_route_that_waits_for_a_place(self) -> None:
+        with library() as other:
+            work, answer = self.add()
+            for kept in os.scandir(self.app.thumbs_dir):
+                os.unlink(kept.path)
+            self.ok(self.send("PUT", f"/api/works/{work}/pages", {
+                "base": answer["pages"], "pages": [{"asset_id": answer["pages"][0]["asset_id"], "turn": 90}]}))
+            asked = len(other.asked)
+            cover = self.get(f"/api/works/{work}/thumbnail?page=1")
+            place = f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/small?turn=90"
+            self.assertEqual((cover.status, {name.lower(): value for name, value in cover.headers}["location"], len(other.asked)), (307, place, asked))
+            self.assertEqual(Image.open(io.BytesIO(self.get(place).raw)).size, (600, 400))
+            other.gone = True
+            self.assertEqual(Image.open(io.BytesIO(self.get(f"/api/works/{work}/thumbnail").raw)).size, (600, 400), "kept now")
 
     def test_another_library_reaches_no_page(self) -> None:
         with library():
