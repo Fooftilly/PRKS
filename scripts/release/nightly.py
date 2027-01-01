@@ -115,7 +115,11 @@ def _named(manifest: dict[str, Any]) -> set[str]:
 
 def expired(stored: list[Stored], today: date, commit: str,
             read: Callable[[str], dict[str, Any]]) -> tuple[int, ...]:
-    """Ids of the nightly lists older than ``KEEP_DAYS``, then of the images that only they name."""
+    """Ids of the images that only nightly lists older than ``KEEP_DAYS`` name, then of those lists.
+
+    A list is the only record of its images, so it goes last: a run that stops between
+    them leaves the list for the next night.
+    """
     oldest = today - timedelta(days=KEEP_DAYS)
     old = [entry for entry in stored
            if entry.nightly and entry.nightly[0] < oldest and entry.nightly[1] != commit
@@ -125,8 +129,8 @@ def expired(stored: list[Stored], today: date, commit: str,
     kept = [entry for entry in stored if entry.tags and entry not in old]
     needed = {entry.digest for entry in kept}.union(*(_named(read(entry.digest)) for entry in kept))
     unneeded = set[str]().union(*(_named(read(entry.digest)) for entry in old)) - needed
-    return (*(entry.id for entry in old),
-            *(entry.id for entry in stored if entry.digest in unneeded and not entry.tags))
+    return (*(entry.id for entry in stored if entry.digest in unneeded and not entry.tags),
+            *(entry.id for entry in old))
 
 
 def failed_gate(client: Client, sha: str) -> str | None:

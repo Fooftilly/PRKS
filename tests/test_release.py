@@ -851,6 +851,39 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertNotIn("smoke ghcr.io/o/r@sha256:list", calls)
 
+    def test_the_publish_job_accepts_only_the_files_of_the_earlier_jobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for processor in release.PROCESSORS:
+                (folder / "sbom").mkdir(exist_ok=True)
+                (folder / "sbom/prks-runtime.spdx.json").write_text(f"packages of {processor}", encoding="utf-8")
+                code, _ = run_step("test", "Check that the SBOM records the APT package versions", {"python3": ":"},
+                                   folder, PROCESSOR=processor)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.jobs["test"]["outputs"][f"sbom-{processor}"],
+                                 f"${{{{ steps.sbom.outputs.sbom-{processor} }}}}")
+            outputs = dict(line.split("=") for line in (folder / "output").read_text(encoding="utf-8").splitlines())
+            sums = {}
+            for part, name in (("files", "prks-1.0.0.tar.gz"), ("list", "image-digest.txt")):
+                (folder / part).mkdir()
+                (folder / part / name).write_text(part, encoding="utf-8")
+                listed = f"{hashlib.sha256(part.encode()).hexdigest()}  {name}\n"
+                (folder / part / "SHA256SUMS").write_text(listed, encoding="utf-8")
+                sums[f"SUMS_{part.upper()}"] = hashlib.sha256(listed.encode()).hexdigest()
+            good = {**sums, "SBOM_AMD64": outputs["sbom-amd64"], "SBOM_ARM64": outputs["sbom-arm64"]}
+            check = "Verify they are the files that the earlier jobs made"
+            self.assertEqual(run_step("publish", check, {}, folder, **good)[0], 0)
+            for name in good:
+                with self.subTest(missing=name):
+                    self.assertNotEqual(run_step("publish", check, {}, folder, **{**good, name: ""})[0], 0)
+            for path in ("files/prks-1.0.0.tar.gz", "list/image-digest.txt", "sbom/prks-runtime-amd64.spdx.json",
+                         "sbom/prks-runtime-arm64.spdx.json"):
+                with self.subTest(changed=path):
+                    text = (folder / path).read_text(encoding="utf-8")
+                    (folder / path).write_text("changed", encoding="utf-8")
+                    self.assertNotEqual(run_step("publish", check, {}, folder, **good)[0], 0)
+                    (folder / path).write_text(text, encoding="utf-8")
+
     def test_the_release_gets_exactly_the_tested_files_and_they_are_verified(self):
         index = "sha256:" + "3" * 64
         names = set(release.published_files("1.0.0"))

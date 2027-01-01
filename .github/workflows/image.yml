@@ -43,6 +43,12 @@ on:
       manifest-arm64:
         description: "Digest of the arm64 image"
         value: ${{ jobs.build.outputs.manifest-arm64 }}
+      sbom-amd64:
+        description: "SHA-256 of the SBOM of the amd64 image"
+        value: ${{ jobs.test.outputs.sbom-amd64 }}
+      sbom-arm64:
+        description: "SHA-256 of the SBOM of the arm64 image"
+        value: ${{ jobs.test.outputs.sbom-arm64 }}
 
 permissions: {}
 
@@ -166,6 +172,9 @@ jobs:
       fail-fast: false
       matrix:
         processor: [amd64, arm64]
+    outputs:
+      sbom-amd64: ${{ steps.sbom.outputs.sbom-amd64 }}
+      sbom-arm64: ${{ steps.sbom.outputs.sbom-arm64 }}
     env:
       MANIFEST: ${{ needs.build.outputs[format('manifest-{0}', matrix.processor)] }}
       CONFIG: ${{ needs.build.outputs[format('config-{0}', matrix.processor)] }}
@@ -276,11 +285,13 @@ jobs:
           dependency-snapshot: false
 
       - name: Check that the SBOM records the APT package versions
+        id: sbom
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/sbom"
           python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
           mv prks-runtime.spdx.json "prks-runtime-$PROCESSOR.spdx.json"
+          echo "sbom-$PROCESSOR=$(sha256sum "prks-runtime-$PROCESSOR.spdx.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Keep the SBOM for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

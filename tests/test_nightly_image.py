@@ -86,7 +86,7 @@ class PlanTests(unittest.TestCase):
         self.registry.add_list(_tag("20270119", "c" * 40), "nightly")
         plan = self.registry.plan()
         self.assertEqual((plan.publish, plan.tag), (True, _tag("20260101", HEAD)))
-        self.assertEqual(plan.delete, tuple(entry.id for entry in old))
+        self.assertEqual(set(plan.delete), {entry.id for entry in old})
 
     def test_the_first_image_is_known(self) -> None:
         self.assertTrue(self.registry.plan().first)
@@ -104,7 +104,11 @@ class PlanTests(unittest.TestCase):
         old = self.registry.add_list(_tag("20270105"))
         self.registry.add_list(_tag("20270106"))
         self.registry.add_list(_tag("20270119"), "nightly")
-        self.assertEqual(self.registry.plan().delete, tuple(entry.id for entry in old))
+        listed, *images = (entry.id for entry in old)
+        self.assertEqual(self.registry.plan().delete, (*images, listed))
+        # A run that stopped after the first image: the next one finds the rest.
+        self.registry.stored = [entry for entry in self.registry.stored if entry.id != images[0]]
+        self.assertEqual(self.registry.plan().delete, (images[1], listed))
 
     def test_the_newest_image_stays_at_any_age(self) -> None:
         self.registry.add_list(_tag("20260101"), "nightly")

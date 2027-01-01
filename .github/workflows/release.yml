@@ -217,10 +217,12 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/sbom
 
-      - name: Verify they are the files the build made
+      - name: Verify they are the files that the earlier jobs made
         env:
           SUMS_FILES: ${{ needs.image.outputs.sums-files }}
           SUMS_LIST: ${{ needs.image.outputs.sums-list }}
+          SBOM_AMD64: ${{ needs.image.outputs.sbom-amd64 }}
+          SBOM_ARM64: ${{ needs.image.outputs.sbom-arm64 }}
         run: |
           set -euo pipefail
           check() {
@@ -230,6 +232,9 @@ jobs:
           }
           check files "$SUMS_FILES"
           check list "$SUMS_LIST"
+          cd "$RUNNER_TEMP/sbom"
+          printf '%s  %s\n' "$SBOM_AMD64" prks-runtime-amd64.spdx.json "$SBOM_ARM64" prks-runtime-arm64.spdx.json \
+            | sha256sum --check --strict
 
       # skopeo sends both images by digest and then the list, which alone gets the tag.
       - name: Push the tested images by their digests and the list under the tag
