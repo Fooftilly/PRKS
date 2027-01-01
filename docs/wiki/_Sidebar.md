@@ -8,6 +8,7 @@
 - [Offline and Sync](Offline-and-Sync.md)
 - [Storage, Backup, and Restore](Storage-Backup-and-Restore.md)
 - [Configuration and Operations](Configuration-and-Operations.md)
+- [Nightly Images](Nightly-Images.md)
 - [Research Network](Research-Network.md)
 
 **Developer documentation**

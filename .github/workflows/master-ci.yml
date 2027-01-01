@@ -6,7 +6,8 @@ name: Master CI after merges
 # since its last such run (or that run failed), waits for all of them and
 # fails when one fails. scheduled-report.yml turns a failed night into the
 # issue "Scheduled check failing: Master CI after merges". On Monday night
-# the job also starts the advisory scans on master for the CI report.
+# the job also starts the advisory scans on master for the CI report. When
+# every workflow passed, nightly.yml publishes the nightly image.
 on:
   schedule:
     # 01:23 local time keeps clear of the other night jobs and the DST hour.
@@ -54,3 +55,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/master_ci.py --all
+
+  nightly:
+    name: Nightly image
+    needs: run
+    permissions:
+      contents: read
+      actions: read # read whether each gate passed on this commit
+      packages: write # only the publish job of the called workflow gets this right
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/nightly.yml
+    with:
+      publish: true
