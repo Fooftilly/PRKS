@@ -58,7 +58,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 -I scripts/ci/dependency_review_scope.py quota
 
-      # A2 pilot for #651: report newly introduced vulnerable dependencies
+      # Report newly introduced vulnerable dependencies
       # recognized by GitHub dependency graph. Container-image/OS scanning
       # is a separate follow-up under #339/#651 (not covered here).
       # without blocking the ongoing PostgreSQL migration. After validating

@@ -817,7 +817,7 @@ def select_for_diff(
 
 
 def choose_push_set(maps: Sequence[Mapping[str, Any]], seconds: Mapping[str, float], budget: float) -> list[str]:
-    """The smoke tests, then the test that adds the most lines per second, until ``budget`` seconds are used."""
+    """The smoke tests and ``PUSH_SET_ALWAYS``, then the test that adds the most lines per second, until ``budget`` seconds are used."""
     ran: dict[tuple[str, int], tuple[frozenset[str], ...]] = {}
     for coverage_map in maps:
         tests = coverage_map["tests"]
@@ -845,7 +845,7 @@ def choose_push_set(maps: Sequence[Mapping[str, Any]], seconds: Mapping[str, flo
         covered.update(groups.pop(test, ()))
         used += seconds[test]
 
-    for test in policy.SMOKE_TEST_IDS:
+    for test in (*policy.SMOKE_TEST_IDS, *policy.PUSH_SET_ALWAYS):
         add(test)
     while groups:
         gain, test = max(

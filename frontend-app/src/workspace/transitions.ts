@@ -82,7 +82,7 @@ export function planMakeMain(state: WorkspaceState, tabId: string, oldMainSuppor
     secondaryTree = replaceTabId(state.secondaryTree, tab.id, oldMain.id)
   } else {
     secondaryTree = normalizeTree(removeLeaf(state.secondaryTree, tab.id))
-    if (oldMain && oldMain.id !== tab.id) coldParkTabId = oldMain.id
+    if (oldMain) coldParkTabId = oldMain.id
   }
   const mode: WorkspaceMode = secondaryTree ? state.mode : 'stacked'
   return {
@@ -104,11 +104,7 @@ export function planHideLeaf(state: WorkspaceState, tabId: string): { ok: boolea
   const secondaryTree = normalizeTree(removeLeaf(state.secondaryTree, tabId))
   const mode: WorkspaceMode = secondaryTree ? state.mode : 'stacked'
   let focusedTabId = state.focusedTabId
-  if (focusedTabId === tabId) {
-    const nextLeaves = collectLeafTabIds(secondaryTree)
-    const preferred = sibling && nextLeaves.indexOf(sibling) !== -1 ? sibling : nextLeaves[0] || null
-    focusedTabId = (preferred || state.mainTabId) as WorkspaceState['focusedTabId']
-  }
+  if (focusedTabId === tabId) focusedTabId = sibling ? asTabId(sibling) : state.mainTabId
   return { ok: true, state: patchState(state, { secondaryTree, mode, focusedTabId }) }
 }
 
@@ -117,9 +113,7 @@ export function planFocus(
   tabId: string,
   presentation: WorkspacePresentation,
 ): { ok: boolean; changed: boolean; state: WorkspaceState } {
-  if (!findTab(state, tabId)) return { ok: false, changed: false, state }
   if (!isTabVisible(state, tabId, presentation)) return { ok: false, changed: false, state }
-  if (state.mode === 'stacked' && tabId !== state.mainTabId) return { ok: false, changed: false, state }
   if (state.focusedTabId === tabId) return { ok: true, changed: false, state }
   return { ok: true, changed: true, state: patchState(state, { focusedTabId: asTabId(tabId) }) }
 }
@@ -140,16 +134,8 @@ export function planReorder(
   const tabs = state.tabs.slice()
   const removed = tabs.splice(idx, 1)
   const tab = removed[0]
-  let insertAt = tabs.length
-  if (beforeTabId) {
-    for (let i = 0; i < tabs.length; i++) {
-      if (tabs[i].id === beforeTabId) {
-        insertAt = i
-        break
-      }
-    }
-  }
-  tabs.splice(insertAt, 0, tab)
+  const before = tabs.findIndex((item) => item.id === beforeTabId)
+  tabs.splice(before < 0 ? tabs.length : before, 0, tab)
   return { ok: true, state: patchState(state, { tabs }) }
 }
 
@@ -162,19 +148,12 @@ export function planMovePane(
   presentation: WorkspacePresentation,
   nextSplitId: SplitIdFactory,
 ): { ok: boolean; state: WorkspaceState } {
-  if (!sourceTabId || !targetTabId || sourceTabId === targetTabId) return { ok: false, state }
-  if (sourceTabId === state.mainTabId || targetTabId === state.mainTabId) return { ok: false, state }
   if (!visualTiled(state, presentation)) return { ok: false, state }
-  if (!containsTab(state.secondaryTree, sourceTabId) || !containsTab(state.secondaryTree, targetTabId)) {
-    return { ok: false, state }
-  }
-  const useAxis = axis === 'top-bottom' ? 'top-bottom' : 'left-right'
-  const usePlacement = placement === 'first' ? 'first' : 'second'
   const secondaryTree = moveLeafRelativeToTarget(
     state.secondaryTree,
     sourceTabId,
     targetTabId,
-    { axis: useAxis, placement: usePlacement },
+    { axis, placement },
     nextSplitId,
   )
   if (secondaryTree === state.secondaryTree) return { ok: false, state }
@@ -253,32 +232,16 @@ export function planCloseTab(state: WorkspaceState, tabId: string, homeTab: Work
   if (idx < 0) return { ok: false, needsHomeTab: false, state, successorId: null, promotedLeaf: false }
   const closing = state.tabs[idx]
   const closingMain = closing.id === state.mainTabId
-  const closingLeaf = containsTab(state.secondaryTree, closing.id)
   if (!closingMain) {
-    let secondaryTree = state.secondaryTree
-    let mode = state.mode
-    let focusedTabId = state.focusedTabId
-    if (closingLeaf && state.secondaryTree) {
-      const sibling = findSiblingLeafTabId(state.secondaryTree, closing.id)
-      secondaryTree = normalizeTree(removeLeaf(state.secondaryTree, closing.id))
-      if (!secondaryTree) mode = 'stacked'
-      if (focusedTabId === closing.id) {
-        const nextLeaves = collectLeafTabIds(secondaryTree)
-        const preferred = sibling && nextLeaves.indexOf(sibling) !== -1 ? sibling : nextLeaves[0] || null
-        focusedTabId = (preferred || state.mainTabId) as WorkspaceState['focusedTabId']
-      }
-    }
-    if (mode === 'stacked') focusedTabId = state.mainTabId
+    const left = planHideLeaf(state, closing.id).state
     return {
       ok: true,
       needsHomeTab: false,
       successorId: null,
       promotedLeaf: false,
-      state: patchState(state, {
+      state: patchState(left, {
         tabs: withoutTab(state.tabs, closing.id),
-        secondaryTree,
-        mode,
-        focusedTabId,
+        focusedTabId: left.mode === 'stacked' ? state.mainTabId : left.focusedTabId,
       }),
     }
   }
@@ -288,7 +251,6 @@ export function planCloseTab(state: WorkspaceState, tabId: string, homeTab: Work
   const promotingLeaf = !!secId
   let successor = secId ? findTab(state, secId) : null
   if (!successor) successor = state.tabs[idx + 1] || state.tabs[idx - 1] || null
-  if (successor && successor.id === closing.id) successor = null
   if (!successor) {
     if (!homeTab) return { ok: false, needsHomeTab: true, state, successorId: null, promotedLeaf: false }
     return {
@@ -306,15 +268,7 @@ export function planCloseTab(state: WorkspaceState, tabId: string, homeTab: Work
     }
   }
 
-  let secondaryTree = state.secondaryTree
-  let mode: WorkspaceMode = state.mode
-  if (promotingLeaf) {
-    secondaryTree = normalizeTree(removeLeaf(state.secondaryTree, successor.id))
-    if (!secondaryTree) mode = 'stacked'
-  } else {
-    secondaryTree = null
-    mode = 'stacked'
-  }
+  const secondaryTree = normalizeTree(removeLeaf(state.secondaryTree, successor.id))
   return {
     ok: true,
     needsHomeTab: false,
@@ -323,7 +277,7 @@ export function planCloseTab(state: WorkspaceState, tabId: string, homeTab: Work
     state: patchState(state, {
       tabs: withoutTab(state.tabs, closing.id),
       secondaryTree,
-      mode,
+      mode: secondaryTree ? state.mode : 'stacked',
       mainTabId: successor.id,
       focusedTabId: successor.id,
     }),
@@ -383,17 +337,15 @@ export function planActivate(
   if (!tab) return { ok: false, state }
   if (tab.id === state.mainTabId && !options.fromPopstate) {
     const focus = planFocus(state, tab.id, presentation)
-    return { ok: true, kind: 'focus-main', changed: focus.changed, state: focus.ok ? focus.state : state }
+    return { ok: true, kind: 'focus-main', changed: focus.changed, state: focus.state }
   }
   if (visualTiled(state, presentation) && containsTab(state.secondaryTree, tab.id) && !options.fromPopstate) {
     const focus = planFocus(state, tab.id, presentation)
-    if (!focus.ok) return { ok: false, state }
     return { ok: true, kind: 'focus-secondary', changed: focus.changed, state: focus.state }
   }
   const previousMainId = state.mainTabId
   if (containsTab(state.secondaryTree, tab.id)) {
     const made = planMakeMain(state, tab.id, options.oldMainSupportsTile)
-    if (!made.ok) return { ok: false, state }
     return {
       ok: true,
       kind: 'promote',
@@ -447,10 +399,8 @@ export function planSplitLeaf(
   placement: string,
   nextSplitId: SplitIdFactory,
 ): { ok: boolean; state: WorkspaceState } {
-  if (!containsTab(state.secondaryTree, targetTabId)) return { ok: false, state }
   if (secondaryLeafCapReached(state.secondaryTree)) return { ok: false, state }
   if (!findTab(state, newTabId) || newTabId === state.mainTabId) return { ok: false, state }
-  if (containsTab(state.secondaryTree, newTabId)) return { ok: false, state }
   const secondaryTree = splitLeaf(
     state.secondaryTree,
     targetTabId,
@@ -471,26 +421,15 @@ export function repairWorkspaceState(state: WorkspaceState): WorkspaceState {
   let mainTabId = state.mainTabId
   if (!mainTabId && state.tabs.length) mainTabId = state.tabs[0].id
   let secondaryTree = state.secondaryTree
-  if (secondaryTree) {
-    const leafIds = collectLeafTabIds(secondaryTree)
-    for (let i = 0; i < leafIds.length; i++) {
-      const id = leafIds[i]
-      if (!findTab(state, id) || id === mainTabId) {
-        secondaryTree = normalizeTree(removeLeaf(secondaryTree, id))
-      }
-    }
-    if (secondaryTree) {
-      const check = validateTree(secondaryTree)
-      if (!check.ok) {
-        throw new Error('workspace secondaryTree invariant violation: ' + check.errors.join('; '))
-      }
-    }
+  for (const id of collectLeafTabIds(secondaryTree)) {
+    if (!findTab(state, id) || id === mainTabId) secondaryTree = normalizeTree(removeLeaf(secondaryTree, id))
   }
-  let mode = state.mode
-  if (mode === 'tiled' && !secondaryTree) mode = 'stacked'
+  const check = validateTree(secondaryTree)
+  if (!check.ok) throw new Error('workspace secondaryTree invariant violation: ' + check.errors.join('; '))
+  const mode = secondaryTree ? state.mode : 'stacked'
   let focusedTabId = state.focusedTabId
   if (mode === 'stacked') focusedTabId = mainTabId
-  else if (focusedTabId !== mainTabId && !containsTab(secondaryTree, focusedTabId)) focusedTabId = mainTabId
+  else if (!containsTab(secondaryTree, focusedTabId)) focusedTabId = mainTabId
   if (
     mainTabId === state.mainTabId &&
     focusedTabId === state.focusedTabId &&

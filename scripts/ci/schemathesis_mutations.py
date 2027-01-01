@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bounded Schemathesis scan of allowlisted MUTATING operations (fuzzing slice 2).
 
-The read-only pilot (``schemathesis_pilot.py``) never sends a write. This scan
-does, so it is held tighter than the pilot rather than looser:
+The read-only scan (``schemathesis_readonly.py``) never sends a write. This scan
+does, so it is held tighter than the read-only scan rather than looser:
 
 * only a fresh ``AppServer --testing`` instance on loopback, on its own
   disposable PostgreSQL database seeded with synthetic data, is ever targeted;
@@ -18,7 +18,7 @@ does, so it is held tighter than the pilot rather than looser:
   routing (``tests/pg/test_http_request_fuzz_regressions.py``) with a 400 that
   several family read and delete operations do not document.
 
-Output is sanitized exactly as the pilot's: no generated payloads, bodies or
+Output is sanitized exactly as the read-only scan's: no generated payloads, bodies or
 URLs are printed in GitHub Actions.
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.api_contract.openapi import openapi_document  # noqa: E402
-from scripts.ci.schemathesis_pilot import findings_of, print_failure_diagnostics, write_summary  # noqa: E402
+from scripts.ci.schemathesis_readonly import findings_of, print_failure_diagnostics, write_summary  # noqa: E402
 from tests.e2e.harness import AppServer  # noqa: E402
 from tests.ux_tour.fixtures import seed_ux_tour_library  # noqa: E402
 

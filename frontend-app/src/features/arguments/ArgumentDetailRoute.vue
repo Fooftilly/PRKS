@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { excerpt, passageName } from '../passages/model'
+import { canOpenPassagePage, openPassagePage } from '../passages/records'
+import PassageQuote from '../passages/PassageQuote.vue'
 import { t } from '../../i18n'
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, provide, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -8,6 +11,8 @@ import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import HighlightInsert from '../highlights/HighlightInsert.vue'
+import { highlightsRecordKey } from '../highlights/session'
 import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
 import { jumpToSection } from '../../components/sectionJump'
 import { argumentDomScopeKey } from './dom-scope'
@@ -66,6 +71,7 @@ const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 const availability = computed(() => props.projection.availability)
 const argument = computed(() => props.projection.argument)
 const ready = computed(() => availability.value === 'ready' && !!argument.value)
+provide(highlightsRecordKey, computed(() => (argument.value ? { type: 'argument' as const, id: argument.value.id } : null)))
 const kindLabel = computed(() => kindName(draft.value?.kind ?? argument.value?.kind ?? 'argument'))
 const mainTextHtml = computed(() => {
   const text = String(argument.value?.main_text || '')
@@ -237,7 +243,9 @@ function addSource(): void {
         rowKey,
         work_id: picked.work_id,
         work_title: picked.work_title || picked.work_id,
-        pages: '',
+        pages: picked.pages,
+        passage_id: picked.passage_id,
+        quote: picked.quote,
       })
       void nextTick(() => {
         if (draft.value !== body) return
@@ -279,6 +287,10 @@ function repaintTarget(row: ArgumentEditorTargetRow): void {
 function repaintSource(row: ArgumentEditorSourceRow): void {
   void withBusy(`source:${row.rowKey}`, async () => {
     await intents?.pickSource(argument.value?.id || '', (picked) => {
+      // Typed pages stay for another file; the pages of a Passage go with it.
+      if (picked.passage_id || row.passage_id) row.pages = picked.pages
+      row.passage_id = picked.passage_id
+      row.quote = picked.quote
       row.work_id = picked.work_id
       row.work_title = picked.work_title || picked.work_id
     })
@@ -388,13 +400,26 @@ watch(
             :sub="t('arguments.detail.sourcesHelp')"
           />
           <div v-if="argument.sources.length" class="list-view prks-research-index">
-            <PrksResearchRow
-              v-for="row in argument.sources"
-              :key="row.work_id"
-              :href="`#/works/${encodeURIComponent(row.work_id)}`"
-              :title="row.work_title || row.work_id"
-              :meta="[sourceAuthorsLabel(row), row.pages ? t('arguments.detail.pagesShort', { pages: row.pages }) : ''].filter(Boolean)"
-            />
+            <template v-for="row in argument.sources" :key="row.passage_id || `${row.work_id}\n${row.pages}`">
+              <PrksResearchRow
+                :href="`#/works/${encodeURIComponent(row.work_id)}`"
+                :title="row.work_title || row.work_id"
+                :meta="[sourceAuthorsLabel(row), row.pages ? t('arguments.detail.pagesShort', { pages: row.pages }) : '', row.passage?.title ?? ''].filter(Boolean)"
+              />
+              <div v-if="row.passage" class="argument-source-quote" data-prks-role="argument-source-passage">
+                <PassageQuote :quote="row.passage.quote" :name="passageName(row.passage)" />
+                <PrksButton
+                  v-if="canOpenPassagePage(row.passage)"
+                  icon="book-open"
+                  variant="ghost"
+                  size="sm"
+                  :aria-label="t('passages.goToNamed', { name: passageName(row.passage) })"
+                  @click="openPassagePage(row.passage)"
+                >
+                  {{ t('passages.goTo') }}
+                </PrksButton>
+              </div>
+            </template>
           </div>
           <p v-else class="meta-row">{{ t('arguments.detail.noSources') }}</p>
         </section>
@@ -425,9 +450,9 @@ watch(
           <div v-if="argument.mentions.length" class="list-view prks-research-index">
             <PrksResearchRow
               v-for="row in argument.mentions"
-              :key="row.work_id"
-              :href="`#/works/${encodeURIComponent(row.work_id)}`"
-              :title="row.title || row.work_id"
+              :key="row.id"
+              :href="row.href"
+              :title="row.title"
             />
           </div>
           <p v-else class="meta-row">{{ t('arguments.detail.noMentions') }}</p>
@@ -448,6 +473,7 @@ watch(
         />
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
           <textarea id="prks-arg-text" ref="mainText" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+          <HighlightInsert :text="draft.main_text" :name="t('arguments.detail.mainText')" :disabled="actionBusy('save')" />
         </PrksField>
         <div class="argument-relations" ref="targetSection">
           <div class="argument-relations__head">
@@ -545,7 +571,8 @@ watch(
                 :busy-label="t('common.status.choosing')"
                 @click="repaintSource(row)"
               >
-                {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
+                <span>{{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}</span>
+                <span v-if="row.quote" class="argument-source-words">“{{ excerpt(row.quote, 90) }}”</span>
               </PrksButton>
               <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
               <input
@@ -602,6 +629,14 @@ watch(
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;
 }
 .argument-sources .form-field-label { margin: 0; }
+.argument-source-quote {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm) var(--space-sm);
+}
+.argument-source-quote > :first-child { width: 100%; }
+.argument-source-words { color: var(--text-secondary); }
 .argument-sources [data-field="pages"] { width: 100%; }
 @container argument-detail (max-width: 34rem) {
   .argument-sources .prks-arg-row {

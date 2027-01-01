@@ -28,6 +28,7 @@ export const WORK_META_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'language',
   'copy_kind',
   'copy_place',
   'borrowed_until',
@@ -61,6 +62,7 @@ const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'abstract',
   'thumb_page',
   'citation_style',
+  'language',
   'copy_kind',
   'copy_place',
   'borrowed_until',
@@ -71,6 +73,9 @@ const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'archive_folder',
   'my_summary',
 ]
+
+/** What a file with a player lacks: it has no PDF page, and its address is in the source section. */
+const NOT_WITH_PLAYER: readonly WorkMetaField[] = ['source_url', 'thumb_page']
 
 export function blankWorkMetaDraft(): WorkMetaDraft {
   const draft = {} as WorkMetaDraft
@@ -88,10 +93,13 @@ export function cloneWorkMetaDraft(source: Partial<Record<string, unknown>> | nu
   return draft
 }
 
-export function workMetaGroupFields(group: string, sourceKind: string): readonly WorkMetaField[] {
+export function workMetaGroupFields(group: string, formKind: string): readonly WorkMetaField[] {
   if (group === 'identity') return ['title', 'doc_type']
   if (group === 'status') return ['status']
-  if (group === 'bib') return sourceKind === 'video' ? ['author_text', 'citation_style', 'my_summary'] : PDF_BIB_FIELDS
+  if (group === 'bib') {
+    if (formKind === 'video') return ['author_text', 'citation_style', 'my_summary']
+    return formKind === 'reader' ? PDF_BIB_FIELDS.filter((field) => !NOT_WITH_PLAYER.includes(field)) : PDF_BIB_FIELDS
+  }
   return []
 }
 

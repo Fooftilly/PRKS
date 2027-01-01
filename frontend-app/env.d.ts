@@ -195,6 +195,8 @@ interface PrksClassicGlobals {
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
   __prksSettingsOpenRequested?: boolean
+  /** The languages a file can be written in (`work-metadata-state.js`). */
+  PRKS_WORK_LANGUAGES?: readonly string[]
   PRKS_BIBTEX_EXPORT_FIELD_DEFS?: ReadonlyArray<readonly [string, string]>
   prksGetHintsEnabled?: () => boolean
   prksSetHintsEnabled?: (enabled: boolean) => void
@@ -229,6 +231,7 @@ interface PrksClassicGlobals {
   prksStartBackupProgress?: (signal: AbortSignal, withoutRecordings?: boolean) => Promise<ReadableStreamDefaultReader<Uint8Array>>
   prksRefreshOpenPages?: () => void
   prksOfflineMarkRecordsAdded?: () => void
+  prksOfflineMarkNoteTemplatesChanged?: () => void
   prksStageBackup?: (file: File) => Promise<{
     token?: string
     summary?: Record<string, unknown>
@@ -377,6 +380,7 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksCloseDetailsOverlay?: () => void
   prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
   prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean
@@ -539,6 +543,11 @@ interface PrksClassicGlobals {
   prksEffectiveProjectionRows?: (rows: unknown[], domain: string) => unknown[]
   prksOfflineDomainGeneration?: (domain: string) => unknown
   prksRefreshPendingWorkMetadata?: () => Promise<void>
+  /** The links between files and people, and the names of people, with the changes that this device still sends. */
+  prksRefreshPendingWorkRoles?: () => Promise<unknown>
+  prksRefreshPendingPersonNames?: () => Promise<unknown>
+  prksEffectiveWorkRolesRows?: <Row extends object>(rows: readonly Row[]) => Row[]
+  prksApplyPendingPersonNames?: <Row extends object>(rows: Row[]) => Row[]
   prksHydratePendingWorkMetadata?: () => Promise<void>
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
@@ -617,6 +626,7 @@ interface PrksClassicGlobals {
     options?: { requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
+  prksPendingPassages?: (operations: readonly unknown[]) => { titles: ReadonlyMap<string, string>; gone: ReadonlySet<string> }
   prksSavePassageTitleDurably?: (
     passageId: string,
     title: string,
@@ -631,6 +641,27 @@ interface PrksClassicGlobals {
     source: PassageJumpSource,
   ) => boolean
   prksPassageJumpSource?: (row: object) => PassageJumpSource
+  /** `pdf-annotation-state.js`: what a list of highlights tells of an annotation; null for one that marks no text. */
+  prksHighlightFields?: (
+    annotation: unknown,
+  ) => { id: string; comment: string; color: string; meaning: string; place: string } | null
+  /** Reads the queue again: its operations, or null when it could not be read. */
+  prksRefreshPendingPdfAnnotations?: () => Promise<readonly unknown[] | null>
+  prksEffectiveWorkReferences?: (kind: string, value: Record<string, unknown>) => Record<string, unknown>
+  prksOfflinePeekEntity?: (kind: string, id: string, domain?: string) => Promise<unknown>
+  /** Shows a highlight in the PDF of the pane, else beside its note. */
+  prksShowHighlightBeside?: (
+    place: { id: string; workId: string; pageIndex: number },
+    pane: unknown,
+    intent: 'current' | 'background' | 'tile',
+  ) => Promise<void>
+  prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
+  /** Opens the highlights for a text field of the page of this tab; `null` ends them. */
+  prksShowHighlightsForField?: (tabId: string | null) => void
+  /** The words for a link to a highlight that has none. */
+  prksDefaultLabelForPdfAnnId?: (id: string) => string
+  prksJumpToPdfAnnotationFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
+  prksOpenPassageFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: PassageJumpSource) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
@@ -687,6 +718,38 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  prksOfflineReadList?: (
+    listKey: string,
+    path: string,
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => boolean; domain?: string },
+  ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  /** Published by `note-state.js`: free Notes, with the changes this device has not sent. */
+  prksIsNoteId?: (id: unknown) => boolean
+  prksBuildWikiAutocompleteNoteList?: (notes: readonly { id: string; title: string }[]) => unknown
+  prksIsNoteList?: (value: unknown) => boolean
+  prksIsNoteShape?: (value: unknown, noteId: string) => boolean
+  prksEffectiveNotes?: (
+    rows: readonly import('./src/features/notes/records').NoteRow[], operations: readonly unknown[],
+  ) => import('./src/features/notes/records').NoteRow[]
+  prksAcknowledgedNote?: (
+    note: import('./src/features/notes/records').NoteRecord | null, operations: readonly unknown[], noteId: string,
+  ) => import('./src/features/notes/records').NoteRecord | null
+  prksEffectiveNoteFields?: (note: { id: string; title: string; text: string }, operations: readonly unknown[]) => { title: string; text: string }
+  prksNoteIsGone?: (operations: readonly unknown[], noteId: string) => boolean
+  prksNoteName?: (note: { title?: string; text?: string; excerpt?: string }) => string
+  /** Null when the queue cannot be read. */
+  prksNoteOperations?: () => Promise<import('./src/features/notes/records').NoteOperation[] | null>
+  prksPlainNoteText?: (text: string) => string
+  prksNoteAsWork?: (note: import('./src/features/notes/records').NoteRecord) => Record<string, unknown>
+  prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
+  prksSaveNoteTitleDurably?: (
+    noteId: string, title: string, observed: { value: string | null; revision: number },
+  ) => Promise<{ op_id: string } | null>
+  prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
+  PRKS_OFFLINE_DOMAIN_NOTES?: string
+  PRKS_OFFLINE_NOTES_LIST_KEY?: string
+  prksRetitleRecordRoute?: (hash: string, title: string, gone?: boolean) => void
+  prksLinksOfNoteText?: (ctx: object, text: string) => import('./src/features/notes/links').NoteLink[]
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   /** The text a kept change carries, for copying out. */
   prksChangeText?: (op: unknown) => string
@@ -768,20 +831,22 @@ interface PrksClassicGlobals {
         kind: string
         verdict_id: string
       }>
-      sources: Array<{ work_id: string; work_title: string; pages: string }>
+      sources: Array<{ work_id: string; work_title: string; pages: string; passage_id: string }>
     },
     session: import('./src/features/arguments/types').ArgumentEditSession,
   ) => Promise<{ id?: string } | null>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string
   deleteArgument?: (id: string, label?: string) => Promise<{ status?: string } | unknown>
+  /** False when the Argument already has the Passage as a source. */
+  addArgumentSource?: (id: string, source: { work_id: string; pages: string; passage_id: string }) => Promise<boolean>
   createArgument?: (body: {
     name: string
     kind?: string
     main_text?: string
     targets?: Array<{ type: string; id: string; verdict_id: string }>
-    sources?: Array<{ work_id: string; pages?: string }>
+    sources?: Array<{ work_id: string; pages?: string; passage_id?: string }>
   }) => Promise<{ id?: string } | null>
-  fetchArguments?: () => Promise<Array<{ id?: string; name?: string; kind?: string }>>
+  fetchArguments?: () => Promise<Array<{ id?: string; name?: string; kind?: string; sources?: Array<{ passage_id?: string | null }> }>>
   fetchPositions?: () => Promise<Array<{ id?: string; name?: string }>>
   fetchWorks?: (options?: {
     signal?: AbortSignal
@@ -830,6 +895,9 @@ interface PrksClassicGlobals {
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
     mountChoices?: (host: HTMLElement, id: string, type: string, close: () => void) => (() => void) | undefined
     context?: string
+    /** Rows that create a record with the typed name. */
+    createItems?: (name: string) => Array<{ kind: string; label: string }>
+    onCreate?: (name: string, kind: string) => void
     onPick: (id: string, pickType?: string) => void
     /** Called once when the picker closes without a pick. */
     onClose?: () => void
@@ -1042,7 +1110,10 @@ interface PrksClassicGlobals {
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
   prksDestroyWorkNotesEditor?: unknown
+  prksWorkNotesMutationAllowed?: unknown
+  prksWorkPdfChapters?: unknown
   prksRepaintPdfAnnotationSyncStatus?: unknown
+  prksRepaintNoteNames?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown
@@ -1053,7 +1124,6 @@ interface PrksClassicGlobals {
   prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void> | void
   prksSyncDenseWorkspaceShell?: (visualTiled: boolean) => void
-  prksSyncRightPanelTabStrip?: unknown
   prksTabLeave?: { registerProbe?: (probe: import('./src/lifecycle/tab-leave').LeaveProbe) => void }
   prksTakePersonGroupCreateNavigation?: unknown
   prksTakePersonIndexCreateTabId?: () => string
@@ -1120,7 +1190,7 @@ interface PrksClassicGlobals {
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
   /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
-  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
+  prksLocatePdfAnnotation?: (id: string, workId?: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**
@@ -1129,10 +1199,20 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Whether a key without Ctrl or Alt may be a shortcut (`features/shortcuts/shortcuts.ts`). */
+  prksSingleKeyShortcuts?: () => boolean
+  prksReadNoteForPage?: (
+    noteId: string, signal?: AbortSignal,
+  ) => Promise<import('./src/features/notes/records').NotePageRead | null>
+  prksNoteRecords?: import('./src/features/notes/records').NoteRecords
+  /** Makes an empty Note from the application frame and opens it. */
+  prksCreateNoteFlow?: () => Promise<void>
   prksSavedPassageNotice?: (
-    pane: { getResource?: (name: string) => unknown },
-    passage: { id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
+    pane: import('./src/features/passages/saved').Pane,
+    passage: { id: string; work_id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
   ) => PassageNotice
+  /** Fills the card of a looked-up word (`features/look-up/cards.ts`). The answer empties it. */
+  prksOpenLookUp?: (lookUp: import('./src/features/look-up/cards').LookUp) => () => void
   /** Select mode tells its bar and window what to show. */
   prksShowWorkSelection?: (view: import('./src/features/work-selection/selection').SelectionView) => void
   /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
@@ -1146,6 +1226,9 @@ interface PrksVueGlobals {
   prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
   prksRunPaletteAction?: (id: string) => void
   prksActivityStoredNames?: (key: string) => { prefixes: string[] }
+  prksPins?: import('./src/features/pins/pins').OwnPins
+  prksPinsStoredNames?: (key: string) => { prefixes: string[] }
+  prksPinChangesStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksPlaceOutsideCode?: typeof import('./src/note-markdown/code-blocks').placeOutsideCode
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
@@ -1153,7 +1236,7 @@ interface PrksVueGlobals {
   prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
   prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
-  prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  prksCountNoteMentions?: (type: 'work' | 'person' | 'note', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
@@ -1261,6 +1344,9 @@ interface PrksVueGlobals {
   prksVuePresentWorkPrivateNotes?: (ctx: import('./src/features/work/private-note-session').WorkPrivateNoteOwner, workId: string) => boolean
   prksVueRefreshWorkPanelRead?: (patch: import('./src/features/work/panel-session').WorkPanelReadRefresh) => boolean
   prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
+  /** The drawer with the highlights for a text field closed. */
+  prksVueEndHighlightsField?: () => void
+  prksVueSyncHighlightsPanel?: (owner: import('./src/features/highlights/session').HighlightsPane | null, visible: boolean, focusSearch?: boolean) => void
   prksVueSyncWorkPdfAnnotationDrawer?: (ctx: import('./src/features/work/pdf-annotation-drawer').AnnotationDrawerOwner) => boolean
   prksVueSyncWorkPdfAnnotationPopup?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean
   prksVueUpdateFolderPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void

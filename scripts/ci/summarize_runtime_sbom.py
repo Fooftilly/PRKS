@@ -324,7 +324,7 @@ def markdown(report: dict[str, Any]) -> str:
         "OS/native dependencies in the shipped image add coverage beyond GitHub Dependency Review,",
         "which primarily reviews changes in supported package manifests. Python package alerts can overlap.",
         "Do not sum findings from these scanners or claim unique added coverage without matching identities.",
-        "No issues are auto-waived, suppressed, or promoted to blocking status by this advisory pilot.",
+        "No issues are auto-waived, suppressed, or promoted to blocking status by this advisory scan.",
     ]
     return "\n".join(lines) + "\n"
 

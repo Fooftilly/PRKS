@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
 from backend.runtime.log_safety import safe_log_id, safe_log_label
+from backend.runtime.switches import read_switch
 
 LOGGER = logging.getLogger("prks.perf")
 
@@ -120,8 +121,7 @@ def slow_threshold_ms() -> float:
 
 
 def log_slow_enabled() -> bool:
-    value = (os.environ.get("PRKS_PERF_LOG_SLOW") or "").strip().lower()
-    return value in ("1", "true", "yes", "on")
+    return bool(read_switch(os.environ.get("PRKS_PERF_LOG_SLOW")))
 
 
 def _ns_to_ms(ns: int) -> float:

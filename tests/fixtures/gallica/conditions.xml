@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<results ResultsGenerationSearchTime="0:00:00.034" countResults="1" resultType="CVOAIRecordSearchService" searchTime="">
+    <visibility_rights>all</visibility_rights>
+    <notice>
+        <record>
+            <header>
+                <identifier>oai:bnf.fr:gallica/ark:/12148/btv1b525095741</identifier>
+                <datestamp>2024-01-30</datestamp>
+                <setSpec>gallica:typedoc:manuscrits</setSpec>
+            </header>
+            <metadata>
+                <oai_dc:dc xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+                    
+                    <dc:identifier>https://gallica.bnf.fr/ark:/12148/btv1b525095741</dc:identifier>
+                    
+                    <dc:title>André Breton. Les vases communicants, manuscrit autographe. Les Vases communicants. Manuscrit, cahier n° 1.</dc:title>
+                    
+                    <dc:relation>Notice du catalogue : http://archivesetmanuscrits.bnf.fr/ark:/12148/cc100533t/ca19899906</dc:relation>
+                    
+                    <dc:description>Numérisation effectuée à partir d'un document original : NAF 28832 (1).</dc:description>
+                    
+                    <dc:rights>Conditions spécifiques d'utilisation (sous convention BnF-ADM-2024-011823-01).</dc:rights>
+                    
+                    <dc:description>Ce permier cahier correspond exactement à la première partie des Vases communicants, telle que publiée en 1932, soit de "... Et retroussant légèrement sa robe de la main gauche, Gradiva Rediviva Zoé Bertgang, enveloppé des regards rêveurs de Hanold, de sa démarche souple et tranquille, en plein soleil sur les dalles, passa de l'autre côté de la rue." à "Il fait partie objective du monde extérieur, le reflet qu'en a l'homme étant l'habitude, et c'est lui seul qui préside, pour ce monde, au prétendu mystère de son non-effacement."</dc:description>
+                    
+                    <dc:format>Papier. - cahier de 50 f. de papier quadrillé, les trois derniers vierges, deux pages de garde. Numérotation d'origine, de la main de l'auteur. - 300x200 mm. - couverture de papier marbré et dos de toile noire</dc:format>
+                    
+                    <dc:source>Bibliothèque nationale de France. Département des Manuscrits. NAF 28832 (1)</dc:source>
+                    
+                    <dc:rights xml:lang="fre">domaine public</dc:rights>
+                    
+                    <dc:rights xml:lang="eng">public domain</dc:rights>
+                    
+                    <dc:date>19310101-19321231</dc:date>
+                    
+                    <dc:language>fre</dc:language>
+                    
+                    <dc:type xml:lang="eng">manuscript</dc:type>
+                    
+                    <dc:type xml:lang="fre">manuscrit</dc:type>
+                    
+                    <dc:creator>Breton, André (1896-1966). Auteur du texte</dc:creator>
+                    
+                </oai_dc:dc>
+            </metadata>
+        </record>
+    </notice>
+    <provenance>bnf.fr</provenance>
+    <source>Bibliothèque nationale de France. Département des Manuscrits. NAF 28832 (1)</source>
+    <typedoc>manuscrit</typedoc>
+    <nqamoyen>0.0</nqamoyen>
+    <title>André Breton. Les vases communicants, manuscrit autographe. Les Vases communicants. Manuscrit, cahier n° 1.</title>
+    <date nbIssue="1">19310101-19321231</date>
+    <first_indexation_date>15/04/2018</first_indexation_date>
+    <streamable>false</streamable>
+    <listBibVirt>
+        <label>gallica</label>
+    </listBibVirt>
+</results>

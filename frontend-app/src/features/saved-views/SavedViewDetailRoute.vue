@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -63,7 +64,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
         <div class="saved-view-detail__heading">
-          <h1 class="prks-page-title">{{ view.name }}</h1>
+          <div class="prks-pin-title">
+            <h1 class="prks-page-title">{{ view.name }}</h1>
+            <PinButton type="saved_view" :id="view.id" :title="view.name" />
+          </div>
           <p class="meta-row saved-view-detail__summary">{{ savedViewSummary(view.search) }}</p>
           <PrksScopeLine v-if="!projection.results.failure" :total="total" :label="t('search.result', { count: total })" />
         </div>

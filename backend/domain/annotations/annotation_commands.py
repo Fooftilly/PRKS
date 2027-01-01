@@ -40,6 +40,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan, replace
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.page_labels.rules import UNREADABLE as LABELS_UNREADABLE, PageLabelsRefused
+from backend.domain.works import lifecycle as work_lifecycle
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.pdf.pdf_annotations import parse_annotations_json
 from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE
@@ -86,9 +87,21 @@ def snapshot(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[s
     return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id))
 
 
-def locations(db: Database, ctx: RequestContext, annotation_id: str) -> list[dict[str, Any]]:
-    """The Works of the Library that show an annotation with this id, and its page in each."""
-    return library_query(db, ctx, lambda scope: store.locations(scope, annotation_id))
+def locations(db: Database, ctx: RequestContext, annotation_id: str,
+              work_id: Optional[str] = None) -> tuple[list[dict[str, Any]], Optional[str]]:
+    """The Works that show an annotation with this id, with its page in each, and what ``work_id`` names now.
+
+    The named Work comes first. An id that was merged away names the Work that was kept.
+    """
+    def read(scope: LibraryScope) -> tuple[list[dict[str, Any]], Optional[str]]:
+        named = None
+        if work_id is not None:
+            state = work_lifecycle.resolve(scope, work_id)
+            named = {work_lifecycle.ACTIVE: work_id,
+                     work_lifecycle.MERGED: state.get("target_work_id")}.get(state["state"])
+        return store.locations(scope, annotation_id, named), named
+
+    return library_query(db, ctx, read)
 
 
 def materialization(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str, Any]]:

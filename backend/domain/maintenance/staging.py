@@ -334,6 +334,13 @@ def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: st
         "AND s.library_id = {library} AND newer.library_id = s.library_id "
         "AND newer.asset_id = s.asset_id AND (newer.read_at, newer.user_id) > (s.read_at, s.user_id)").format(
             t=sql.Identifier(schema, "reading_places"), m=map_users, library=sql.Literal(library_id)))
+    # They have one list of pins here: the one changed last.
+    conn.execute(sql.SQL(
+        "DELETE FROM {t} s USING {m} m, {t} newer, {m} n "
+        "WHERE m.archive_user_id = s.user_id AND n.archive_user_id = newer.user_id AND n.user_id = m.user_id "
+        "AND s.library_id = {library} AND newer.library_id = s.library_id "
+        "AND (newer.changed_at, newer.user_id) > (s.changed_at, s.user_id)").format(
+            t=sql.Identifier(schema, "pin_lists"), m=map_users, library=sql.Literal(library_id)))
     for fk in found["prks.users"]:
         _, name = tables.split_name(fk.table)
         (column,) = fk.columns

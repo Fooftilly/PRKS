@@ -478,7 +478,9 @@ caller was proven correct.
   `boolean` for flags, `timestamptz` for every instant (UTC on the wire),
   `jsonb` only where the value is document-shaped (annotation geometry, sync
   results, job payloads, a few settings). Bibliographic dates stay `text`,
-  because "1968", "c. 380 BC" and "2024-03" are all valid inputs.
+  because "1968", "c. 380 BC" and "2024-03" are all valid inputs. A table that
+  sorts or filters by such a date also stores its EDTF value and calendar
+  ([dates.md](dates.md)).
 - **Enumerations** are `text` plus `CHECK`, not PostgreSQL enum types, so a
   value can be added in a forward migration without type surgery.
 - **Constraint naming.** `<table>_<cols>_key`, `_fkey`, `_check`, `_excl`,
@@ -662,22 +664,25 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | --- | --- | --- |
 | Instance and identity | `instance`, `users`, `libraries`, `library_memberships`, `devices`, `sessions`, `bootstrap_tokens`, `login_attempts`, `login_device_tokens` | New |
 | Works | `works` L, `manifestations` L, `assets` L, `manifestation_relations` L, `manifestation_identifiers` L, `work_notes` L, `sync_work_lifecycle` L, `duplicate_decisions` L | §6.4; a citation import's key, per user, answers a retry with the first import's Works; `manifestation_credit_overrides` arrives with #60 Slice K, after 0.8 |
-| Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
+| Annotations | `annotations` L | `geometry jsonb`; `marked_text`, the text a highlight covers; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
 | Pictures | `picture_pages` L, `picture_regions` L, `place_links` L, `picture_texts` L | One page row per picture of a Work (#2371): its place in the order, how it is turned, and its file name. A region is a marked part of one picture, with places in parts of its size, a number, a color and a comment. A region with a name is a place on a map (#2372); it can also be one point. A place link leads from it to one Work, Person, Concept or Research Project. Regions with one `place_id` are the same place on several maps, and each of them holds all links of the place. A text is what a user typed from one picture. The tiles of the viewer are a cache of the server, made again when they are missing. All rows follow the Asset through a merge and are in a backup |
+| Pinned places | `pin_lists` L | One row per member (#2388): the records at the top of the sidebar, in their order. A change names one record and has a key, so one that comes twice counts once. A record that is gone is left out, a merge moves the pin to the record that stays, and it is in a backup |
 | Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
-| Notes | `notes` L | Free notes: a title and a Markdown text that belong to no Work (`docs/free-notes.md`) |
+| Notes | `notes` L, `note_templates` L | Free notes: a title and a Markdown text that belong to no Work. Templates: texts to start a note with, of one user of the Library (`docs/free-notes.md`) |
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
+| Outside sources | `outbound_limits`, `outbound_places` | What each site permits to the whole server (`docs/sources.md`): instance state, in no backup. Where a PDF was saved from stands in `assets` (`origin_source`, `origin_ref`, `origin_url`, `origin_version`, `origin_rights`) |
+| Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `left_out_objects` L, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `annotation_search`, `passage_search`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1097,6 +1102,19 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 - **Where a result matched.** `GET /api/search` names, for each Work, the
   fields that hold the words and phrases its title and credits do not (`matches`).
   A field holds them as the search finds them (`prks.search_holds`).
+- The words of annotations and Passages live in
+  `derived.annotation_search` and `derived.passage_search`: the folded text,
+  and the hash of the text it was folded from. They are a cache for
+  `GET /api/highlights`: a reader takes a row only while its hash fits the
+  stored text, and folds the text itself where it does not, so an old or
+  missing row costs time and never a result. The command that changes a comment, a
+  marked text, a quote or a title writes the row in its own transaction
+  (`annotations.search_words.refresh`), and a foreign key deletes it with its
+  annotation or Passage. A phrase in quotation marks decides on the stored texts
+  (`prks.phrase_patterns`), and only of the rows that hold all its words. It
+  stands in the marked text or in the comment and never runs from one into the
+  other. `matching` in `features/highlights/model.ts` is the same rule without a
+  connection.
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
   extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
@@ -1120,6 +1138,12 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   The text of a source of pictures is what users typed from its pages
   (`prks.picture_texts`), in their order, under the hash of the first page and
   with the same job. `matches` names it `transcription`.
+- The text under a highlight (`annotations.marked_text`, #2332) is content of
+  the annotation, in backups too: once the PDF is replaced nothing can read it
+  again. The `annotations.read_text` job reads it at the stored rectangles and
+  notes the document in `marked_sha256`. It takes the same share lock and skips
+  a mark that moved since the read. It moves no revision, so it never conflicts
+  with an edit (`backend/domain/annotations/marked_text.py`).
 - **Ranking** (#638). The found set is the union of FTS hits, the
   title/abstract substring, the per-token fallback and people; it is ordered
   by one score. Each token weighs the best field it matches in,
@@ -1269,7 +1293,9 @@ write:
   lost connection, an unavailable extractor) fails the rebuild, which
   resumes from the stored cursor. A final transaction deletes `asset_text` rows whose Asset no
   longer exists or whose `content_sha256` is no longer the Asset's, and a
-  later `text.extract` cannot recreate them (§8.3, PDF text).
+  later `text.extract` cannot recreate them (§8.3, PDF text). It also reads the
+  text under the marks that miss it (`annotations.read_text`, §8.3), and folds
+  the words of annotations and Passages again.
 - **research**: walks the Library's Works in `work_id` order and runs the
   `research.reindex_work` transaction (§8.4: the per-Work lock, the
   gone-Work check, the note `FOR SHARE`) for each Work itself, one short
@@ -2920,12 +2946,13 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
   diagnostics.
 - **Retention**: succeeded rows older than 7 days are deleted by a
   maintenance job; failed rows are kept until dismissed.
-- **0.8 job kinds**: `text.extract`,
+- **0.8 job kinds**: `text.extract`, `annotations.read_text`,
   `research.reindex_work`, `objects.cleanup`, `objects.sweep`,
   `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
   `processing.pdf_facts` (§11.5),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
-  `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
+  `remote_images.prune` (weekly per Library while it has saved remote images),
+  `dictionaries.load` (when an owner downloads a dictionary; the lowest priority, because it takes minutes). Thumbnails stay on-demand and cached
   as derived files.
 - A separate `domain_events` table for external subscribers (#314 connectors,
   automation #62) is **not** created until one exists.

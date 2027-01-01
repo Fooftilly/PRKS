@@ -10,6 +10,7 @@ const MISSING = {
   position: 'routes.state.gone.position',
   argument: 'routes.state.gone.argument',
   project: 'routes.state.gone.project',
+  note: 'routes.state.gone.note',
   savedView: 'routes.state.gone.savedView',
   record: 'routes.state.gone.record',
 } as const satisfies Record<string, PlainMessageKey>

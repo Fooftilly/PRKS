@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any
 from unittest import mock
 
-from backend.domain.annotations import annotation_commands, materialize
+from backend.domain.annotations import annotation_commands, marked_text, materialize
 from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command, library_query
@@ -29,17 +29,19 @@ from backend.domain.research import (
 )
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
+from tests import acting_context as facade_context
+from tests import works_fixtures
 from tests.pg import test_restore_round_trip as round_trip
-from tests.pg.facade_context import provision_actor
 from tests.pg.test_annotations import HIGHLIGHT
+from tests.pg.test_page_labels import pdf
 from tests.request_keys import test_key
 
 # Rows a returned entry never carries: the ledger, claims, settings, and entries of other surfaces.
 _NOT_CARRIED = {
     "prks.sync_operations", "prks.request_outcomes", "prks.object_cleanup_claims", "prks.library_settings",
-    "prks.citation_styles", "prks.player_sites", "prks.player_sites_off", "prks.saved_views", "prks.publishers", "prks.publisher_aliases", "prks.publisher_keys",
+    "prks.citation_styles", "prks.player_sites", "prks.player_sites_off", "prks.saved_views", "prks.note_templates", "prks.publishers", "prks.publisher_aliases", "prks.publisher_keys",
     "prks.processing_items", "prks.processing_item_drafts", "prks.processing_item_roles", "prks.processing_item_tags",
-    "prks.entity_revisions", "prks.sync_work_lifecycle", "prks.sync_tag_lifecycle", "prks.person_merges",
+    "prks.pin_lists", "prks.entity_revisions", "prks.sync_work_lifecycle", "prks.sync_tag_lifecycle", "prks.person_merges",
 }
 
 
@@ -160,7 +162,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT title FROM prks.works WHERE id = %s", (ids["second"],))[0]["title"], "Newer")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.research_projects")[0]["n"], 0)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.argument_sources WHERE work_id = %s",
-                                  (ids["first"],))[0]["n"], 1)
+                                  (ids["first"],))[0]["n"], 2)
         raised = self.sql("SELECT revision FROM prks.entity_revisions WHERE scope_id = %s",
                           (f'["{ids["first"]}","title"]',))[0]["revision"]
         self.assertGreater(raised, base)
@@ -322,6 +324,43 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
                                   (argument,)),
                          [{"work_id": ids["second"], "manifestation_id": None, "pages": "3"}])
 
+    def test_a_citation_comes_back_without_a_passage_that_is_gone(self) -> None:
+        self.populate()
+        archive = self.backup()
+        base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
+        self.sql("DELETE FROM prks.passages")
+        self.bring(archive.path, ("argument", base))
+        self.assertEqual(self.sql("SELECT pages, passage_id FROM prks.argument_sources WHERE argument_id = %s"
+                                  " ORDER BY order_index", (base,)),
+                         [{"pages": "1", "passage_id": None}, {"pages": "iv", "passage_id": None}])
+
+    def test_a_citation_never_takes_the_passage_of_another_library(self) -> None:
+        self.populate()
+        archive = self.backup()
+        base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
+        [passage] = self.sql("SELECT to_jsonb(p) AS held FROM prks.passages p JOIN prks.argument_sources s"
+                             " ON s.passage_id = p.id WHERE s.argument_id = %s", (base,))
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
+        self.sql("DELETE FROM prks.passages")
+
+        other = self.other_actor().context
+        with facade_context.acting_as(other):
+            work = works_fixtures.add_work_with_pdf(
+                self.db, other, self.storage, "theirs.pdf", lambda sink: sink.write(pdf(7)), title="Theirs")
+        [asset] = self.sql("SELECT id FROM prks.assets WHERE library_id = %s AND kind = 'managed_file'", (other.library_id,))
+        self.sql("INSERT INTO prks.passages SELECT * FROM jsonb_populate_record(NULL::prks.passages, %s::jsonb)",
+                 (json.dumps({**passage["held"], "library_id": other.library_id, "work_id": work,
+                              "asset_id": asset["id"], "annotation_id": None, "corrects_passage_id": None}),))
+        theirs = argument_commands.create(self.db, other, name="Theirs", kind="argument", sources=[
+            {"work_id": work, "pages": "3", "passage_id": passage["held"]["id"]}])
+
+        self.refuses("ids_in_other_library", archive.path, ("argument", base))
+        self.assertEqual(self.sql("SELECT argument_id FROM prks.argument_sources"), [{"argument_id": theirs["id"]}])
+        self.assertEqual(argument_commands.detail(self.db, other, theirs["id"]), theirs)
+
     def test_an_edit_from_before_the_deletion_does_not_change_the_returned_project(self) -> None:
         ids = self.populate()
         project = ids["project"]
@@ -370,6 +409,17 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
                                   "FROM prks.assets WHERE work_id = %s", (work,)), [{"same": True}])
         self.assertEqual(self.sql("SELECT DISTINCT materialized_revision = revision AS same FROM prks.asset_page_labels"),
                          [{"same": True}])
+
+    def test_a_highlight_whose_text_was_not_read_before_the_backup_is_read(self) -> None:
+        work = self.populate()["first"]
+        asset = self.sql("SELECT id FROM prks.assets WHERE work_id = %s AND kind = 'managed_file'", (work,))[0]["id"]
+        self.sql("UPDATE prks.annotations SET marked_text = '', marked_sha256 = NULL, marked_failed = false WHERE asset_id = %s", (asset,))
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, work)
+        self.sql("DELETE FROM prks.jobs WHERE kind = %s", (marked_text.KIND,))
+        self.bring(archive.path, ("work", work))
+        self.assertEqual(self.sql("SELECT payload FROM prks.jobs WHERE kind = %s", (marked_text.KIND,)),
+                         [{"payload": {"asset_id": asset}}])
 
     def test_free_space_is_needed_for_the_chosen_objects_only(self) -> None:
         ids = self.populate()
@@ -448,7 +498,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         archive = self.backup()
         before = self.sql("SELECT * FROM prks.time_marks")
         self.assertTrue(before)
-        other = provision_actor(self.db, name="Other").context
+        other = self.other_actor().context
         with self.assertRaises(RestoreFailed) as caught:
             bring_back.bring_back(self.db, other, self.objects, archive.path, [("work", ids["recorded"])],
                                   staging_dir=self.staging_dir)

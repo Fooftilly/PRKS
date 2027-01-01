@@ -59,13 +59,13 @@ export interface QueuedOperation {
 }
 
 export function isRevision(value: unknown): value is Revision {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  return Number.isSafeInteger(value) && (value as number) >= 0
 }
 
 /** Negative when `a` is older than `b`, zero when equal, positive when newer. */
 export function compareRevisions(a: Revision, b: Revision): number {
   if (!isRevision(a) || !isRevision(b)) throw new TypeError('revisions are non-negative safe integers')
-  return a === b ? 0 : a < b ? -1 : 1
+  return Math.sign(a - b)
 }
 
 /** One key per cached entity; the same encoding `offline-runtime.js` uses. */
@@ -149,6 +149,14 @@ export interface FreshRead<T> {
   source: string
 }
 
+/* A failed re-read leaves the value the user sees; the next ACK or read repairs it. */
+const ignore = (): undefined => {}
+
+/** The value of a server answer; null for a cached or unavailable one, which proves nothing. */
+function serverValue<T>(fresh: FreshRead<T> | null | undefined): T | null {
+  return fresh?.source === 'server' ? fresh.value ?? null : null
+}
+
 /**
  * Re-read a live owner's value after an `unproven` ACK and adopt the server's
  * answer, but only while the owner still holds `expected`. Anything that
@@ -162,15 +170,9 @@ export async function adoptFresh<T>(
   expected: unknown,
   adopt: (value: T) => void,
 ): Promise<boolean> {
-  let fresh: FreshRead<T> | null | undefined
-  try {
-    fresh = await read()
-  } catch {
-    return false
-  }
-  if (!fresh || fresh.source !== 'server' || fresh.value === null || fresh.value === undefined) return false
-  if (current() !== expected) return false
-  adopt(fresh.value)
+  const fresh = serverValue(await read().catch(ignore))
+  if (fresh === null || current() !== expected) return false
+  adopt(fresh)
   return true
 }
 
@@ -188,18 +190,10 @@ export function pendingFor<Op extends QueuedOperation>(
   exceptOpId?: string | null,
 ): Op[] {
   if (!Array.isArray(operations)) return []
-  const rows = operations.filter((op) => !!op && unsettled(op) && op.op_id !== exceptOpId && match(op))
-  return rows
-    .map((op, index) => ({ op, index }))
-    .sort((a, b) => {
-      const left = a.op.sequence
-      const right = b.op.sequence
-      if (Number.isSafeInteger(left) && Number.isSafeInteger(right) && left !== right) {
-        return (left as number) - (right as number)
-      }
-      return a.index - b.index
-    })
-    .map((row) => row.op)
+  return operations
+    .filter((op) => !!op && unsettled(op) && op.op_id !== exceptOpId && match(op))
+    // The sort is stable, and it takes NaN (a row without a sequence) as equal.
+    .sort((a, b) => (a.sequence ?? NaN) - (b.sequence ?? NaN))
 }
 
 /**
@@ -244,8 +238,7 @@ export function observe<T>(value: T, order: unknown): T {
 
 /** Where `value` was read, or null when this page cannot prove it. */
 export function observedOrder(value: unknown): ReadOrder | null {
-  if (value === null || typeof value !== 'object') return null
-  return observations.get(value) ?? null
+  return observations.get(value as object) ?? null
 }
 
 /**
@@ -319,8 +312,8 @@ function correctionsOf(key: OwnerCorrection) {
   return held
 }
 
-/* The latest re-read started for each set of corrections. */
-const correcting = new WeakMap<object, number>()
+/* The latest re-read started for each set of corrections, as its own answers. */
+const correcting = new WeakMap<object, object>()
 /* Re-reads one set of corrections may start after a write outside the
  * tracker replaced the value under them. */
 const CORRECTION_RETRIES = 3
@@ -337,40 +330,35 @@ function correct<T extends object>(
   expected: T,
   retries = 0,
 ): void {
-  const run = (correcting.get(parts) ?? 0) + 1
-  correcting.set(parts, run)
   /* Each family's answer in THIS re-read: another re-read in flight has its own. */
   const answers = new Map<string, T>()
-  const read = async (): Promise<FreshRead<T> | null> => {
+  correcting.set(parts, answers)
+  const read = async (): Promise<T | null> => {
     const reads = new Map<string, Correction<T>['read']>()
-    parts.forEach((part) => {
-      reads.delete(part.family)
-      reads.set(part.family, part.read)
-    })
-    let last: FreshRead<T> | null | undefined = null
+    parts.forEach((part) => reads.set(part.family, part.read))
+    let last: T | null = null
     for (const [family, next] of reads) {
-      last = await next()
-      if (!last || last.source !== 'server' || last.value === null || last.value === undefined) return null
-      answers.set(family, last.value)
+      last = serverValue(await next())
+      if (last === null) return null
+      answers.set(family, last)
     }
-    return last ?? null
+    return last
   }
   void read().then((fresh) => {
-    if (!fresh) return
+    if (fresh === null) return
     const current = owner.get()
     if (current !== expected) {
-      if (current && parts.size && correcting.get(parts) === run && retries < CORRECTION_RETRIES) {
+      if (current && correcting.get(parts) === answers && retries < CORRECTION_RETRIES) {
         correct(parts, owner, current, retries + 1)
       }
       return
     }
     const taken = Array.from(parts.values())
     parts.clear()
-    const value = carryObservation(fresh.value as T,
-      taken.reduce((held, part) => part.merge(held, fresh.value as T), expected))
+    const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected))
     owner.set(value)
-    taken.forEach((part) => part.adopted?.(value, fresh.value as T, answers.get(part.family) ?? (fresh.value as T)))
-  }).catch(() => false)
+    taken.forEach((part) => part.adopted?.(value, fresh, answers.get(part.family) as T))
+  }).catch(ignore)
 }
 
 /**
@@ -405,15 +393,16 @@ export function applyOwnerAck<T extends object>(
         adopted: owner.adopted,
       })
     }
-    if (parts.size) correct(parts, owner, next)
+    correct(parts, owner, next)
   } else if (plan === 'unproven') {
     adoptFresh(owner.read, owner.get, next, (fresh) => {
       // A merged value is stamped with the re-read's order: part of it is
       // that new, so a later ACK must not prove itself against an older one.
       const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh
+      const adopted = owner.adopted ?? ignore
       owner.set(value)
-      if (owner.adopted) owner.adopted(value, fresh, fresh)
-    }).catch(() => false)
+      adopted(value, fresh, fresh)
+    }).catch(ignore)
   }
   return plan
 }
@@ -446,9 +435,8 @@ export interface FieldBase {
 export type PinnedBase = Record<string, FieldBase | null>
 
 function isFieldBase(value: unknown): value is FieldBase {
-  if (!value || typeof value !== 'object') return false
-  const entry = value as Partial<FieldBase>
-  return typeof entry.value === 'string' && isRevision(entry.revision)
+  const entry = value as Partial<FieldBase> | null | undefined
+  return typeof entry?.value === 'string' && isRevision(entry.revision)
 }
 
 /**
@@ -529,11 +517,11 @@ export function editBaseAfterRead(
   id: string,
   read: Readonly<Record<string, Readonly<Record<string, FieldBase | null>>>>,
 ): Record<string, unknown> {
-  const own = !!held && typeof held === 'object' && (held as Record<string, unknown>)[idKey] === id
+  const snapshot = held as Record<string, unknown> | null | undefined
+  const own = snapshot?.[idKey] === id
   const next: Record<string, unknown> = { [idKey]: id }
   for (const [group, entries] of Object.entries(read)) {
-    const keptGroup = own ? (held as Record<string, unknown>)[group] : undefined
-    const kept = keptGroup && typeof keptGroup === 'object' ? (keptGroup as Record<string, unknown>) : {}
+    const kept = (own ? snapshot?.[group] as Record<string, unknown> | null | undefined : null) ?? {}
     const out: Record<string, unknown> = {}
     for (const [name, entry] of Object.entries(entries)) {
       out[name] = entry ? newerEditBase(kept[name], entry) : kept[name] === undefined ? null : kept[name]
@@ -555,12 +543,10 @@ export function orderBaseAfterRead(
   id: string,
   read: OrderBase,
 ): { playlist_id: string; work_ids: string[]; revision: number } {
-  if (held && typeof held === 'object') {
-    const pair = held as { playlist_id?: unknown; work_ids?: unknown; revision?: unknown }
-    if (pair.playlist_id === id && Array.isArray(pair.work_ids) && isRevision(pair.revision) &&
-      pair.revision > read.revision) {
-      return { playlist_id: id, work_ids: pair.work_ids.map(String), revision: pair.revision }
-    }
+  const pair = held as { playlist_id?: unknown; work_ids?: unknown; revision?: unknown } | null | undefined
+  if (pair?.playlist_id === id && Array.isArray(pair.work_ids) && isRevision(pair.revision) &&
+    pair.revision > read.revision) {
+    return { playlist_id: id, work_ids: pair.work_ids.map(String), revision: pair.revision }
   }
   return { playlist_id: id, work_ids: read.work_ids.slice(), revision: read.revision }
 }
@@ -694,12 +680,12 @@ export function settleEditBase(
   for (const field of Object.keys(pinned)) {
     const entry = pinned[field]
     const opId = isFieldBase(entry) ? entry.pendingOp : entry ? undefined : awaiting?.[field]
-    const ack = typeof opId === 'string' ? byOp.get(opId) : undefined
+    const ack = byOp.get(opId as string)
     if (!ack) continue
-    next = next || { ...pinned }
+    next ??= { ...pinned }
     next[field] = { value: ack.value, revision: ack.server_revision }
   }
-  return next || pinned
+  return next ?? pinned
 }
 
 /**
@@ -771,12 +757,10 @@ export interface HeldAnnotation {
 
 /** The id an annotation body carries under any of the keys a reader writes. */
 export function annotationItemId(item: unknown): string {
-  if (!item || typeof item !== 'object') return ''
-  const record = item as Record<string, unknown>
+  const record = (item ?? {}) as Record<string, unknown>
   for (const key of ANNOTATION_ID_KEYS) {
-    if (!Object.prototype.hasOwnProperty.call(record, key)) continue
     const value = record[key]
-    if (value == null || typeof value === 'boolean' || typeof value === 'object') continue
+    if (typeof value !== 'string' && typeof value !== 'number') continue
     const text = String(value).trim()
     if (text) return text
   }
@@ -788,17 +772,14 @@ export function annotationAckPresent(ack: AnnotationAck): boolean {
 }
 
 function revisionRow(row: unknown): AnnotationRevisionRow | null {
-  if (!row || typeof row !== 'object') return null
-  const { annotation_id: id, revision } = row as Record<string, unknown>
+  const { annotation_id: id, revision } = (row ?? {}) as Record<string, unknown>
   return id != null && isRevision(revision) ? { annotation_id: String(id), revision } : null
 }
 
 /** A null-prototype copy of the own keys, so an annotation id such as `__proto__` is an ordinary key. */
 function tombstones(value: unknown): Record<string, unknown> {
   const map: Record<string, unknown> = Object.create(null)
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    for (const [id, revision] of Object.entries(value)) map[id] = revision
-  }
+  if (!Array.isArray(value)) for (const [id, revision] of Object.entries(value ?? {})) map[id] = revision
   return map
 }
 
@@ -806,13 +787,13 @@ export function heldAnnotation(
   set: { annotations?: unknown; known_absent?: unknown } | null | undefined,
   annotationId: string,
 ): HeldAnnotation | null {
-  if (!set) return null
-  const rows: readonly unknown[] = Array.isArray(set.annotations) ? set.annotations : []
-  for (const each of rows) {
-    const row = revisionRow(each)
-    if (row && row.annotation_id === annotationId) return { revision: row.revision, present: true }
+  if (Array.isArray(set?.annotations)) {
+    for (const each of set.annotations) {
+      const row = revisionRow(each)
+      if (row?.annotation_id === annotationId) return { revision: row.revision, present: true }
+    }
   }
-  const absent = tombstones(set.known_absent)[annotationId]
+  const absent = tombstones(set?.known_absent)[annotationId]
   return isRevision(absent) ? { revision: absent, present: false } : null
 }
 
@@ -833,7 +814,7 @@ export function annotationAckSuperseded(held: HeldAnnotation | null, ack: Annota
 export function applyAnnotationAck(set: HeldAnnotationSet, ack: AnnotationAck): AnnotationSet {
   const id = String(ack.annotation_id)
   const present = annotationAckPresent(ack)
-  const items = set.items.filter((item) => !item || typeof item !== 'object' || annotationItemId(item) !== id)
+  const items = set.items.filter((item) => annotationItemId(item) !== id)
   const annotations = set.annotations
     .map(revisionRow)
     .filter((row): row is AnnotationRevisionRow => row !== null && row.annotation_id !== id)
@@ -860,6 +841,6 @@ export function annotationSetAfterAck(held: unknown, ack: AnnotationAck): Revisi
   const next = ack.canonical_annotation_set_revision
   const prev = isRevision(held) ? held : null
   if (!isRevision(next)) return prev
-  if (prev === null || next === prev || (ack.changed === true && next === prev + 1)) return next
+  if (prev === null || (ack.changed === true && next === prev + 1)) return next
   return prev
 }

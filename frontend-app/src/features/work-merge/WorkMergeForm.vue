@@ -342,9 +342,9 @@ async function onMerge(): Promise<void> {
   if (openerMovedOn()) return
   const mine = opening
   const owner = opener
+  const attempt: WorkMergeAttempt = { work_id: from.id, target_work_id: plan.target.id, attempt_id: newRequestId() }
   busy.value = true
   error.value = ''
-  const attempt: WorkMergeAttempt = { work_id: from.id, target_work_id: plan.target.id, attempt_id: newRequestId() }
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
@@ -358,6 +358,8 @@ async function onMerge(): Promise<void> {
     // stale now. The runtime keeps repairing them after this dialog is gone.
     await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedWork?.(merged))
       ?.catch(() => false)
+    // A pin of the source names the target now.
+    void window.prksPins?.refresh()
     if (merged.work_id !== from.id || merged.target_work_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening

@@ -35,6 +35,7 @@ import psycopg
 from psycopg import sql
 
 from backend.db.database import Database, Isolation
+from backend.domain.annotations import marked_text, search_words
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -117,13 +118,17 @@ CASE WHEN t.citation_style LIKE 'custom-%%' AND NOT EXISTS (
 THEN '' ELSE t.citation_style END
 """
 _KNOWN_ASSET: LiteralString = """
-(SELECT a.id FROM {s}.assets a WHERE a.id = t.derived_from_asset_id AND (
+(SELECT a.id FROM {s}.assets a WHERE a.library_id = t.library_id AND a.id = t.derived_from_asset_id AND (
    EXISTS (SELECT 1 FROM _entry e WHERE e.kind = 'work' AND e.id = a.work_id AND e.added)
-   OR EXISTS (SELECT 1 FROM prks.assets l WHERE l.id = a.id)))
+   OR EXISTS (SELECT 1 FROM prks.assets l WHERE l.library_id = a.library_id AND l.id = a.id)))
 """
 _KNOWN_MANIFESTATION: LiteralString = """
 (SELECT m.id FROM prks.manifestations m
  WHERE m.library_id = t.library_id AND m.id = t.manifestation_id AND m.work_id = w.other)
+"""
+_KNOWN_PASSAGE: LiteralString = """
+(SELECT q.id FROM prks.passages q
+ WHERE q.library_id = %(library_id)s AND q.library_id = t.library_id AND q.id = t.passage_id AND q.work_id = w.other)
 """
 
 
@@ -143,10 +148,10 @@ def _own(table: str, kind: LiteralString, column: LiteralString = "id",
     return _Copy(table, "JOIN _entry e ON e.kind = '" + kind + "' AND e.added AND e.id = t." + column, changed or {})
 
 
-_WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.library_id = %(library_id)s "
-                              "AND a.library_id = t.library_id AND a.id = t.asset_id "
+_WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.library_id = t.library_id AND a.id = t.asset_id "
                               "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id")
-_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.id = t.manifestation_id "
+_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m "
+                                      "ON m.library_id = t.library_id AND m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
 _PARENT = "(SELECT p.other FROM _entry p WHERE p.kind = e.kind AND p.id = t.parent_id)"
 
@@ -166,13 +171,20 @@ def _fresh_pair(count: LiteralString, written: LiteralString) -> Mapping[str, Li
 _NEXT_REVISION: Mapping[str, LiteralString] = {"revision": _fresh("revision")}
 # The backup's remote images (``t``) that the text or the cover of an added entry shows.
 _USED_IMAGE: LiteralString = """
-WHERE EXISTS (SELECT 1 FROM {s}.work_notes n WHERE n.work_id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
-   OR EXISTS (SELECT 1 FROM {s}.notes n WHERE n.id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
+WHERE t.library_id = %(library_id)s AND (
+   EXISTS (SELECT 1 FROM {s}.work_notes n
+               WHERE n.library_id = t.library_id AND n.work_id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.notes n
+               WHERE n.library_id = t.library_id AND n.id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
    OR EXISTS (SELECT 1 FROM {s}.assets a
-               WHERE a.work_id = ANY (%(added)s) AND split_part(a.thumb_url, '#', 1) = t.source_url)
-   OR EXISTS (SELECT 1 FROM {s}.concepts c WHERE c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
-   OR EXISTS (SELECT 1 FROM {s}.positions c WHERE c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
-   OR EXISTS (SELECT 1 FROM {s}.arguments c WHERE c.id = ANY (%(added)s) AND strpos(c.main_text, t.source_url) > 0)
+               WHERE a.library_id = t.library_id AND a.work_id = ANY (%(added)s)
+                 AND split_part(a.thumb_url, '#', 1) = t.source_url)
+   OR EXISTS (SELECT 1 FROM {s}.concepts c
+               WHERE c.library_id = t.library_id AND c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.positions c
+               WHERE c.library_id = t.library_id AND c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.arguments c
+               WHERE c.library_id = t.library_id AND c.id = ANY (%(added)s) AND strpos(c.main_text, t.source_url) > 0))
 """
 
 # Parents before children, as the keys that are checked at once need them.
@@ -209,7 +221,8 @@ _ROWS: tuple[_Copy, ...] = (
     """, {}),
     _Copy("prks.tag_keys", """
         JOIN _entry e ON e.kind = 'tag' AND e.added AND e.id = t.tag_id
-        WHERE t.alias_id IS NULL OR EXISTS (SELECT 1 FROM prks.tag_aliases a WHERE a.id = t.alias_id)
+        WHERE t.alias_id IS NULL OR EXISTS (
+          SELECT 1 FROM prks.tag_aliases a WHERE a.library_id = t.library_id AND a.id = t.alias_id)
     """, {}),
     _Copy("prks.work_tags", """
         JOIN _entry w ON w.kind = 'work' AND w.added AND w.id = t.work_id
@@ -260,16 +273,6 @@ _ROWS: tuple[_Copy, ...] = (
         JOIN _entry a ON a.kind = 'argument' AND a.added AND a.id = t.argument_id
         JOIN _entry p ON p.kind = 'argument' AND p.id = t.target_argument_id
     """, {"target_argument_id": "p.other"}, link=True),
-    _Copy("prks.argument_sources", """
-        JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
-        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE (a.added OR w.added)
-          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
-              "argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION, "order_index": """
-        CASE WHEN a.added THEN t.order_index ELSE
-          (SELECT coalesce(max(o.order_index), -1) FROM prks.argument_sources o
-            WHERE o.library_id = t.library_id AND o.argument_id = a.other)
-          + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
-    """}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
     _Copy("prks.reading_places", _WORK_ASSET, {}),
@@ -295,6 +298,17 @@ _ROWS: tuple[_Copy, ...] = (
                        WHERE q.library_id = t.library_id AND q.id = t.region_id AND q.place_id IS NOT NULL)
     """, {"work_id": "w.other", "person_id": "p.other", "concept_id": "c.other", "project_id": "r.other"}, link=True),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
+    _Copy("prks.argument_sources", """
+        JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
+        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE (a.added OR w.added)
+          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
+              "argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION,
+              "passage_id": _KNOWN_PASSAGE, "order_index": """
+        CASE WHEN a.added THEN t.order_index ELSE
+          (SELECT coalesce(max(o.order_index), -1) FROM prks.argument_sources o
+            WHERE o.library_id = t.library_id AND o.argument_id = a.other)
+          + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
+    """}, link=True),
     _own("prks.notes", "note"),
     _Copy("prks.research_project_links", """
         JOIN _entry r ON r.kind = 'project' AND r.id = t.project_id
@@ -304,9 +318,9 @@ _ROWS: tuple[_Copy, ...] = (
         LEFT JOIN _entry o ON o.kind = 'position' AND o.id = t.position_id
         LEFT JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
         LEFT JOIN _entry n ON n.kind = 'note' AND n.id = t.note_id
-        LEFT JOIN {s}.passages sp ON sp.id = t.passage_id
+        LEFT JOIN {s}.passages sp ON sp.library_id = t.library_id AND sp.id = t.passage_id
         LEFT JOIN _entry pw ON pw.kind = 'work' AND pw.id = sp.work_id
-        LEFT JOIN {s}.research_questions sq ON sq.id = t.linked_question_id
+        LEFT JOIN {s}.research_questions sq ON sq.library_id = t.library_id AND sq.id = t.linked_question_id
         LEFT JOIN _entry qr ON qr.kind = 'project' AND qr.id = sq.project_id
         WHERE (r.added OR w.added OR p.added OR c.added OR o.added OR a.added OR n.added OR pw.added OR qr.added)
           AND num_nonnulls(w.other, p.other, c.other, o.other, a.other, n.other, t.passage_id,
@@ -356,10 +370,12 @@ WITH named AS (
   SELECT array_agg(id) AS ids FROM (
     SELECT id FROM _entry WHERE added
     UNION ALL SELECT a.id FROM {s}.assets a JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id
-    UNION ALL SELECT m.id FROM {s}.manifestations m JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id) i
+     WHERE a.library_id = %(library_id)s
+    UNION ALL SELECT m.id FROM {s}.manifestations m JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id
+     WHERE m.library_id = %(library_id)s) i
 ), both_sides AS (
   SELECT scope_type, scope_id, revision FROM prks.entity_revisions WHERE library_id = %(library_id)s
-  UNION ALL SELECT scope_type, scope_id, revision FROM {s}.entity_revisions
+  UNION ALL SELECT scope_type, scope_id, revision FROM {s}.entity_revisions WHERE library_id = %(library_id)s
 )
 INSERT INTO prks.entity_revisions (library_id, scope_type, scope_id, revision)
 SELECT %(library_id)s, b.scope_type, b.scope_id, max(b.revision) + 1 FROM both_sides b, named
@@ -412,9 +428,9 @@ WHERE a.library_id = %(library_id)s
 _OBJECTS: LiteralString = """
 SELECT 'asset-objects' AS namespace, k.name FROM {s}.assets a
   CROSS JOIN LATERAL (VALUES (a.storage_locator), (a.source_locator)) AS k (name)
- WHERE a.work_id = ANY (%(works)s) AND k.name IS NOT NULL
+ WHERE a.library_id = %(library_id)s AND a.work_id = ANY (%(works)s) AND k.name IS NOT NULL
 UNION SELECT 'portraits', portrait_locator FROM {s}.persons
- WHERE id = ANY (%(persons)s) AND portrait_locator IS NOT NULL
+ WHERE library_id = %(library_id)s AND id = ANY (%(persons)s) AND portrait_locator IS NOT NULL
 UNION SELECT 'remote-images', t.locator FROM {s}.remote_images t
 """ + _USED_IMAGE
 _LIVE_RUN: LiteralString = """
@@ -449,15 +465,14 @@ class _Rows:
     def execute(self, query: sql.Composable, params: Optional[Mapping[str, Any]] = None) -> psycopg.Cursor[Any]:
         # The schema's name is the only part that is not written here.
         text = cast(LiteralString, query.as_string())
-        if "%(library_id)s" in text:
-            return self._scope.execute(text, params)
-        return self._scope.execute_unscoped(text, {**(params or {}), "library_id": self._scope.library_id})
+        return self._scope.execute(text, params)
 
     def copy(self, rows: _Copy, added: Sequence[str]) -> None:
         live_schema, name = tables.split_name(rows.table)
         values = [sql.SQL(rows.changed[column]).format(s=self._schema) if column in rows.changed
                   else sql.SQL("t.{}").format(sql.Identifier(column)) for column in self._columns[rows.table]]
-        self.execute(sql.SQL("INSERT INTO {live} ({columns}) SELECT {values} FROM {s}.{staged} t {source} {conflict}")
+        self.execute(sql.SQL("INSERT INTO {live} ({columns}) SELECT {values} "
+                             "FROM (SELECT * FROM {s}.{staged} WHERE library_id = %(library_id)s) t {source} {conflict}")
                      .format(live=sql.Identifier(live_schema, name), staged=sql.Identifier(name), s=self._schema,
                              columns=sql.SQL(", ").join(sql.Identifier(c) for c in self._columns[rows.table]),
                              values=sql.SQL(", ").join(values), source=sql.SQL(rows.source).format(s=self._schema),
@@ -490,16 +505,19 @@ class _Rows:
         revisions.advance_many(self._scope, changed)
 
     def derive(self, plan: missing.Plan) -> None:
-        """Search rows and notes now; the links of Research Notes, the text of files and page labels by their jobs."""
+        """Search rows and notes now; the links of Research Notes, the text of files, text of highlights and page labels by their jobs."""
         search_refresh.refresh_work_search(
             self._scope, [str(row["work_id"]) for row in self._scope.execute(_SEARCH_ROWS).fetchall()])
         for work_id in sorted(plan.added[missing.WORK]):
             reindex.enqueue(self._scope, work_id)
         index.refresh(self._scope, sorted(plan.added[missing.NOTE]))
         concepts.reindex_notes_naming_returned(self._scope, sorted(plan.added[missing.CONCEPT]))
-        for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
+        added = self._scope.execute(_ADDED_ASSETS).fetchall()
+        search_words.refresh(self._scope, [str(asset["id"]) for asset in added])
+        for asset in added:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
+                marked_text.queue_unread(self._scope, str(asset["id"]))
             elif asset["kind"] in ("media_file", "picture_file"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
@@ -510,9 +528,10 @@ def _ids(plan: missing.Plan) -> list[str]:
     return sorted(entity_id for ids in plan.added.values() for entity_id in ids)
 
 
-def _objects(conn: psycopg.Connection[Any], schema: str, plan: missing.Plan) -> set[StorageKey]:
+def _objects(conn: psycopg.Connection[Any], schema: str, library_id: str, plan: missing.Plan) -> set[StorageKey]:
     query = sql.SQL(_OBJECTS).format(s=sql.Identifier(schema))
-    found = conn.execute(query, {"added": _ids(plan), "works": sorted(plan.added[missing.WORK]),
+    found = conn.execute(query, {"library_id": library_id, "added": _ids(plan),
+                                 "works": sorted(plan.added[missing.WORK]),
                                  "persons": sorted(plan.added[missing.PERSON])}).fetchall()
     return {StorageKey(namespace, name) for namespace, name in found}
 
@@ -546,7 +565,7 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                                owner_user_id=user_id, renew=lease.tick).schema
                 plan = library_query(db, ctx, lambda scope: compare(scope).plan(chosen),
                                      capability=Capability.ADMIN_LIBRARY)
-                objects = _objects(conn, schema, plan)
+                objects = _objects(conn, schema, library_id, plan)
                 if objects:
                     require_space(staging_dir, sum(archive.objects[key].size for key in objects if key in archive.objects))
                 placed = stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)

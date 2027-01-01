@@ -7,7 +7,7 @@ interface Expected<Place> {
 }
 
 /** Places in a file that a followed link names, until the page of the file takes them. */
-export class ExpectedPlaces<Place extends { readonly workId: string }> {
+export class ExpectedPlaces<Place extends { readonly ownerId: string }> {
   private readonly inTabs = new Map<string, Expected<Place>>()
   /** For a link whose tab is not known. */
   private next: Expected<Place> | null = null
@@ -23,14 +23,14 @@ export class ExpectedPlaces<Place extends { readonly workId: string }> {
   /** Work `from` was merged into `to`, which opens in its place. */
   moved(from: string, to: string, tabId: string): void {
     const place = this.take(from, tabId)
-    if (place) this.followed({ ...place, workId: to }, tabId)
+    if (place) this.followed({ ...place, ownerId: to }, tabId)
   }
 
-  take(workId: string, tabId: string): Place | null {
+  take(ownerId: string, tabId: string): Place | null {
     const ofTab = this.inTabs.get(tabId)
     this.inTabs.delete(tabId)
-    const expected = ofTab?.place.workId === workId ? ofTab : this.next
-    if (expected?.place.workId !== workId) return null
+    const expected = ofTab?.place.ownerId === ownerId ? ofTab : this.next
+    if (expected?.place.ownerId !== ownerId) return null
     if (expected === this.next) this.next = null
     return Date.now() <= expected.until ? expected.place : null
   }
