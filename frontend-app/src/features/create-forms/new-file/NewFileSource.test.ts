@@ -278,6 +278,14 @@ describe('a source at a library', () => {
     expect([state.library.value, onArchive.mock.lastCall]).toEqual([null, [null]])
   })
 
+  it('shows the terms of the library itself, as a link or as words', async () => {
+    const own = await chooseArchive(url, json({ ...source, rights_url: 'https://library.example/terms', rights_note: 'Ask first' }))
+    expect(own.wrapper.get('[data-library-terms]').attributes('href')).toBe('https://library.example/terms')
+    const words = await chooseArchive(url, json({ ...source, rights_url: '', rights_note: 'Only for study' }))
+    expect(words.wrapper.get('[data-prks-library-details]').text()).toContain('500 pages · Only for study')
+    expect(words.wrapper.find('[data-library-terms]').exists()).toBe(false)
+  })
+
   it('keeps an entry possible without a list of pages, and asks a silent library again', async () => {
     const several = await chooseArchive(url, json({ error: 'No', code: 'IIIF_COLLECTION' }, 422))
     expect(several.wrapper.get('[data-library-problem]').text()).toContain('several sources')

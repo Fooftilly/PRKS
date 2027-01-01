@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import unittest
+from dataclasses import replace
 from typing import Any
 from unittest import mock
 
@@ -227,6 +228,26 @@ class AnswerTests(unittest.TestCase):
             with self.assertRaises(iiif_images.Unavailable):
                 other.other[HOST + "/image/1/full/400,600/90/default.jpg"] = (400, "text/plain", b"no")
                 iiif_images.small(_picture(), 90)
+
+    def test_a_small_copy_that_failed_is_not_asked_for_again(self) -> None:
+        other = Library()
+        address = HOST + "/image/1/full/400,600/0/default.jpg"
+        other.other[address] = (503, "text/plain", b"busy")
+        with library(other), self.assertRaises(iiif_images.Unavailable):
+            iiif_images.small(_picture(), 0)
+        self.assertEqual(other.asked.count(address), 1)
+
+    def test_the_picture_in_its_full_size_is_named_as_the_original(self) -> None:
+        picture, thumbnail = HOST + "/picture.jpg", HOST + "/thumbnail.jpg"
+        jpeg = (200, "image/jpeg", b"\xff\xd8\xff" + b"0" * 64)
+        other = Library()
+        other.info = {**INFO, "profile": "level0", "sizes": [{"width": INFO["width"], "height": INFO["height"]}]}
+        other.other.update({picture: jpeg, thumbnail: jpeg, HOST + "/image/1/full/400,600/0/default.jpg": (400, "text/plain", b"no")})
+        plain = iiif_images.Picture(picture, 0, *SIDE)
+        for asked, original in ((plain, True), (replace(plain, small=picture), True), (replace(plain, small=thumbnail), False),
+                                (_picture(), True), (_picture(small=thumbnail), False)):
+            with self.subTest(asked=asked), library(other):
+                self.assertEqual(iiif_images.small(asked, 0).original, original)
 
     def test_a_certificate_that_is_refused_is_recorded(self) -> None:
         import ssl
