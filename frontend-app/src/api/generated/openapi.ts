@@ -10729,6 +10729,12 @@ export interface components {
              */
             field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "copy_place" | "archive" | "place" | "region";
             /**
+             * Region Id
+             * @description The region with the words, for a ``place`` or a ``region``.
+             * @default null
+             */
+            region_id?: string | null;
+            /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.
              */
