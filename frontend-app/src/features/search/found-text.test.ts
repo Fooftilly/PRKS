@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import '../../../../frontend/js/research-links.js'
-import { foundExcerpt, matchParts } from './found-text'
+import { foundExcerpt, holdsPhrase, matchParts } from './found-text'
 
 const marked = (parts: ReturnType<typeof matchParts>) => parts.map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
 
@@ -39,4 +39,16 @@ it('finds the match inside a long run without spaces', () => {
   expect(texts(`${'甲'.repeat(500)}乙${'甲'.repeat(500)}`, '乙')).toContain('乙')
   expect(texts(`${'𠀀'.repeat(700)}Çedille${'𠀀'.repeat(700)}`, 'cedille')).toMatch(/^…𠀀+Çedille𠀀+…$/u)
   expect(texts(`${'甲'.repeat(500)}乙`, '乙')).toMatch(/乙$/)
+})
+
+it.each([
+  ['A course in art-history', 'art history', true],
+  ['The chart history', 'art history', false],
+  ['Art histories', 'art history', false],
+  ['“Art”, history!', '"art history"', true],
+  ['Đorđe Krstić', 'djordje krstic', true],
+  ['東京大学の歴史', '大学', true],
+  ['Mind', '—', false],
+])('finds the whole words of a phrase: %s, %s', (text, phrase, held) => {
+  expect(holdsPhrase(text, phrase)).toBe(held)
 })

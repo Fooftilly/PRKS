@@ -187,6 +187,12 @@ describe('the transcript of a recording', () => {
     expect((page.get('.sound-transcript__find input').element as HTMLInputElement).value).toBe('tall ships')
   })
 
+  it('prefers the whole words of a phrase to the same letters inside other words', async () => {
+    held.set('TR-A', { id: 'TR-A', name: 'talk.sr.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'A course in art-history' }] })
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'The chart history' }] })
+    expect(texts(await show({ found: ['art history'] }))).toEqual(['A course in art-history'])
+  })
+
   it('keeps each file that was not saved until it is sent again or discarded', async () => {
     const page = await show()
     const waiting = () => page.findAll('[data-transcript-unsaved] span').map((one) => one.text())

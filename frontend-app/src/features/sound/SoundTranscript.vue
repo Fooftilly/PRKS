@@ -12,7 +12,7 @@ import { t, type LiveText } from '../../i18n'
 import { keyHas, nameFilterKey, nameMatches } from '../name-filter'
 import { clock } from '../places/place'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { matchParts } from '../search/found-text'
+import { holdsPhrase, matchParts } from '../search/found-text'
 import { takeState } from './recordings'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
@@ -86,9 +86,10 @@ async function open(): Promise<void> {
   const rank = (one: Transcript) => {
     const keys = one.cues.map((cue) => nameFilterKey(cue.text))
     for (const [at, words] of (wanted ?? []).entries()) {
-      if (keys.some((key) => keyHas(key, nameFilterKey(words)))) return 2 * at
-      // The same words in another order.
-      if (one.cues.some((cue) => nameMatches(cue.text, words))) return 2 * at + 1
+      if (one.cues.some((cue) => holdsPhrase(cue.text, words))) return 3 * at
+      // Inside other words, then in another order.
+      if (keys.some((key) => keyHas(key, nameFilterKey(words)))) return 3 * at + 1
+      if (one.cues.some((cue) => nameMatches(cue.text, words))) return 3 * at + 2
     }
     return Infinity
   }
@@ -102,7 +103,7 @@ async function open(): Promise<void> {
       if (other && rank(other) < best) [answer, best] = [other, rank(other)]
     }
     if (signal.aborted) return
-    const words = wanted?.[Math.floor(best / 2)]
+    const words = wanted?.[Math.floor(best / 3)]
     wanted = null
     read.value = answer
     query.value = words ?? query.value
@@ -110,6 +111,10 @@ async function open(): Promise<void> {
     // Somebody replaced it after this page read the file.
     const listed = names.value.find(({ id }) => id === answer.id)
     if (listed && listed.revision < answer.revision) Object.assign(listed, { name: answer.name, revision: answer.revision })
+    if (!words) return
+    await nextTick()
+    // Many marks can stand above it.
+    if (!signal.aborted) root.value?.scrollIntoView?.({ block: 'nearest' })
   } catch (error) {
     if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
   }
