@@ -42,7 +42,7 @@ from backend.domain.maintenance import missing, restore, tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_schema, open_archive, require_space
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
-from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
+from backend.domain.maintenance.staging import stage, stage_objects, staging_schema, still_absent
 from backend.domain.notes import index
 from backend.domain.objects import left_out
 from backend.domain.organization import folder_rules, links, playlist_rules
@@ -563,7 +563,8 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                     raise RestoreFailed(*_CHANGED)
                 rows = _Rows(scope, schema, columns)
                 rows.add(plan)
-                left_out.add(scope.execute_unscoped, library_id, absent)
+                left_out.add(scope.execute_unscoped, library_id,
+                             still_absent(scope.execute_unscoped, storage, absent, lease.tick))
                 rows.derive(plan)
                 scope.execute_unscoped(_FORGET_STAGED, {"run": run_id})
                 scope.execute(_COMMIT_RUN, {"run": run_id})
