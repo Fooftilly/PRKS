@@ -206,6 +206,12 @@ export function citationsInText(items: readonly CslItem[], resources: CitationRe
   }
 }
 
+/** An item that the style lists nowhere but in the text, such as APA an unpublished letter. */
+function citedInText(item: CslItem, resources: CitationResources): string {
+  const cited = citationsInText([item], resources)
+  return cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations[0]!
+}
+
 /** The items as a bibliography in the style, in the style's order. */
 export function formatBibliography(items: readonly CslItem[], resources: CitationResources): FormattedBibliography {
   if (!items.length) return { entries: [], html: '', text: '' }
@@ -227,11 +233,9 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
     text: (text[index] ?? '').trim(),
     runs: entryRuns(entry),
   }))
-  // APA and Chicago list an unpublished interview nowhere but in the text.
   for (const item of items) {
     if (!unlisted.has(item.id)) continue
-    const cited = citationsInText([item], resources)
-    const [citation] = cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations
+    const citation = citedInText(item, resources)
     const runs = entryRuns(citation)
     entries.push({ html: citation, text: runs.map((run) => run.text).join(''), runs, inText: true })
   }
@@ -243,7 +247,7 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
 }
 
 /**
- * The HTML of each item's own entry. A numbered style numbers the items as they
+ * The HTML of each item's own entry, or its citation in the text when the style lists it nowhere else. A numbered style numbers the items as they
  * come. No entry gets a dash for the author of the one before it, because the
  * caller chooses what stands before it.
  */
@@ -253,8 +257,10 @@ export function entriesById(items: readonly CslItem[], resources: CitationResour
   engine.updateItems(items.map(({ id }) => id))
   const made = engine.makeBibliography()
   if (!made) return new Map()
-  const [{ entry_ids: ids = [] }, entries] = made
-  return new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
+  const [{ entry_ids: ids = [], bibliography_errors: unlisted }, entries] = made
+  const html = new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
+  for (const item of items) if (unlisted.some(({ itemID }) => itemID === item.id)) html.set(item.id, citedInText(item, resources))
+  return html
 }
 
 /** Load what the style needs, then format. */
