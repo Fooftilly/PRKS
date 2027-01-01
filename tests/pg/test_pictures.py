@@ -323,6 +323,11 @@ class CopiesTests(PicturesTestCase):
                 late = whole[:end] + chunk(kind, content) + whole[end:]
                 self.assertEqual(self.place(self.asset(self.upload_pdf(late, "moves.png", "image/png"))), (place, place == "unknown"))
 
+    def test_a_place_in_the_part_of_the_description_that_is_not_read_is_told(self) -> None:
+        more = b'<x:xmpmeta xmlns:x="adobe:ns:meta/" xmpNote:HasExtendedXMP="' + b"A" * 32 + b'"></x:xmpmeta>'
+        asset = self.asset(self.upload_pdf(picture(xmp=more), "phone.jpg", "image/jpeg"))
+        self.assertEqual(self.place(asset), ("unknown", True))
+
     def test_the_copy_is_sent_in_parts(self) -> None:
         noise = Image.effect_noise((2000, 1500), 120).convert("RGB")
         data = io.BytesIO()
@@ -332,8 +337,9 @@ class CopiesTests(PicturesTestCase):
 
         class Counted(io.BufferedReader):
             def read(self, size: Optional[int] = -1, /) -> bytes:
-                read.append(size or 0)
-                return super().read(size)
+                data = super().read(size)
+                read.append(len(data))
+                return data
 
         opened = picture_cache.open_tiles
 
