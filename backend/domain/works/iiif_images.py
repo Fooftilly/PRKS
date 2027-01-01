@@ -207,6 +207,10 @@ def _full(base: str, version: int) -> str:
     return f"{base}/full/{'max' if version == 3 else 'full'}/0/{'native' if version == 1 else 'default'}.jpg"
 
 
+def _whole_address(picture: Picture) -> str:
+    return _full(picture.address, picture.version) if picture.version else picture.address
+
+
 def tile_address(picture: Picture, found: Size, level: int, column: int, row: int) -> Optional[str]:
     """The address of a tile, or None outside of the picture."""
     if not 0 <= level < found.levels or column < 0 or row < 0:
@@ -237,29 +241,40 @@ def _fitting(width: int, height: int) -> tuple[int, int]:
     return max(1, round(width * share)), max(1, round(height * share))
 
 
-def small(picture: Picture, turn: int) -> tuple[bytes, str]:
+@dataclass(frozen=True)
+class Small:
+    data: bytes
+    format: str
+    #: It is the picture in its full size, which PRKS stores only when the terms allow it (``iiif_sources.keep``).
+    original: bool
+
+
+def small(picture: Picture, turn: int) -> Small:
     """A small copy of the whole page. A turned one needs a service that turns."""
+    asked = None
     if picture.version and picture.width and picture.height:
         # Without `info.json`: a list of pages would ask for one for each.
+        asked = _fitting(picture.width, picture.height)
         try:
-            return _picture(_address(picture.address, picture.version, "full", *_fitting(picture.width, picture.height), turn))
+            return Small(*_picture(_address(picture.address, picture.version, "full", *asked, turn)), False)
         except Unavailable:
             pass
     if turn:
         raise Unavailable
-    if picture.small:
-        return _picture(picture.small)
-    found = size(picture)
+    if picture.small and picture.small != _whole_address(picture):
+        return Small(*_picture(picture.small), False)
     if not picture.version:
-        return _picture(picture.address)
+        return Small(*_picture(picture.address), True)
+    found = size(picture)
     ready = next((one for one in found.ready if one[0] >= SMALL[0] // 2), None)
     if found.any_size:
         ready = _fitting(found.width, found.height)
-    if ready is None:
+    if ready is None or ready == asked:
         raise Unavailable
-    return _picture(_address(picture.address, picture.version, "full", *ready))
+    return Small(*_picture(_address(picture.address, picture.version, "full", *ready)),
+                 ready == (found.width, found.height) and ready != _fitting(*ready))
 
 
 def whole(picture: Picture) -> tuple[bytes, str]:
     """The picture as large as the library gives it."""
-    return _picture(_full(picture.address, picture.version) if picture.version else picture.address, WHOLE)
+    return _picture(_whole_address(picture), WHOLE)

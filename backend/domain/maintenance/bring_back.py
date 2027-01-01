@@ -146,7 +146,8 @@ def _own(table: str, kind: LiteralString, column: LiteralString = "id",
 _WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.library_id = %(library_id)s "
                               "AND a.library_id = t.library_id AND a.id = t.asset_id "
                               "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id")
-_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.id = t.manifestation_id "
+_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.library_id = %(library_id)s "
+                                      "AND m.library_id = t.library_id AND m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
 _PARENT = "(SELECT p.other FROM _entry p WHERE p.kind = e.kind AND p.id = t.parent_id)"
 
