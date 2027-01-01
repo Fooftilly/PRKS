@@ -1,4 +1,4 @@
-name: Advisory read-only Schemathesis API pilot
+name: Advisory read-only Schemathesis API scan
 
 # A standalone, bounded API fuzz check against isolated loopback storage.
 # Does not expand PRKS's app-wide OpenAPI or alter required E2E checks.
@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - ".github/workflows/schemathesis-readonly-pilot.yml"
-      - "scripts/ci/schemathesis_pilot.py"
-      - "tests/test_schemathesis_pilot.py"
+      - ".github/workflows/schemathesis-readonly.yml"
+      - "scripts/ci/schemathesis_readonly.py"
+      - "tests/test_schemathesis_readonly.py"
       - "backend/api_contract/openapi.py"
       - "backend/api_contract/operation.py"
       - "backend/api_contract/publishers.py"
@@ -55,7 +55,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      # The pilot starts prks_app.py, which refuses to serve without a frontend build.
+      # The scan starts prks_app.py, which refuses to serve without a frontend build.
       - name: Build the frontend from the lockfiles
         uses: ./.github/actions/frontend-build
 
@@ -68,9 +68,9 @@ jobs:
         env:
           PRKS_TESTING: "1"
           PRKS_SCHEMATHESIS_SUMMARY: ${{ runner.temp }}/prks-schemathesis-summary.json
-        run: python scripts/ci/schemathesis_pilot.py
+        run: python scripts/ci/schemathesis_readonly.py
 
-      - name: Summarize narrow API pilot scope
+      - name: Summarize the scope of the scan
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -83,7 +83,7 @@ jobs:
           - No POST, PATCH, DELETE, stateful sequences, production PostgreSQL sessions or user libraries
           - Unexpected 5xx, HTTP status, content-type and response-schema checks enabled
           - No raw generated HTTP requests or fuzz payloads are uploaded
-          - Manual/path-relevant pilot; no new required CI or general E2E gate
+          - Runs by hand, weekly and on its paths; no new required CI or general E2E gate
           EOF
 
       - name: Retain the finding summary for the weekly CI report

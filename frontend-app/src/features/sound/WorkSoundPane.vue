@@ -11,7 +11,7 @@ import { hasTime, sayTimeTooLate, shownVideo, type TimePlace } from '../places/o
 import { clock, type SourcePlace } from '../places/place'
 import { formatName } from './formats'
 import { measure, measuring, readUnasked } from './measure'
-import { play, player, RATES, seek, setRate, skip, toggle } from './player'
+import { play, player, RATES, savePlace, seek, setRate, skip, toggle } from './player'
 import type { WorkSound } from './recordings'
 import SoundMarks from './SoundMarks.vue'
 import SoundShape from './SoundShape.vue'
@@ -35,11 +35,17 @@ useSoundOnScreen(pane, assetId)
 /** The player holds this recording. */
 const held = computed(() => player.sound?.assetId === assetId)
 const playing = computed(() => held.value && player.playing)
+/** The time of a followed link, until the length tells whether the recording has it. */
+let asked: TimePlace | null = null
 /** Where Play starts while the player holds another recording, or none. */
 const start = ref(stoppedAt())
 const time = computed(() => (held.value ? player.time : start.value))
 const length = computed(() => (recording.duration_ms ?? 0) / 1000 || (held.value ? player.length : 0))
-watch(held, (now, before) => { if (before && !now) start.value = stoppedAt() })
+watch(held, (now, before) => {
+  if (!before || now) return
+  asked = null
+  start.value = stoppedAt()
+})
 
 function stoppedAt(): number {
   if (window.prksGetPdfRememberLastPageEnabled?.() === false) return 0
@@ -63,12 +69,11 @@ function playOrPause(): void {
 }
 function go(to: number): void {
   const at = Math.max(0, length.value ? Math.min(to, length.value) : to)
-  if (held.value) seek(at)
-  else start.value = at
+  if (held.value) return seek(at)
+  start.value = at
+  savePlace(assetId, at, length.value)
 }
 
-/** The time of a followed link, until the length tells whether the recording has it. */
-let asked: TimePlace | null = null
 function show(place: TimePlace): void {
   asked = place
   playFrom(length.value && !hasTime(length.value, place) ? 0 : place.from)

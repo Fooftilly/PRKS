@@ -151,6 +151,10 @@ SMOKE_TEST_IDS = (
 # the smoke tests, then the tests that add the most covered lines per second.
 # `python -m tests.e2e.coverage_map push-set MAP...` writes it.
 PUSH_SET_PATH = Path(__file__).resolve().parent / "push-set.json"
+# Findings that no measured line shows, so the coverage of a test does not choose it.
+PUSH_SET_ALWAYS = (
+    "tests.e2e.test_axe_a11y.AccessibilityTests.test_the_main_pages_have_no_axe_finding",
+)
 
 # Optional stress/stability scripts — never part of normal iteration or full gate.
 STRESS_SCRIPTS = (
@@ -412,6 +416,10 @@ FEATURES = {
             "linked Research Note, search, citation, .bib export, and its failure paths"
         ),
         "selectors": ("tests.e2e.test_research_journey",),
+    },
+    "accessibility": {
+        "description": "axe-core on the shell, Folder library, a Work with its PDF viewer and Settings (#856)",
+        "selectors": ("tests.e2e.test_axe_a11y",),
     },
     "first-run": {
         "description": "First-run setup in the browser, restart, and a new browser's sign-in (#612)",

@@ -133,8 +133,8 @@ publication fields. One recording of an item is named by the file that was
 uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` and
 `tests/fixtures/sources.json` hold the cases that both sides must read alike.
 
-A source without a player, such as arXiv, names no provider. The Work keeps the
-address of the item in `source_url`, with its version, and a saved PDF keeps the
+A source without a player, such as arXiv or Gallica, names no provider. The Work keeps the
+address of the item in `source_url`, with its version when it has one, and a saved PDF keeps the
 identifier in `origin_ref`.
 
 A site that the Owner added has no provider: its video keeps only the address. Whether

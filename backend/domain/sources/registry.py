@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from backend.domain.sources import arxiv, internet_archive
+from backend.domain.sources import arxiv, gallica, internet_archive
 from backend.domain.sources.interface import Item, NotOffered, Source, Unavailable, Wait
 from backend.domain.works.identifiers import doi_key
 from backend.runtime import outbound, security_events
@@ -23,7 +23,7 @@ from backend.runtime.socket_deadline import certificate_refused
 
 LOGGER = logging.getLogger("prks.sources")
 
-SOURCES: dict[str, Source] = {source.id: source for source in (internet_archive.SOURCE, arxiv.SOURCE)}
+SOURCES: dict[str, Source] = {source.id: source for source in (internet_archive.SOURCE, arxiv.SOURCE, gallica.SOURCE)}
 
 
 def _part(text: str) -> str:

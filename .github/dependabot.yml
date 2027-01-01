@@ -70,7 +70,7 @@ updates:
       - dependency-name: "codemirror"
         update-types: ["version-update:semver-major"]
 
-  # Dafny pilot differential test (fast-check, the Dafny JS runtime's bignumber.js).
+  # Dafny model differential test (fast-check, the Dafny JS runtime's bignumber.js).
   - package-ecosystem: "npm"
     directory: "/scripts/formal/difftest"
     schedule:

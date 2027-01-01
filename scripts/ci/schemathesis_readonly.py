@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded read-only Schemathesis pilot on GET /api/publishers of the REAL OpenAPI document.
+"""Bounded read-only Schemathesis scan of GET /api/publishers of the REAL OpenAPI document.
 
 Only a fresh AppServer --testing instance on loopback is ever targeted.
 No mutating operations, production tokens, live library files or arbitrary URL.
@@ -47,7 +47,7 @@ def read_json(origin: str, path: str, *, host: str | None = None):
         or parsed.username or parsed.password or parsed.path or parsed.query
         or parsed.fragment or parsed.port is None
     ):
-        raise ValueError("Schemathesis pilot requires isolated loopback origin")
+        raise ValueError("The Schemathesis scan requires isolated loopback origin")
     if path not in (
         "/api/openapi.json",
         "/api/publishers?used=1",
@@ -255,5 +255,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(scan(debug_local=options.debug_local))
     except (ValueError, RuntimeError, AssertionError, subprocess.TimeoutExpired) as exc:
-        print(f"[schemathesis] Pilot could not complete: {type(exc).__name__}")
+        print(f"[schemathesis] The scan could not complete: {type(exc).__name__}")
         raise SystemExit(1) from None

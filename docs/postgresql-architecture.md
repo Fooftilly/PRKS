@@ -478,7 +478,9 @@ caller was proven correct.
   `boolean` for flags, `timestamptz` for every instant (UTC on the wire),
   `jsonb` only where the value is document-shaped (annotation geometry, sync
   results, job payloads, a few settings). Bibliographic dates stay `text`,
-  because "1968", "c. 380 BC" and "2024-03" are all valid inputs.
+  because "1968", "c. 380 BC" and "2024-03" are all valid inputs. A table that
+  sorts or filters by such a date also stores its EDTF value and calendar
+  ([dates.md](dates.md)).
 - **Enumerations** are `text` plus `CHECK`, not PostgreSQL enum types, so a
   value can be added in a forward migration without type surgery.
 - **Constraint naming.** `<table>_<cols>_key`, `_fkey`, `_check`, `_excl`,
