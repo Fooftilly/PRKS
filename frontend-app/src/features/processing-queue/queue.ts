@@ -365,10 +365,12 @@ export class ProcessingQueue {
     this.state.loading = true
     const before = arrived.value
     let again = more
+    let overtaken = false
     try {
       const page = await this.freshPage(more ? this.state.nextCursor : null)
       if (!page) {
         again = true
+        overtaken = !this.state.loaded
         return
       }
       if (more) {
@@ -398,7 +400,8 @@ export class ProcessingQueue {
     } finally {
       this.state.loading = false
       // A next page does not list what arrived, and nothing that is painted does when uploads kept overtaking the read.
-      if (again && before !== arrived.value) void this.load()
+      // Without a first read nobody sees what was in the queue before.
+      if (!this.closed && (overtaken || (again && before !== arrived.value))) void this.load()
     }
   }
 
