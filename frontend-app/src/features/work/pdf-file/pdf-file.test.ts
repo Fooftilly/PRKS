@@ -202,6 +202,15 @@ describe('a Work without a file', () => {
     expect(wrapper!.find('[data-prks-queued-pdfs] input').exists()).toBe(true)
   })
 
+  it('offers no recording as a waiting PDF', async () => {
+    const rows = [processingItemRow({ id: 'PI-0', original_filename: 'talk.mp3', media_format: 'mp3' }), processingItemRow({ id: 'PI-1', original_filename: 'paper.pdf' })]
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows, next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    expect(wrapper!.findAll('[data-prks-queued-pdfs] li button').map((one) => one.text())).toEqual([expect.stringContaining('paper.pdf')])
+  })
+
   it.each(['dorde', 'djordje', 'Krstić, Đorđe'])('finds a waiting PDF of Đorđe Krstić by "%s"', async (typed) => {
     const authors = ['Đorđe Krstić', 'Ada', 'Ben', 'Cleo', 'Dina', 'Ema', 'Finn']
     const rows = authors.map((author, at) => {

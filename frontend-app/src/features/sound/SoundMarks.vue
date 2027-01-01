@@ -42,9 +42,11 @@ const markNow = (id: string) => props.recording.marks.find((one) => one.id === i
 const known = reactive(new Set<string>())
 watch(() => props.recording.marks, (marks) => { for (const { id } of marks) known.add(id) }, { immediate: true, flush: 'sync' })
 const unsaved = computed(() => failed.value.filter(({ id }) => !known.has(id)))
+/** A new mark on its way to the server. */
+const adding = ref<NewMark | null>(null)
 const edited = () => !!edit.id && (edit.revision === null || edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
-const leave = useDetailEditLeave(null, () => edited() || unsaved.value.length > 0, () => t('sound.discardMark'))
-watch([edit, unsaved], leave.sync)
+const leave = useDetailEditLeave(null, () => edited() || !!adding.value || unsaved.value.length > 0, () => t('sound.discardMark'))
+watch([edit, unsaved, adding], leave.sync)
 
 /** The marks, and the open form of one that another pane deleted. */
 const rows = computed(() => {
@@ -131,7 +133,7 @@ async function changeTo(mark: TimeMark): Promise<void> {
 function typedTime(): number | null {
   if (edit.time.trim() === clock(edit.at / 1000)) return edit.at
   const time = seconds(edit.time.trim())
-  return time === null || (props.length && time > props.length) ? null : Math.round(time * 1000)
+  return time === null || time > props.length ? null : Math.round(time * 1000)
 }
 
 async function save(): Promise<boolean> {
@@ -167,7 +169,9 @@ async function add(mark: NewMark = { id: newMarkId(), at_ms: Math.round(props.ti
   if (!(await keepOpenForm())) return
   edit.id = ''
   deleted.value = null
+  adding.value = mark
   const done = await change(mark.id, () => keep({ ...mark, name: '', revision: null }), () => t('sound.markNotSaved'))
+  adding.value = null
   discard(mark.id)
   if (!done && gone !== mark.id) failed.value.push(mark)
   const kept = done && markNow(mark.id)
@@ -206,7 +210,7 @@ defineExpose({ add: () => add() })
         <form v-if="edit.id === mark.id" class="sound-marks__form" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
           <label class="sound-marks__field sound-marks__field--time">
             <span>{{ t('sound.time') }}</span>
-            <input v-model="edit.time" :readonly="busy" data-mark-time autocomplete="off" inputmode="numeric" dir="ltr" :aria-describedby="problem ? problemId : undefined">
+            <input v-model="edit.time" :readonly="busy || !length" data-mark-time autocomplete="off" inputmode="numeric" dir="ltr" :aria-describedby="problem ? problemId : undefined">
           </label>
           <label class="sound-marks__field">
             <span>{{ t('sound.name') }}</span>
