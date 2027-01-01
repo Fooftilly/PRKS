@@ -72,7 +72,10 @@ export function useTours(workId: string, tours: PictureTours) {
     takeTours(workId, next)
     window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
   }
+  /** The server did not take the last request. Without an answer, nobody knows. */
+  let refused = false
   async function write(id: string, run: () => Promise<PictureTours>): Promise<boolean> {
+    refused = false
     if (busy.value) return false
     busy.value = true
     problem.value = null
@@ -81,6 +84,7 @@ export function useTours(workId: string, tours: PictureTours) {
       return true
     } catch (error) {
       if (error instanceof ToursChanged) {
+        refused = true
         take(error.now)
         // The server refuses a new tour only when it knows its id.
         if (id === edit.tour) edit.existed = true
@@ -169,8 +173,12 @@ export function useTours(workId: string, tours: PictureTours) {
       return false
     }
     const step = { asset_id: edit.view.asset_id, box: edit.view.box.map(kept) as TourStep['box'], title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
-    edit.sent.unshift(known(step, tour.steps, at))
-    return put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })
+    const { sent } = edit
+    sent.unshift(known(step, tour.steps, at))
+    if (await put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })) return true
+    // An equal step in the list is then the one of somebody else.
+    if (refused) sent.shift()
+    return false
   }
   async function submit(): Promise<boolean> {
     if (!(await (edit.kind === 'tour' ? saveTitle() : saveStep()))) return false
