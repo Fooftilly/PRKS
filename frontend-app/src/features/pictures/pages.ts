@@ -53,6 +53,13 @@ export function refreshOpenPages(workId: string): void {
   if (open.has(workId)) void readPages(workId).then((pages) => { if (pages.length) putPages(workId, pages) }, () => {})
 }
 
+/** A merge gave the links to one record to another. The maps that are open read theirs again. */
+export function refreshOpenLinks(): void {
+  for (const [workId, held] of open) {
+    if (held.some(({ regions }) => regions.some(({ links, same }) => links.length || same.length))) refreshOpenPages(workId)
+  }
+}
+
 /** A deleted record takes the links to it from the places of the maps that are open, and a deleted map its own places. */
 export function forgetLinked(kind: PlaceLink['kind'], id: string): void {
   const own = (link: PlaceLink) => link.kind === kind && link.id === id
