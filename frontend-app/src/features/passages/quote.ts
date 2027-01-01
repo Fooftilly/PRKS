@@ -62,12 +62,16 @@ function pagesOf(place: CitedPages): string {
 
 const SOURCE_PAGES_MAX = 100
 
-/** The pages as a source of an Argument keeps them: "4" or "4–6". */
+/** The pages as a source of an Argument keeps them: "4" or "4–6". Empty for an e-book that names no printed pages. */
 export function sourcePages(place: CitedPages): string {
-  const range = (first: string, last: string) => (place.page_index_start === place.page_index_end ? first : `${first}–${last}`)
+  const { page_label_start: from, page_label_end: to } = place
+  const book = chapterOf(place) !== null
+  if (book && !from) return ''
+  const one = book ? !to || from === to : place.page_index_start === place.page_index_end
+  const range = (first: string, last: string) => (one ? first : `${first}–${last}`)
   const [first, last] = [String(place.page_index_start + 1), String(place.page_index_end + 1)]
-  const labels = range(place.page_label_start || first, place.page_label_end || last)
-  return Array.from(labels).length > SOURCE_PAGES_MAX ? range(first, last) : labels
+  const labels = range(from || first, to || last)
+  return Array.from(labels).length > SOURCE_PAGES_MAX ? (book ? '' : range(first, last)) : labels
 }
 
 /** "Chalmers 1995, p. 4". A file without an author gives its title. */

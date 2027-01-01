@@ -241,7 +241,8 @@ SELECT s.argument_id, s.work_id, s.manifestation_id, s.pages, s.order_index,
          'source_state', CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.document_sha256 THEN 'current'
                               ELSE 'replaced' END,
          'page_index_start', p.page_index_start, 'page_index_end', p.page_index_end,
-         'page_label_start', p.page_label_start, 'page_label_end', p.page_label_end) END AS passage
+         'page_label_start', p.page_label_start, 'page_label_end', p.page_label_end,
+         'chapter', CASE WHEN p.capture_method = 'reader_text' THEN p.capture_detail->>'chapter' END) END AS passage
 FROM prks.argument_sources s
 JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id

@@ -1124,7 +1124,7 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
     await flushPromises()
     expect(window.prksConfirmDestructive).toHaveBeenCalledWith(expect.objectContaining({ message:
-      'PRKS deletes the Passage “the quoted text”. The PDF and its annotations do not change. ' +
+      'PRKS deletes the Passage “the quoted text”. The file and its annotations do not change. ' +
       '1 Argument or Stance quotes it: that source keeps its file and pages, without the quote.' }))
     delete window.fetchArguments
   })

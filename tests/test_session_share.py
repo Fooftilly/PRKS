@@ -179,7 +179,6 @@ REVIEWED_CHILD_CALLS = {
     ("backend/api/thumbnails.py", "_render"): "request",
     ("backend/api/thumbnails.py", "small_picture"): "request",
     ("backend/api/common.py", "picture_preview"): "request",
-    ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",

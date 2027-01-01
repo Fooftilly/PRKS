@@ -170,7 +170,7 @@ function showInMain(owner: PlaceOwner, workId: string, place: SourcePlace): void
   if (place.kind === 'time' && video) return video.show(place)
   if (place.kind === 'page' && pages) return pages.show(place)
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
-  if (text) return notInThisFile(place)
+  if (text) return sayNotInFile(place)
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
   sayNotInFile(place)
