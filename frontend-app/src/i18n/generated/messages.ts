@@ -48,6 +48,7 @@ export interface MessageParams {
   'addSource.choose': never
   'addSource.chosen.paper': never
   'addSource.chosen.reference': never
+  'addSource.chosen.sound': never
   'addSource.chosen.video': { site: string | number }
   'addSource.drag.any': never
   'addSource.drag.file': { count: number }
@@ -104,6 +105,7 @@ export interface MessageParams {
   'addSource.item.why.notPublic': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
+  'addSource.kind.sound': never
   'addSource.kind.video': never
   'addSource.leave.confirm': never
   'addSource.leave.message': never
@@ -120,6 +122,7 @@ export interface MessageParams {
   'addSource.refused.document': { format: string | number }
   'addSource.refused.ebook': { format: string | number }
   'addSource.refused.empty': never
+  'addSource.refused.itemSound': never
   'addSource.refused.picture': { format: string | number }
   'addSource.refused.text': { format: string | number }
   'addSource.refused.unknown': never
@@ -508,6 +511,7 @@ export interface MessageParams {
   'components.workCard.openPreview': { title: string | number }
   'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
+  'components.workCard.sound': never
   'components.workCard.untitled': never
   'components.workPreview.enlarge': never
   'components.workPreview.enlargeNamed': { name: string | number }
@@ -2365,7 +2369,7 @@ export interface MessageParams {
   'places.none': never
   'places.page': { page: string | number }
   'places.shortPdf': { count: number }
-  'places.shortVideo': { length: string | number }
+  'places.shortTime': { length: string | number }
   'places.siteStart': { place: string | number; site: string | number }
   'places.siteStartTitle': { place: string | number }
   'places.siteTime': { site: string | number }
@@ -2494,6 +2498,7 @@ export interface MessageParams {
   'processing.card.saved': never
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
+  'processing.card.soundTab': never
   'processing.card.titleFallback': { title: string | number }
   'processing.card.titleTaken': { text: string | number }
   'processing.card.type': never
@@ -4025,6 +4030,51 @@ export interface MessageParams {
   'signIn.useCode': never
   'signIn.usePasskey': never
   'signIn.useRecoveryCode': never
+  'sound.addMark': never
+  'sound.allQuiet': never
+  'sound.back': never
+  'sound.backShort': never
+  'sound.badTime': { length: string | number }
+  'sound.cannotRead': never
+  'sound.deleteMark': { name: string | number; time: string | number }
+  'sound.discardMark': never
+  'sound.download': never
+  'sound.draw': never
+  'sound.editMark': { name: string | number; time: string | number }
+  'sound.forward': never
+  'sound.forwardShort': never
+  'sound.insertTime': { time: string | number }
+  'sound.loudest': { span: string | number }
+  'sound.markChanged': never
+  'sound.markDeleted': { name: string | number; time: string | number }
+  'sound.markGone': never
+  'sound.markGoneTyped': never
+  'sound.markNotDeleted': never
+  'sound.markNotSaved': never
+  'sound.marks': never
+  'sound.name': never
+  'sound.noMarks': never
+  'sound.noQuiet': never
+  'sound.notSaved': { time: string | number }
+  'sound.nowPlaying': never
+  'sound.offline': never
+  'sound.offlineText': never
+  'sound.pause': never
+  'sound.play': never
+  'sound.playFrom': { name: string | number; time: string | number }
+  'sound.position': never
+  'sound.positionText': { length: string | number; time: string | number }
+  'sound.quiet': { spans: string | number }
+  'sound.rate': { rate: string | number }
+  'sound.reading': never
+  'sound.span': { from: string | number; to: string | number }
+  'sound.speed': never
+  'sound.stop': never
+  'sound.time': never
+  'sound.unnamed': never
+  'sound.unplayable': never
+  'sound.unplayableText': { format: string | number }
+  'sound.useTime': { time: string | number }
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never

@@ -11,6 +11,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import type { EditOwner } from '../detail-edit-leave'
 import { takePlaceOnOpen } from '../places/open'
 import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
 import type { WorkMainSurfaceModel } from './main-surface'
@@ -91,13 +92,13 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   const surface = input.surface
   const availability = input.availability
   // A web page can be a video of a site that the Owner added: the surface decides when it knows the sites.
-  const file = surface?.kind === 'video' || (surface?.kind === 'empty' && surface.webPage) ? 'video' : surface?.hasFile ? 'pdf' : 'other'
+  const file = surface?.kind === 'video' || surface?.kind === 'audio' || (surface?.kind === 'empty' && surface.webPage) ? 'video' : surface?.hasFile ? 'pdf' : 'other'
   const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
   const painted = presentRouteSurface({
     owner,
     host: input.host,
     route,
-    render: () => createVNode(WorkDetailRoute, { availability, surface, place }),
+    render: () => createVNode(WorkDetailRoute, { owner: owner as EditOwner, availability, surface, place }),
   })
   if (!painted) return false
   if (availability === 'ready' && typeof input.attach === 'function') input.attach()

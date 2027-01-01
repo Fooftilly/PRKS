@@ -10,6 +10,7 @@ from its declared length.
 from __future__ import annotations
 
 import time
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
 from backend.runtime import security_events
@@ -24,7 +25,7 @@ UPLOAD_IDLE_SECONDS = 30.0
 # so a trickle cannot hold a request thread forever.
 UPLOAD_GRACE_SECONDS = 60.0
 UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024
-# The largest PDF one upload may carry.
+# The largest file one upload may carry.
 MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
 
 
@@ -89,8 +90,13 @@ IMAGE_MEDIA_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
 
 def pdf_content_length(req: Request) -> int:
     """The declared length of a PDF body sent as ``application/pdf`` with ``Content-Length``."""
+    return file_head(req, ("application/pdf",))[0]
+
+
+def file_head(req: Request, accepted: Collection[str]) -> tuple[int, str]:
+    """The declared length and media type of a file body sent as one of ``accepted`` with ``Content-Length``."""
     try:
-        return _content_length(req, ("application/pdf",), "not_pdf_media")
+        return _content_head(req, accepted, "not_pdf_media")
     except UploadHeadRefused as refused:
         body_refused(req, _HEAD_EVENTS[refused.reason])
         raise PdfHeadRefused(refused.reason) from None
@@ -99,13 +105,13 @@ def pdf_content_length(req: Request) -> int:
 def image_content_length(req: Request) -> int:
     """The declared length of a picture sent as one of ``IMAGE_MEDIA_TYPES`` with ``Content-Length``."""
     try:
-        return _content_length(req, IMAGE_MEDIA_TYPES, "not_image_media")
+        return _content_head(req, IMAGE_MEDIA_TYPES, "not_image_media")[0]
     except UploadHeadRefused as refused:
         body_refused(req, _HEAD_EVENTS[refused.reason])
         raise
 
 
-def _content_length(req: Request, media_types: tuple[str, ...], wrong_media: str) -> int:
+def _content_head(req: Request, accepted: Collection[str], wrong_media: str) -> tuple[int, str]:
     from email.message import Message
 
     if req.headers.get_all("Transfer-Encoding"):
@@ -118,6 +124,6 @@ def _content_length(req: Request, media_types: tuple[str, ...], wrong_media: str
     content_type = single_header(req, "Content-Type")
     parsed = Message()
     parsed["content-type"] = content_type or ""
-    if content_type is None or parsed.get_content_type() not in media_types:
+    if content_type is None or parsed.get_content_type() not in accepted:
         raise UploadHeadRefused(wrong_media)
-    return int(raw_length)
+    return int(raw_length), parsed.get_content_type()

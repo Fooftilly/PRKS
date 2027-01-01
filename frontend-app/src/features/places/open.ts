@@ -13,7 +13,7 @@ type Kind = SourcePlace['kind']
 export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
-/** A video on a page of PRKS, for the notes beside it. */
+/** A video or a recording on a page of PRKS, for the notes beside it. */
 export interface ShownVideo {
   /** The site whose player never tells its time, or ''. */
   silentSite(): string
@@ -55,8 +55,11 @@ export function sayNotInFile(place: SourcePlace): void {
   sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
 }
 
-export function sayVideoShorter(place: SourcePlace, length: number): void {
-  sayPlaceGone(place, t('places.shortVideo', { length: clock(length) }))
+/** The end of a span is a whole second, so it can be after the last part of one. */
+export const hasTime = (length: number, place: TimePlace): boolean => place.from < length && (place.to ?? 0) <= Math.ceil(length)
+
+export function sayTimeTooLate(place: SourcePlace, length: number): void {
+  sayPlaceGone(place, t('places.shortTime', { length: clock(length) }))
 }
 
 /** The player of this site starts each video from the beginning. */

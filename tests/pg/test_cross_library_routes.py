@@ -372,6 +372,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
+    "PUT /api/assets/{asset_id}/recording": Case(path={"asset_id": "@recording.asset"}, body={"duration_ms": 9}),
+    "PUT /api/assets/{asset_id}/marks/{mark_id}": Case(
+        path={"asset_id": "@recording.asset", "mark_id": "@recording"}, body={"at_ms": 9, "name": "", "revision": 1}),
+    "DELETE /api/assets/{asset_id}/marks/{mark_id}": Case(
+        path={"asset_id": "@recording.asset", "mark_id": "@recording"}, query={"revision": "1"}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
         {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
     # A key counts once, so the control after a crossed change does not list its record.
@@ -491,6 +496,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
     **_state("processing-items", "item_id", "item", "", "/pdf", "/thumbnail"),
     "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
+    "GET /api/processing-items/{item_id}/sound": Case(path={"item_id": "@sound"}),
+    "HEAD /api/processing-items/{item_id}/sound": Case(path={"item_id": "@sound"}),
     "DELETE /api/processing-items/{item_id}": Case(path={"item_id": "@item"}),
 }.items()}
 
@@ -762,10 +769,15 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/arguments/{argument_id}": {"path.argument_id": (404, "Argument not found.")},
     "GET /api/arguments/{argument_id}/sync-state": {"path.argument_id": (404, "Argument not found")},
     "GET /api/arguments/{argument_id}/usage": {"path.argument_id": (404, "Argument not found.")},
-    "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "PDF not found")},
+    "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "File not found")},
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
     "PUT /api/assets/{asset_id}/reading-place": {
-        "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
+        "path.asset_id": (404, "File not found"), "body.user_id": (409, "Another account read this page.")},
+    "PUT /api/assets/{asset_id}/recording": {"path.asset_id": (404, "Recording not found")},
+    "PUT /api/assets/{asset_id}/marks/{mark_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
+    "DELETE /api/assets/{asset_id}/marks/{mark_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, None)},
     "PUT /api/activity": {
         "body.user_id": (409, "Another account did this."),
         **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.recent_activity"}))
@@ -799,6 +811,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/processing-items": {"query.cursor": (200, None)},
     "GET /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/processing-items/{item_id}/pdf": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "GET /api/processing-items/{item_id}/sound": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/processing-items/{item_id}/thumbnail": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
@@ -844,6 +857,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/thumbnail": {"path.work_id": (404, "Work not found")},
     "HEAD /api/assets/{asset_id}/content": {"path.asset_id": (404, None)},
     "HEAD /api/processing-items/{item_id}/pdf": {"path.item_id": (404, None)},
+    "HEAD /api/processing-items/{item_id}/sound": {"path.item_id": (404, None)},
     "PATCH /api/arguments/{argument_id}": {"path.argument_id": (404, "not_found")},
     "PATCH /api/concepts/{concept_id}": {"path.concept_id": (404, "not_found")},
     "PATCH /api/folders/{folder_id}": {
@@ -1022,7 +1036,8 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_SOUND = b"ID3\x04" + b"\0" * 60
+_WORLD_KINDS = ("recording", "sound", "playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1205,6 +1220,20 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             uploaded = self.raw_upload(pdf_bytes(made["name"]), filename="upload.pdf")
         self.assertEqual(uploaded.status, 201, uploaded.raw[:300])
         made["id"] = uploaded.body["item"]["id"]
+
+    def _make_sound(self, side: str, made: dict[str, Any]) -> None:
+        with self.on(side):
+            made["id"] = self.upload_pdf(_SOUND + made["name"].encode(), "talk.mp3", "audio/mpeg")["id"]
+
+    def _make_recording(self, side: str, made: dict[str, Any]) -> None:
+        """The mark of a new Work's sound file."""
+        with self.on(side):
+            work = self.create_pdf_work(made["name"], "", "talk.mp3", data=_SOUND + made["name"].encode(),
+                                        content_type="audio/mpeg")["id"]
+        made["asset"] = self.ok(side, "GET", f"/api/works/{work}")["primary_asset_id"]
+        made["id"] = generate("MK")
+        self.ok(side, "PUT", f"/api/assets/{made['asset']}/marks/{made['id']}",
+                {"at_ms": 5, "name": made["name"], "revision": None})
 
     def _make_cursor(self, side: str, made: dict[str, Any]) -> None:
         self.make(side, "item")

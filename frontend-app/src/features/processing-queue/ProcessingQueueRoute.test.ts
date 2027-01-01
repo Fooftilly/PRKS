@@ -108,7 +108,7 @@ describe('Processing queue page', () => {
     expect(wrapper.get('[data-processing-empty]').text()).toContain('All done')
     await queue.upload([new File(['x'], 'broken.pdf')])
     await flushPromises()
-    expect(wrapper.get('[data-processing-empty]').text()).toBe('No PDF files waiting for processing.')
+    expect(wrapper.get('[data-processing-empty]').text()).toBe('No files waiting for processing.')
     wrapper.unmount()
   })
 
@@ -159,8 +159,8 @@ describe('Processing queue page', () => {
     await flushPromises()
     expect(confirm).toHaveBeenCalledWith({
       title: 'Delete “a.pdf”?',
-      message: 'This permanently deletes the queued PDF and its draft, including your unsaved edits.',
-      confirmLabel: 'Delete queued PDF',
+      message: 'This permanently deletes the queued file and its draft, including your unsaved edits.',
+      confirmLabel: 'Delete queued file',
     })
     expect(api.remove).not.toHaveBeenCalled()
     expect(title.element.value).toBe('Revised')
@@ -482,7 +482,7 @@ describe('Processing queue page', () => {
       })
       await flushPromises()
       expect(wrapper.find('[data-processing-import-selected]').exists()).toBe(false)
-      expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload PDFs')
+      expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload files')
       expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Delete')
       expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.

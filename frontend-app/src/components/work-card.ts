@@ -183,6 +183,7 @@ export function workCardEmptyThumbTitle(
   if (options.suppressThumbnail === true && (workCardHasPdf(work) || workCardIsVideoKind(work))) return t('components.workCard.previewOffline')
   if (workCardIsVideoKind(work)) return t('components.workCard.noVideoPreview')
   if (workCardHasPdf(work)) return t('components.workCard.noPreview')
+  if (workCardSourceKind(work) === 'audio') return t('components.workCard.sound')
   return work?.copy_kind === 'paper' ? t('components.workCard.onPaper') : t('components.workCard.noPdf')
 }
 

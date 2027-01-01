@@ -52,8 +52,13 @@ def item(db: Database, ctx: RequestContext, item_id: str) -> Optional[dict[str, 
 
 
 def preview(db: Database, ctx: RequestContext, item_id: str) -> Any:
-    """``(key, size, sha256)`` of a ``ready`` item's object; None for a marker or no item."""
+    """``(key, size, sha256)`` of a ``ready`` item's PDF; None for a sound, a marker or no item."""
     return library_query(db, ctx, lambda scope: items.object_of(scope, item_id))
+
+
+def sound(db: Database, ctx: RequestContext, item_id: str) -> Any:
+    """``(key, size, format)`` of a ``ready`` item's sound file; None for a PDF, a marker or no item."""
+    return library_query(db, ctx, lambda scope: items.sound_of(scope, item_id))
 
 
 # -- upload -------------------------------------------------------------------------
@@ -84,8 +89,9 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
-           folder_id: str = "", saved_from: Optional[SavedFrom] = None) -> Uploaded:
-    """One file into the queue (§11.5 steps 1-5).
+           folder_id: str = "", media_format: Optional[str] = None,
+           saved_from: Optional[SavedFrom] = None) -> Uploaded:
+    """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file of ``media_format``.
 
     Before reading the body: the key and filename are checked, the actor's
     edit right, maintenance and the epoch are checked by a command that also
@@ -102,14 +108,14 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     if found is not None:
         return _answer(found, False)
     try:
-        stored = uploads.store(storage, filename, body, content_length, max_bytes)
+        stored = uploads.store(storage, filename, body, content_length, max_bytes, media_format)
     except malware_scan.MalwareRefused as refused:
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
-        uploaded_by=ctx.user_id, folder_id=folder_id, saved_from=saved_from))
+        uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format, saved_from=saved_from))
     return _answer(registered, True)
 
 

@@ -18,6 +18,10 @@ describe('the kind of a file', () => {
     ['RIFF\0\0\0\0WAVEfmt ', 'voice.wav', 'audio', 'WAV'],
     ['RIFF\0\0\0\0WEBPVP8 ', 'page.webp', 'picture', 'WebP'],
     ['ID3\x04', 'voice.mp3', 'audio', 'MP3'],
+    ['\xff\xfb\x90\x00', 'voice.mp3', 'audio', 'MP3'],
+    ['\0\0\0\x18ftypmp42', 'voice.m4a', 'audio', 'M4A'],
+    ['OggS\0\x02OpusHead', 'voice.opus', 'audio', 'Ogg'],
+    ['fLaC\0', 'voice.flac', 'audio', 'FLAC'],
     ['\x89PNG\r\n\x1a\n', 'page.png', 'picture', 'PNG'],
     ['PK\x03\x04..mimetypeapplication/epub+zip', 'book.epub', 'ebook', 'EPUB'],
     ['PK\x03\x04[Content_Types].xml', 'draft.docx', 'document', 'Word'],
@@ -48,6 +52,12 @@ describe('the kind of a file', () => {
     expect(await said('half a download', 'paper.pdf')).toBe('This file is not a readable PDF. It may be damaged. Download or save it again.')
     expect(await said('Notes', 'notes.txt')).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
   })
+})
+
+it('takes the sound files that PRKS keeps, and names them for another format', async () => {
+  const said = async (content: string, name: string) => refusal(await fileKind(file(content, name)), name)?.()
+  expect(await said('ID3\x04', 'voice.mp3')).toBeUndefined()
+  expect(await said('FORM\0\0\0\0AIFF', 'voice.aiff')).toContain('MP3')
 })
 
 describe('a typed source', () => {

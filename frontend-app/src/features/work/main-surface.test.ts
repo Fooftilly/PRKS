@@ -57,6 +57,8 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     generation: ctx.generation,
     kind: 'empty',
     hasFile: false,
+    sound: null,
+    dated: '',
     paper: '',
     webPage: '',
     showHeader: true,
@@ -164,7 +166,7 @@ describe('work main surface', () => {
 
   it.each([
     ['https://tube.example.org/w/abc', ['The player of tube.example.org starts each video from the beginning. Go to 0:09 in the player.']],
-    ['https://example.org/article', ['The file has no video now. PRKS opened the file.']],
+    ['https://example.org/article', ['The file has no video or sound now. PRKS opened the file.']],
   ])('tells what a link to a time finds at %s', async (webPage, said) => {
     const alert = vi.fn()
     window.prksAlertMessage = alert

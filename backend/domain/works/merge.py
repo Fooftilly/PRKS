@@ -153,6 +153,11 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: a reading place names a page of one file and follows the Asset.
     Relationship("reading_places", "reading_places_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#730", peer=False),
+    # Nothing to do: the length, the sound shape and the marks belong to one file and follow the Asset.
+    Relationship("recordings", "recordings_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2370", peer=False),
+    Relationship("time_marks", "time_marks_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2370", peer=False),
     # Nothing to do: a Passage quotes one file and follows the Asset.
     Relationship("passages", "passages_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#50", peer=False),

@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.api_contract.recordings import MediaFormat
 from backend.api_contract.sources import SourceItemRequest
 
 ProcessingDraftStatus = Literal["Planned", "In Progress", "Completed", "Paused", "Not Started"]
@@ -136,6 +137,7 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
+    media_format: MediaFormat | None = Field(description="The format of a sound file; null for a PDF.")
     status: ProcessingItemStatus
     revision: int
     created_at: str

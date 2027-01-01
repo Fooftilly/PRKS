@@ -60,7 +60,7 @@ class Refused(Exception):
 
 _TIMESTAMP: LiteralString = "'YYYY-MM-DD HH24:MI:SS'"
 _ITEM_COLUMNS: LiteralString = (
-    "i.id, i.original_filename, i.object_locator, i.sha256, i.byte_size, i.status, i.revision,"
+    "i.id, i.original_filename, i.object_locator, i.sha256, i.byte_size, i.media_format, i.status, i.revision,"
     " i.upload_key, i.imported_work_id, i.pdf_facts, i.created_at AS position_at,"
     " to_char(i.created_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS created_at,"
     " to_char(i.updated_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS updated_at,"
@@ -259,6 +259,7 @@ def _public(row: Any, roles: list[dict[str, Any]], tags: list[dict[str, Any]]) -
         "original_filename": row["original_filename"],
         "sha256": row["sha256"],
         "byte_size": int(row["byte_size"]),
+        "media_format": row["media_format"],
         "status": row["status"],
         "revision": int(row["revision"]),
         "created_at": row["created_at"],
@@ -352,11 +353,19 @@ def by_upload_key(scope: LibraryScope, upload_key: str) -> Optional[dict[str, An
 
 
 def object_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, int, str]]:
-    """A ``ready`` item's object, size and hash for the preview; None for a marker or no item."""
+    """A ``ready`` item's PDF, its size and hash for the preview; None for a sound, a marker or no item."""
     row = scope.execute(_ONE_SQL, {"item_id": item_id}).fetchone()
-    if row is None or row["object_locator"] is None:
+    if row is None or row["object_locator"] is None or row["media_format"] is not None:
         return None
     return StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"])), int(row["byte_size"]), str(row["sha256"])
+
+
+def sound_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, int, str]]:
+    """A ``ready`` item's sound file, its size and format; None for a PDF, a marker or no item."""
+    row = scope.execute(_ONE_SQL, {"item_id": item_id}).fetchone()
+    if row is None or row["object_locator"] is None or row["media_format"] is None:
+        return None
+    return StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"])), int(row["byte_size"]), str(row["media_format"])
 
 
 def refuse_marker(found: dict[str, Any]) -> None:

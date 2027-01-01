@@ -57,6 +57,7 @@ import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerSoundPlayer } from './features/sound/player'
 import { registerPaletteActions } from './palette/actions'
 import { registerActivity } from './features/activity/activity'
 import { registerPins } from './features/pins/pins'
@@ -135,6 +136,7 @@ registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
 registerPdfDownload(window)
+registerSoundPlayer(window)
 registerReadingPlaces(window)
 registerPaletteActions(window)
 registerPageStatePresenter(window)

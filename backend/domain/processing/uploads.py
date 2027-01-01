@@ -1,7 +1,7 @@
 """Uploads into the Processing queue (§11.5 "Upload").
 
 :func:`store` is the storage half and touches no database: it streams one
-PDF body into a fresh ``asset-objects`` key through ``put_new``, which
+PDF or sound file into a fresh ``asset-objects`` key through ``put_new``, which
 hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
@@ -37,20 +37,21 @@ FALLBACK_FILENAME = "upload.pdf"
 
 # Refusals of the body. Each leaves at most an unreferenced object.
 NOT_A_PDF = "PROCESSING_NOT_A_PDF"
+NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 
 _INSERT_ITEM_SQL: LiteralString = """
 INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256, byte_size,
-                                   upload_key, uploaded_by, saved_from)
-VALUES (%(library_id)s, %(item_id)s, %(filename)s, %(locator)s, %(sha256)s, %(size)s, %(upload_key)s,
-        %(uploaded_by)s, %(saved_from)s)
+                                   media_format, upload_key, uploaded_by, saved_from)
+VALUES (%(library_id)s, %(item_id)s, %(filename)s, %(locator)s, %(sha256)s, %(size)s, %(media_format)s,
+        %(upload_key)s, %(uploaded_by)s, %(saved_from)s)
 ON CONFLICT (library_id, upload_key) DO NOTHING
 RETURNING id
 """
 _INSERT_DRAFT_SQL: LiteralString = """
-INSERT INTO prks.processing_item_drafts (library_id, item_id, target_folder_id)
-VALUES (%(library_id)s, %(item_id)s, %(folder_id)s)
+INSERT INTO prks.processing_item_drafts (library_id, item_id, target_folder_id, doc_type)
+VALUES (%(library_id)s, %(item_id)s, %(folder_id)s, %(doc_type)s)
 """
 _SAME_ITEMS_SQL: LiteralString = """
 SELECT id, original_filename FROM prks.processing_items
@@ -118,7 +119,7 @@ def check_length(content_length: int, max_bytes: int) -> None:
 
 
 def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_length: int,
-          max_bytes: int) -> StoredObject:
+          max_bytes: int, media_format: Optional[str] = None) -> StoredObject:
     """Stream exactly ``content_length`` bytes of ``body`` into a fresh key; what was written.
 
     Refuses (:class:`UploadRefused`, nothing published) what
@@ -127,10 +128,13 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
     scan policy refuses.
     """
     check_length(content_length, max_bytes)
-    key = StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename))
+    ending = ".pdf" if media_format is None else f".{media_format}"
+    key = StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename, ending))
     try:
-        info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes))
+        info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes, media_format=media_format))
     except ingest.PdfBodyRefused as refused:
+        if media_format is not None and refused.reason == "not_a_pdf":
+            raise UploadRefused(NOT_THE_SOUND) from None
         raise UploadRefused(_REFUSALS[refused.reason]) from None
     if info.sha256 is None:  # pragma: no cover - put_new hashes by default
         raise RuntimeError("the stored upload has no hash")
@@ -171,7 +175,7 @@ def duplicates(scope: LibraryScope, found: dict[str, Any]) -> dict[str, Any]:
 
 def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *, item_id: str,
              upload_key: str, filename: str, uploaded_by: str | None, folder_id: str = "",
-             saved_from: Optional[SavedFrom] = None) -> Registered:
+             media_format: Optional[str] = None, saved_from: Optional[SavedFrom] = None) -> Registered:
     """Adopt ``obj`` and insert its item and empty draft; or answer with the item that holds the key.
 
     Raises ``lifecycle.ObjectMissing`` (nothing committed) when the bytes
@@ -188,6 +192,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
     inserted = scope.execute(_INSERT_ITEM_SQL, {
         "item_id": item_id, "filename": filename, "locator": obj.key.name, "sha256": obj.sha256,
         "size": obj.size, "upload_key": upload_key, "uploaded_by": uploaded_by,
+        "media_format": media_format,
         "saved_from": None if saved_from is None else Jsonb(asdict(saved_from)),
     }).fetchone()
     if inserted is None:
@@ -197,8 +202,10 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
         if found is None:  # pragma: no cover - the conflicting row is committed and markers stay
             raise RuntimeError("the upload key's item vanished")
         return found
-    scope.execute(_INSERT_DRAFT_SQL, {"item_id": item_id, "folder_id": held_folder})
-    facts.enqueue(scope, item_id)
+    scope.execute(_INSERT_DRAFT_SQL, {
+        "item_id": item_id, "folder_id": held_folder, "doc_type": "article" if media_format is None else "misc"})
+    if media_format is None:
+        facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)
     assert created is not None
     return Registered(created, True, duplicates(scope, created))

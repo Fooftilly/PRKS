@@ -1,3 +1,5 @@
+import { M4A_BRAND, soundOfName, soundType } from '../sound/formats'
+
 /** What a file is, read from its first bytes. Its name only tells apart what the bytes cannot. */
 export type FileKind = 'pdf' | 'video' | 'audio' | 'picture' | 'ebook' | 'document' | 'text' | 'webPage' | 'archive' | 'empty' | 'unreadable' | 'unknown'
 
@@ -19,11 +21,6 @@ const STARTS: ReadonlyArray<readonly [string, KnownFile]> = [
   ['II*\0', known('picture', 'TIFF')],
   ['MM\0*', known('picture', 'TIFF')],
   ['ID3', known('audio', 'MP3')],
-  ['\xff\xfb', known('audio', 'MP3')],
-  ['\xff\xf3', known('audio', 'MP3')],
-  ['\xff\xf2', known('audio', 'MP3')],
-  ['\xff\xf1', known('audio', 'AAC')],
-  ['\xff\xf9', known('audio', 'AAC')],
   ['fLaC', known('audio', 'FLAC')],
   ['FLV\x01', known('video', 'FLV')],
   ['\0\0\x01\xba', known('video', 'MPEG')],
@@ -37,6 +34,8 @@ const STARTS: ReadonlyArray<readonly [string, KnownFile]> = [
 const RIFF: Readonly<Record<string, KnownFile>> = {
   WEBP: known('picture', 'WebP'), WAVE: known('audio', 'WAV'), 'AVI ': known('video', 'AVI'),
 }
+
+const IFF: Readonly<Record<string, KnownFile>> = { AIFF: known('audio', 'AIFF'), AIFC: known('audio', 'AIFF') }
 
 const OFFICE: Readonly<Record<string, KnownFile>> = {
   epub: known('ebook', 'EPUB'),
@@ -52,12 +51,21 @@ function ending(name: string): string {
 }
 
 /** ISO media files name their brand after `ftyp`. */
-function mediaBrand(brand: string): KnownFile {
+function mediaBrand(brand: string, name: string): KnownFile {
   if (/^(heic|heix|hevc|mif1|msf1)$/.test(brand)) return known('picture', 'HEIC')
   if (/^avi[fs]$/.test(brand)) return known('picture', 'AVIF')
   if (/^M4[AB] $/.test(brand)) return known('audio', 'M4A')
+  // Many recorders write the brand that a video has too.
+  if (soundOfName(name) === 'M4A' && M4A_BRAND.test(brand)) return known('audio', 'M4A')
   if (brand === 'qt  ') return known('video', 'MOV')
   return known('video', brand.startsWith('3g') ? '3GP' : 'MP4')
+}
+
+/** The first frame of an MP3 or AAC file: eleven set bits, then its version and layer. */
+function soundFrame([sync, next]: Uint8Array): KnownFile | null {
+  if (sync !== 0xff || next === undefined || (next & 0xe0) !== 0xe0) return null
+  if ((next & 0xf6) === 0xf0) return known('audio', 'AAC')
+  return (next & 0x18) === 0x08 || !(next & 0x06) ? null : known('audio', 'MP3')
 }
 
 function textKind(bytes: Uint8Array, name: string): KnownFile | null {
@@ -77,8 +85,11 @@ function ofBytes(bytes: Uint8Array, name: string): KnownFile {
   const head = String.fromCharCode(...bytes)
   const start = STARTS.find(([text]) => head.startsWith(text))
   if (start) return start[1]
+  const frame = soundFrame(bytes)
+  if (frame) return frame
   if (head.startsWith('RIFF')) return RIFF[head.slice(8, 12)] ?? known('unknown')
-  if (head.slice(4, 8) === 'ftyp') return mediaBrand(head.slice(8, 12))
+  if (head.startsWith('FORM')) return IFF[head.slice(8, 12)] ?? known('unknown')
+  if (head.slice(4, 8) === 'ftyp') return mediaBrand(head.slice(8, 12), name)
   if (head.startsWith('\x1a\x45\xdf\xa3')) return known('video', head.includes('webm') ? 'WebM' : 'MKV')
   if (head.startsWith('OggS')) return head.includes('theora') ? known('video', 'Ogg') : known('audio', 'Ogg')
   if (head.startsWith('\x30\x26\xb2\x75')) return ending(name) === 'wma' ? known('audio', 'WMA') : known('video', 'WMV')
@@ -100,4 +111,10 @@ export async function fileKind(file: File): Promise<KnownFile> {
     // A dropped folder comes as a file that cannot be read.
     return known('unreadable')
   }
+}
+
+/** The file for the upload: PRKS says what it is, whatever the system calls it. A PDF stays as it is. */
+export function asKnown(file: File, { kind, format }: KnownFile): File {
+  const type = kind === 'audio' ? soundType(format) : null
+  return type && file.type !== type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
 }

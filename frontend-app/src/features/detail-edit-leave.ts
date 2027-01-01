@@ -33,16 +33,17 @@ async function discardConfirmed(owner: object, editor: Editor): Promise<boolean>
 }
 
 /** Only the mounted editor in the departing pane may prompt. Read its live
- * fields again when leaving, including changes made by the group picker. */
+ * fields again when leaving, including changes made by the group picker.
+ * `field` is null for an editor whose pane keeps no editing flag. */
 export function useDetailEditLeave(
-  field: EditingFlag,
+  field: EditingFlag | null,
   changed: () => boolean,
   message: () => string,
 ): DetailEditLeave {
   const owner = inject(detailEditOwnerKey, null)
   if (!owner) return { sync: () => {}, dirty: () => false, confirmDiscard: async () => true }
   const key = feature + ':' + String(owner.tabId ?? '')
-  const dirty = (): boolean => !owner.destroyed && owner.ui?.[field] === true && changed()
+  const dirty = (): boolean => !owner.destroyed && (!field || owner.ui?.[field] === true) && changed()
   const editor = { dirty, message }
   editors.set(owner, editor)
   onBeforeUnmount(() => {

@@ -113,14 +113,15 @@ CREATE INDEX manifestations_work ON prks.manifestations (library_id, work_id);
 -- One file or source lineage of one Manifestation (UI "File" or "Source").
 -- Catalogue only in L-W-1: bytes, cleanup claims and materialization belong
 -- to the objects lane (L-A-1, §11.2). A managed file names its immutable
--- storage key and that key's hash; a stream names its provider's video and no
+-- storage key and that key's hash: a PDF is a `managed_file`, a sound file a
+-- `media_file` with its format, read from its bytes. A stream names its provider's video and no
 -- stored bytes.
 CREATE TABLE prks.assets (
   library_id       text NOT NULL,
   id               text PRIMARY KEY CHECK (id ~ '^AS-[0-9A-F]{32}$'),
   manifestation_id text NOT NULL,
   work_id          text NOT NULL,          -- copy of the Manifestation's Work, kept by cascade
-  kind             text NOT NULL CHECK (kind IN ('managed_file', 'external_stream')),
+  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'external_stream')),
   role             text NOT NULL DEFAULT 'document'
                    CHECK (role IN ('document', 'snapshot', 'readable_text', 'attachment', 'other')),
   storage_locator  text CHECK (length(storage_locator) > 0),  -- working bytes; a key, never a path
@@ -129,6 +130,7 @@ CREATE TABLE prks.assets (
   provider_id      text,
   url              text,
   media_type       text,
+  media_format     text CHECK (media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav')),
   byte_size        bigint CHECK (byte_size >= 0),
   ingest_sha256    text CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'),
   -- the repaired copy that is shown in place of a damaged upload, as it was written
@@ -166,6 +168,9 @@ CREATE TABLE prks.assets (
                                AND origin IS NOT NULL
                                -- the stream identity; a file's provenance is origin_url
                                AND provider IS NULL AND provider_id IS NULL AND url IS NULL
+      WHEN 'media_file' THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL
+                             AND origin IS NOT NULL AND source_locator IS NULL
+                             AND provider IS NULL AND provider_id IS NULL AND url IS NULL
       ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL
                AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL
                AND repaired_sha256 IS NULL
@@ -174,6 +179,7 @@ CREATE TABLE prks.assets (
                AND coalesce(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0,
                             false)
     END),
+  CONSTRAINT assets_kind_format_check CHECK ((kind = 'media_file') = (media_format IS NOT NULL)),
   CONSTRAINT assets_origin_source_check CHECK (
     CASE WHEN origin_source IS NULL THEN origin_version IS NULL AND origin_rights IS NULL
          ELSE origin_url IS NOT NULL AND origin_ref IS NOT NULL AND captured_at IS NOT NULL END),

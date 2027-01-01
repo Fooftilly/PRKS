@@ -1,4 +1,4 @@
--- Reading places (#730): the page where each member stopped in a PDF.
+-- Reading places (#730): the page of a PDF, or the second of a recording, where each member stopped.
 -- `backend/domain/works/reading_places.py` owns this file.
 --
 -- One row per member and Asset: page N means nothing in another file

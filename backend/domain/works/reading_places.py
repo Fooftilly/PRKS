@@ -1,4 +1,6 @@
-"""Where each member stopped reading a PDF (#730): ``prks.reading_places``.
+"""Where each member stopped in a file (#730): ``prks.reading_places``.
+
+The place is the page of a PDF, or the second of a recording (#2370), from 1.
 
 A place belongs to one member and one Asset, and it is not Library content:
 a save needs ``KEEP_OWN_STATE``, which every role holds, and every statement
@@ -26,8 +28,8 @@ _READ_SQL: LiteralString = (
     "SELECT " + _PLACE + " FROM prks.reading_places"
     " WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND user_id = %(user_id)s"
 )
-_HOLD_PDF_SQL: LiteralString = """
-SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'managed_file'
+_HOLD_FILE_SQL: LiteralString = """
+SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file')
    FOR KEY SHARE
 """
 _SAVE_SQL: LiteralString = """
@@ -49,7 +51,7 @@ class OtherReader(Exception):
 
 
 class NoSuchPdf(LookupError):
-    """The Library has no such managed PDF."""
+    """The Library has no such PDF or recording."""
 
 
 def place_of(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
@@ -75,7 +77,7 @@ def save(db: Database, ctx: RequestContext, asset_id: str, reader: Any, page: An
             raise AccessRefused(Refusal.FORBIDDEN)
         if reader != scope.actor:
             raise OtherReader
-        if scope.execute(_HOLD_PDF_SQL, {"asset_id": asset_id}).fetchone() is None:
+        if scope.execute(_HOLD_FILE_SQL, {"asset_id": asset_id}).fetchone() is None:
             raise NoSuchPdf
         row = scope.execute(_SAVE_SQL, {**values, "asset_id": asset_id, "user_id": scope.actor}).fetchone()
         assert row is not None

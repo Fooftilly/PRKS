@@ -8,6 +8,7 @@
   "canAdd": "PRKS can add",
   "kind": {
     "pdf": "PDF",
+    "sound": "Sound",
     "video": "Video",
     "identifier": "DOI, ISBN"
   },
@@ -20,6 +21,7 @@
   "unknownAddress": "PRKS cannot show pages from {{host}} yet. You can keep an entry with the link, and open the page from there.",
   "onPaper": "I have it on paper",
   "chosen": {
+    "sound": "Sound file",
     "video": "Video from {{site}}. It can be played in PRKS.",
     "reference": "Without a file",
     "paper": "On paper"
@@ -28,7 +30,8 @@
   "changeTitle": "Choose another source. The fields below stay.",
   "refused": {
     "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, Vimeo, Dailymotion or TED, enter its address.",
-    "audio": "This is a sound recording{{format}}. PRKS cannot play it yet. You can add only the entry for now.",
+    "audio": "PRKS cannot play this recording{{format}}. Save it as MP3, M4A, OGG, OPUS, FLAC or WAV and add that.",
+    "itemSound": "This is a recording. Choose the PDF of this item.",
     "picture": "This is a picture{{format}}. PRKS cannot show it as a file yet. Save it as a PDF and add that.",
     "ebook": "This is an e-book{{format}}. PRKS cannot open it yet. Save it as a PDF, or enter its ISBN.",
     "document": "This is a document{{format}}. PRKS cannot open it. Save it as a PDF and add that.",
@@ -53,7 +56,7 @@
     "offline": "PRKS has no connection",
     "offlineHint": "Files can be added when the connection is back."
   },
-  "folderNotSet": "The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.",
+  "folderNotSet": "The file is in the queue, but PRKS could not fill in the folder. Choose it below.",
   "leave": {
     "title": "Add several files?",
     "message": "They go to Files for Processing. The details in this form are not kept.",

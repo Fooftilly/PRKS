@@ -50,7 +50,6 @@ class ByteRangeProperties(unittest.TestCase):
             self.assertEqual((answer.start, answer.end), (0, size - 1))
         if answer.status == 206:
             self.assertTrue(0 <= answer.start <= answer.end < size, answer)
-            self.assertNotEqual((answer.start, answer.end), (0, size - 1))
 
     @FUZZ
     @given(first=_POSITIONS, last=st.one_of(st.none(), _POSITIONS), size=_SIZES,
@@ -113,8 +112,9 @@ class ByteRangeProperties(unittest.TestCase):
             ("bytes= 3-5 ", 10, ByteRangeAnswer(206, 3, 5)),
             ("bytes=0-4,", 10, ByteRangeAnswer(206, 0, 4)),
             ("bytes=-3", 10, ByteRangeAnswer(206, 7, 9)),
-            ("bytes=0-99", 10, ByteRangeAnswer(200, 0, 9)),
-            ("bytes=-99", 10, ByteRangeAnswer(200, 0, 9)),
+            ("bytes=0-", 10, ByteRangeAnswer(206, 0, 9)),
+            ("bytes=0-99", 10, ByteRangeAnswer(206, 0, 9)),
+            ("bytes=-99", 10, ByteRangeAnswer(206, 0, 9)),
             ("bytes=10-", 10, ByteRangeAnswer(416)),
             ("bytes=-0", 10, ByteRangeAnswer(416)),
             ("bytes=0-", 0, ByteRangeAnswer(416)),
@@ -125,7 +125,7 @@ class ByteRangeProperties(unittest.TestCase):
             ("bytes=2-0009", 10, ByteRangeAnswer(206, 2, 9)),
             # A position past 30 digits counts as larger than any file, not as a small number.
             ("bytes=1-" + "9" * 31, 1000, ByteRangeAnswer(206, 1, 999)),
-            ("bytes=-" + "9" * 31, 1000, ByteRangeAnswer(200, 0, 999)),
+            ("bytes=-" + "9" * 31, 1000, ByteRangeAnswer(206, 0, 999)),
         ):
             with self.subTest(header=header, size=size):
                 self.assertEqual(parse_byte_range(header, size), answer)

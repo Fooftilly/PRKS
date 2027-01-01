@@ -1,7 +1,8 @@
-"""Managed Asset bytes: ``GET``/``HEAD /api/assets/<asset id>/content`` (#1427).
+"""Stored Asset bytes: ``GET``/``HEAD /api/assets/<asset id>/content`` (#1427).
 
 The PDF viewer reads a Work's managed PDF with ``Range`` requests (required
-for HTTP/1.1 WASM PDF engines), so :func:`pdf_response` answers ``206`` for
+for HTTP/1.1 WASM PDF engines) and the player of a recording jumps with them, so
+:func:`file_response` answers ``206`` for
 one satisfiable range, ``416`` for an unsatisfiable one and ``200`` for the
 whole file; the Processing queue's preview uses it too.
 
@@ -22,10 +23,11 @@ import io
 import logging
 import os
 import tempfile
-from typing import BinaryIO
+from typing import BinaryIO, Optional
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, error, ok, plain
 from backend.api_contract.works import PdfDetails
+from backend.domain.objects.media_files import CONTENT_TYPES
 from backend.web.byte_range import parse_byte_range
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -42,6 +44,13 @@ LOGGER = logging.getLogger("prks.server")
 
 CHUNK_BYTES = 65536
 _FILE = (("Content-Type", "application/pdf"), ("Accept-Ranges", "bytes"), attachment("document.pdf"))
+
+
+def _file_headers(media_format: Optional[str]) -> tuple[tuple[str, str], ...]:
+    if media_format is None:
+        return _FILE
+    return (("Content-Type", CONTENT_TYPES[media_format]), ("Accept-Ranges", "bytes"),
+            attachment(f"recording.{media_format}"))
 
 
 def _skip_to(stream: BinaryIO, offset: int) -> None:
@@ -65,33 +74,34 @@ def _send(stream: BinaryIO, length: int, write: Write) -> None:
         length -= len(chunk)
 
 
-def pdf_response(req: Request, file_size: int, stream: BinaryIO) -> Response:
-    """``file_size`` PDF bytes read from ``stream`` (positioned at 0), with ``Range`` support.
+def file_response(req: Request, file_size: int, stream: BinaryIO, media_format: Optional[str] = None) -> Response:
+    """``file_size`` bytes of a PDF, or of a sound file of ``media_format``, read from ``stream`` (positioned at 0), with ``Range`` support.
 
     The response owns ``stream`` and closes it once sent.
     """
     # Repeated field lines are one comma-separated list (RFC 9110 §5.3).
     answer = parse_byte_range(", ".join(req.headers.get_all("Range")) or None, file_size)
     fields = req.log_fields()
+    file_headers = _file_headers(media_format)
     if answer.status == 416:
         stream.close()
         return Response(416, [("Content-Range", f"bytes */{file_size}")])
     if answer.status == 206:
         start, length = answer.start, answer.end - answer.start + 1
         LOGGER.debug(
-            "pdf_stream mode=partial method=%s route=%s start=%s end=%s file_size=%s request_id=%s",
+            "file_stream mode=partial method=%s route=%s start=%s end=%s file_size=%s request_id=%s",
             fields["method"], fields["route"], answer.start, answer.end, file_size, fields["request_id"],
         )
-        headers = [*_FILE, ("Content-Length", str(length)),
+        headers = [*file_headers, ("Content-Length", str(length)),
                    ("Content-Range", f"bytes {answer.start}-{answer.end}/{file_size}")]
         status = 206
     else:
         start, length = 0, file_size
         LOGGER.debug(
-            "pdf_stream mode=full method=%s route=%s file_size=%s request_id=%s",
+            "file_stream mode=full method=%s route=%s file_size=%s request_id=%s",
             fields["method"], fields["route"], file_size, fields["request_id"],
         )
-        headers = [*_FILE, ("Content-Length", str(file_size))]
+        headers = [*file_headers, ("Content-Length", str(file_size))]
         status = 200
 
     def send(write: Write) -> None:
@@ -136,19 +146,19 @@ def asset_content(req: Request) -> Response:
 
     versions = req.query.get("v") or [None]
     if len(versions) > 1:
-        return error_response(404, "PDF not found")
-    name = work_commands.asset_object(*req.actor, req.params["asset_id"], versions[0])
+        return error_response(404, "File not found")
+    name, media_format = work_commands.asset_file(*req.actor, req.params["asset_id"], versions[0]) or (None, None)
     try:
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, name) if name else None
     except InvalidStorageKey:
         key = None
     if key is None:
-        return error_response(404, "PDF not found")
+        return error_response(404, "File not found")
     try:
         stream, file_size = _open_object(objects(req), key)
     except (StorageObjectError, OSError):
-        return error_response(404, "PDF not found")
-    return pdf_response(req, file_size, stream)
+        return error_response(404, "File not found")
+    return file_response(req, file_size, stream, media_format)
 
 
 def _download(stream: BinaryIO, file_size: int, name: str) -> Response:
@@ -217,27 +227,35 @@ def pdf_original(req: Request) -> Response:
 
 _LENGTH = Header("The bytes in this answer.", {"type": "integer", "minimum": 0}, required=True)
 _ACCEPT_RANGES = Header("Always `bytes`.", {"type": "string", "enum": ["bytes"]}, required=True)
-#: The answers of :func:`pdf_response`, shared by every route that streams a PDF through it.
-PDF_RANGE_REPLIES: dict[int, Reply] = {
-    200: ok(BINARY, "The whole file.", media_type=PDF, headers={
-        "Accept-Ranges": _ACCEPT_RANGES, **ATTACHMENT, "Content-Length": _LENGTH}),
-    206: ok(BINARY, "The requested range.", media_type=PDF, headers={
-        "Accept-Ranges": _ACCEPT_RANGES, **ATTACHMENT, "Content-Length": _LENGTH,
-        "Content-Range": Header("The range sent, as `bytes <first>-<last>/<size>`.", required=True)}),
-    416: Reply("The range is outside the file.", headers={
-        "Content-Range": Header("The file size, as `bytes */<size>`.", required=True)}),
-}
+
+
+def range_replies(media_type: str | tuple[str, ...]) -> dict[int, Reply]:
+    """The answers of :func:`file_response`."""
+    return {
+        200: ok(BINARY, "The whole file.", media_type=media_type, headers={
+            "Accept-Ranges": _ACCEPT_RANGES, **ATTACHMENT, "Content-Length": _LENGTH}),
+        206: ok(BINARY, "The requested range.", media_type=media_type, headers={
+            "Accept-Ranges": _ACCEPT_RANGES, **ATTACHMENT, "Content-Length": _LENGTH,
+            "Content-Range": Header("The range sent, as `bytes <first>-<last>/<size>`.", required=True)}),
+        416: Reply("The range is outside the file.", headers={
+            "Content-Range": Header("The file size, as `bytes */<size>`.", required=True)}),
+    }
+
+
+#: Shared by every route that streams a PDF through :func:`file_response`.
+PDF_RANGE_REPLIES = range_replies(PDF)
+SOUND_TYPES = tuple(CONTENT_TYPES.values())
 RANGE = Param("Range", "header", description=(
     "One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes."))
 
 VERSION = Param("v", description=(
-    "The content version a Work's `file_path` names: the first 16 hex digits of the bytes' SHA-256. "
+    "The content version that the Work names: the first 16 hex digits of the bytes' SHA-256. "
     "A version that no longer names the Asset's bytes is 404."))
 
 _PDF = Operation(
-    "getAssetContent", "A managed Asset's bytes in this Library, with Range support", "works",
-    {**PDF_RANGE_REPLIES, 404: plain(
-        "No managed Asset of this Library by that id, or `v` no longer names its bytes.")},
+    "getAssetContent", "A stored Asset's bytes in this Library, with Range support", "works",
+    {**range_replies((PDF, *SOUND_TYPES)), 404: plain(
+        "No stored Asset of this Library by that id, or `v` no longer names its bytes.")},
     params=(RANGE, VERSION))
 
 _DOWNLOAD = ok(BINARY, "The file.", media_type=PDF, headers={**ATTACHMENT, "Content-Length": _LENGTH})

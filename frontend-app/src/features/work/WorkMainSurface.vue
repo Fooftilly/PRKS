@@ -13,6 +13,9 @@ import { originalPage, playerOfPage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
+import type { WorkMainSurfaceKind } from './main-surface'
+import type { WorkSound } from '../sound/recordings'
+import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import AddedAnyway from '../alike/AddedAnyway.vue'
 
 const props = defineProps<{
@@ -21,9 +24,11 @@ const props = defineProps<{
   docType: string
   relSummaryParts: readonly RelSummaryPart[]
   workId: string
-  kind: 'pdf' | 'video' | 'empty'
+  kind: WorkMainSurfaceKind
   hasFile: boolean
   video: WorkVideoSource | null
+  sound: WorkSound | null
+  dated: string
   /** Says that the file is on paper, and where. */
   paper: string
   webPage: string
@@ -83,6 +88,7 @@ function showProblem(event: Event): void {
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
           <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
+          <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

@@ -36,7 +36,7 @@ import {
 } from '../../api/processing-items'
 import { noteFinalPrksTransportFailure } from '../../api/http'
 import type { AlikeWork } from '../../api/works-alike'
-import { fileKind } from '../add-source/file-kind'
+import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal as fileRefusal } from '../add-source/refusal'
 import { rememberAlike } from '../alike/added'
 
@@ -282,7 +282,7 @@ export class ProcessingQueue {
   /** The rows whose PDF details are still to come, those asked least first. */
   private openFacts(): string[] {
     const times = (id: string) => this.factAsks.get(id) ?? 0
-    return this.state.items.filter((one) => !one.pdf && times(one.id) < FACT_DELAYS_MS.length)
+    return this.state.items.filter((one) => !one.pdf && !one.media_format && times(one.id) < FACT_DELAYS_MS.length)
       .map((one) => one.id).sort((a, b) => times(a) - times(b))
   }
 
@@ -397,12 +397,13 @@ export class ProcessingQueue {
       const note = () => own
       this.state.uploading += 1
       try {
-        const refused = fileRefusal(await fileKind(file), file.name)
+        const known = await fileKind(file)
+        const refused = fileRefusal(known, file.name)
         if (refused) {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const uploaded = await this.write(() => this.api.upload(file, newRequestId(), (sent, total) => {
+        const uploaded = await this.write(() => this.api.upload(asKnown(file, known), newRequestId(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
         }, folderId))
         this.place(uploaded.item)

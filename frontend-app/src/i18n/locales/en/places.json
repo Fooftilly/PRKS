@@ -7,13 +7,13 @@
   "siteTime": "{{site}} does not tell PRKS its time. You can type the link yourself.",
   "siteStart": "The player of {{site}} starts each video from the beginning. Go to {{place}} in the player.",
   "siteStartTitle": "PRKS cannot go to {{place}}",
-  "none": "Open a PDF or a video beside the note to insert a place from it.",
+  "none": "Open a PDF, a video or a recording beside the note to insert a place from it.",
   "gone": "{{place}} is not in this file",
   "noPdf": "The file has no PDF now. PRKS opened the file.",
-  "noVideo": "The file has no video now. PRKS opened the file.",
+  "noVideo": "The file has no video or sound now. PRKS opened the file.",
   "shortPdf_one": "The PDF has {{count}} page. PRKS opened its start.",
   "shortPdf_other": "The PDF has {{count}} pages. PRKS opened its start.",
-  "shortVideo": "The video is {{length}} long. It starts from the beginning.",
+  "shortTime": "The file is {{length}} long. It starts from the beginning.",
   "titlePage": "Page in {{title}}",
   "titleTime": "Moment in {{title}}"
 }

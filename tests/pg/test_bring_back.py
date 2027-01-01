@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime
 from typing import Any
 from unittest import mock
 
@@ -18,7 +19,13 @@ from backend.domain.organization import folder_commands, playlist_commands, tag_
 from backend.domain.people import group_commands, person_commands, role_commands, roles
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects.rules import ProjectError
-from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands, reindex
+from backend.domain.research import (
+    argument_commands,
+    concept_commands,
+    note_commands,
+    position_commands,
+    reindex,
+)
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
 from tests import acting_context as facade_context
@@ -35,6 +42,11 @@ _NOT_CARRIED = {
     "prks.processing_items", "prks.processing_item_drafts", "prks.processing_item_roles", "prks.processing_item_tags",
     "prks.pin_lists", "prks.entity_revisions", "prks.sync_work_lifecycle", "prks.sync_tag_lifecycle", "prks.person_merges",
 }
+
+
+def _when(value: str) -> int:
+    """A revision, or a time in milliseconds."""
+    return int(value) if value.isdigit() else int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
 class BringBackTests(round_trip.EveryTableRoundTripTests):
@@ -69,7 +81,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         before = self.snapshot()
         archive = self.backup()
         self.assertEqual({entry["state"] for entry in self.contents(archive.path).values()}, {"same"})
-        works, arguments = [ids["first"], ids["second"]], self.sql("SELECT id, name FROM prks.arguments")
+        works, arguments = [ids["first"], ids["second"], ids["recorded"]], self.sql("SELECT id, name FROM prks.arguments")
         project_commands.delete(self.db, self.ctx, ids["project"])
         for work in works:
             work_commands.delete(self.db, self.ctx, work)
@@ -103,8 +115,10 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
 
         after = self.snapshot()
         self.assertEqual(self.sql("SELECT cardinality(links) AS n FROM derived.free_notes"), [{"n": 2}])
-        projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages")
+        projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
+                    "prks.time_marks")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
+                    "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
             if table in _NOT_CARRIED:
@@ -115,7 +129,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
                     rows, old = ([tuple(cell for at, cell in enumerate(row) if at not in counts) for row in shot[table]]
                                  for shot in (after, before))
                     self.assertEqual(sorted(rows), sorted(old))
-                    self.assertTrue(all(int(row[counts[0]]) >= started for row in after[table]))
+                    self.assertTrue(all(_when(row[counts[0]]) >= started for row in after[table]))
                 else:
                     self.assertEqual(after[table], before[table])
         library = self.library_row()
@@ -225,7 +239,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         self.bring(archive.path, project)
         linked = {row["work_id"] for row in self.sql("SELECT work_id FROM prks.research_project_links")}
         self.assertIn(target, linked)
-        self.assertEqual(self.ids("works"), sorted([target, ids["second"]]))
+        self.assertEqual(self.ids("works"), sorted([target, ids["second"], ids["recorded"]]))
         self.assertEqual((work_commands.detail(self.db, self.ctx, source, follow=True) or {}).get("id"), target)
 
     def test_a_credit_on_a_version_that_is_gone_does_not_come_back(self) -> None:
@@ -429,3 +443,15 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
                 self.contents(archive.path)
             self.assertEqual(caught.exception.reason, "other_library")
             self.refuses("other_library", archive.path, ("work", "W-" + "0" * 32))
+
+    def test_the_member_of_another_library_brings_nothing_back_here(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        before = self.sql("SELECT * FROM prks.time_marks")
+        self.assertTrue(before)
+        other = self.other_actor().context
+        with self.assertRaises(RestoreFailed) as caught:
+            bring_back.bring_back(self.db, other, self.objects, archive.path, [("work", ids["recorded"])],
+                                  staging_dir=self.staging_dir)
+        self.assertEqual(caught.exception.reason, "other_library")
+        self.assertEqual(self.sql("SELECT * FROM prks.time_marks"), before)
