@@ -382,6 +382,19 @@ describe('New File reads the chosen PDF', () => {
     expect(said()).toBeUndefined()
   })
 
+  it('says that the server has no room for this file, and not for the next one', async () => {
+    vi.mocked(uploadProcessingItem).mockRejectedValue(new PrksApiError('STORAGE_FULL', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null }))
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(document.querySelector('[data-new-file-no-room]')?.textContent).toContain('The disk is full.'), { timeout: 3000 })
+    hideDialogs()
+    dialogsClosed()
+    open()
+    await flushPromises()
+    expect(document.querySelector('[data-new-file-no-room]')).toBeNull()
+  })
+
   it('still fills the fields after Create was refused', async () => {
     serve()
     open()

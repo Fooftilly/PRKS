@@ -127,7 +127,7 @@ describe('Processing queue', () => {
     const queue = new ProcessingQueue(fakeApi({
       upload,
       list: vi.fn(async () => ({ items: [item('new0'), item('new1')], nextCursor: null })),
-      update: vi.fn(async () => item('new0', { revision: 1 })),
+      update: vi.fn(async () => item('new0', { revision: 2, draft: { ...item('new0').draft, title: 'Atlas' } as never })),
       remove: vi.fn(async () => item('new1', { status: 'deleted' })),
     }))
     const files = ['atlas', 'map'].map((name) => {
@@ -141,7 +141,7 @@ describe('Processing queue', () => {
     await queue.remove('new1')
     finish.forEach((one) => one())
     await Promise.all(files)
-    expect(queue.state.items.map(({ id, revision }) => [id, revision])).toEqual([['new0', 1]])
+    expect(queue.state.items.map(({ id, revision, draft }) => [id, revision, draft?.title])).toEqual([['new0', 2, 'Atlas']])
   })
 
   it('tells why a file was not added after its page was closed', async () => {
@@ -154,6 +154,33 @@ describe('Processing queue', () => {
     refuse()
     await sent
     expect(message.text).toBe('atlas.pdf was not added to Files for Processing: The disk is full.')
+  })
+
+  it('does not say that a file was not added when the answer was lost', async () => {
+    let lose!: () => void
+    const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { lose = () => reject(new TypeError('Failed to fetch')) }))
+    const queue = new ProcessingQueue(fakeApi({ upload }))
+    const sent = queue.upload([new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    queue.close()
+    lose()
+    await sent
+    expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
+  })
+
+  it('reads the queue again when uploads kept arriving while it was read', async () => {
+    let arriving = 5
+    const list = vi.fn(async () => {
+      if (arriving) {
+        arriving -= 1
+        arrived.value += 1
+      }
+      return { items: [item(`left${arriving}`)], nextCursor: null }
+    })
+    const queue = new ProcessingQueue(fakeApi({ list }))
+    await queue.load()
+    await vi.waitFor(() => expect(queue.state.loaded).toBe(true))
+    expect(queue.state.items.map((one) => one.id)).toEqual(['left0'])
   })
 
   it.each([false, true])('shows an upload that arrived while the queue was being read (next page: %s)', async (more) => {
