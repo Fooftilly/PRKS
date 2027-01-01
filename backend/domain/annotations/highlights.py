@@ -20,7 +20,7 @@ from backend.domain.annotations import marked_text, search_words, store
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import rules as page_labels
-from backend.domain.search import queries
+from backend.domain.search import queries, search_commands
 from backend.domain.works import projection, revisions
 from backend.domain.works import queries as work_queries
 
@@ -124,13 +124,17 @@ def _page_label(row: Any) -> str:
     return "" if ranges is None else page_labels.label(page_labels.stored(ranges), int(row["page_index"]))
 
 
-def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional[queries.Query], meaning: str,
-          passages: bool, limit: int, offset: int) -> dict[str, Any]:
-    params: dict[str, Any] = {"limit": limit, "offset": offset, "passages": passages}
+def _found(where: Optional[tuple[str, str]], asked: Optional[queries.Query], meaning: str, passages: bool,
+           among: Optional[set[str]] = None) -> tuple[LiteralString, dict[str, Any]]:
+    """The query that ends with the rows ``found``, and its values. ``among``: only these Works."""
+    params: dict[str, Any] = {"passages": passages}
     within: LiteralString = ""
     if where is not None:
         within = _SCOPES[where[0]]
         params["scope_id"] = where[1]
+    if among is not None:
+        within += " AND w.id = ANY(%(among)s::text[])"
+        params["among"] = sorted(among)
     matching: LiteralString = ""
     query: LiteralString = "WITH "
     if asked is not None:
@@ -148,7 +152,19 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional
         query += ", found AS MATERIALIZED (SELECT * FROM marked UNION ALL SELECT * FROM quoted line" + matching + ")"
     else:
         query += ", found AS (SELECT * FROM marked)"
-    rows = scope.execute(query + _PAGE_END, params).fetchall()
+    return query, params
+
+
+def work_ids_with(scope: LibraryScope, text: str) -> set[str]:
+    """The Works with a highlight, its comment or a saved Passage that holds the words of ``text``."""
+    query, params = _found(None, queries.parse_query(text), "", True)
+    return {str(row["work_id"]) for row in scope.execute(query + " SELECT DISTINCT work_id FROM found", params)}
+
+
+def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional[queries.Query], meaning: str,
+          passages: bool, limit: int, offset: int, among: Optional[set[str]] = None) -> dict[str, Any]:
+    query, params = _found(where, asked, meaning, passages, among)
+    rows = scope.execute(query + _PAGE_END, {**params, "limit": limit, "offset": offset}).fetchall()
     found = [row for row in rows if row["id"] is not None]
     cores = work_queries.works_by_ids(scope, sorted({str(row["work_id"]) for row in found}))
     keys = {(row["asset_id"], row["id"]): store.scope_id(row["asset_id"], row["id"]) for row in found}
@@ -167,14 +183,25 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional
 
 
 def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, str]] = None, q: str = "",
-               meaning: str = "", passages: bool = False, limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
+               search: str = "", any_mode: bool = False, meaning: str = "", passages: bool = False, limit: int = DEFAULT_LIMIT,
+               offset: int = 0) -> dict[str, Any]:
     """One part of the highlights in ``where`` (a field of :data:`_SCOPES` and its id), with the total count.
 
     ``passages`` adds the saved Passages: one of a found highlight belongs to
     its row, and each other one is a row of its own, which has no meaning.
 
+    ``search`` stands for ``q``: the text of a search with its bangs, which say
+    what the highlights hold (``!h``, else the text) and which Works they are in.
+    ``any_mode`` is its mode, as in ``search_commands.search``.
+
     An unknown record has no highlights. Raises ``search.queries.QueryRefused``
     for a search past a limit.
     """
-    asked = queries.parse_query(q) if q.strip() else None
-    return library_query(db, ctx, lambda scope: _read(scope, where, asked, meaning, passages, limit, offset))
+    queries.split_query(search)
+
+    def read(scope: LibraryScope) -> dict[str, Any]:
+        words, among = search_commands.part_of(scope, search, "highlights", any_mode) if search.strip() else (q, None)
+        asked = queries.parse_query(words) if words.strip() or search.strip() else None
+        return _read(scope, where, asked, meaning, passages, limit, offset, among)
+
+    return library_query(db, ctx, read)

@@ -158,13 +158,33 @@ def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: b
         rows = _found(scope, q, tag, filters, any_mode)
     places = queries.matches(scope, q, [str(row["id"]) for row in rows])
     # Every Work found has the words of such a clause there.
-    searched = [clause.kind for clause in limits if clause.kind in ("notes", "pdf")]
+    searched = [clause.kind for clause in limits if clause.kind in ("notes", "pdf", "highlights")]
     for row in rows:
         named = row.setdefault("matches", places.get(str(row["id"]), []))
         for field in dict.fromkeys(searched):
             if all(match["field"] != field for match in named):
                 named.append({"field": field, "text": None, "alias": None})
     return rows
+
+
+def part_of(scope: LibraryScope, written: str, kind: str, any_mode: bool) -> tuple[str, Optional[set[str]]]:
+    """The words that a search with bangs looks for in the records of ``kind`` ("notes" or "highlights"), and
+    the Works that its other parts allow; ``None`` when it has no other part.
+
+    Without a bang of that kind the words are its text. ``any_mode`` is the mode of the search (:func:`search`).
+    """
+    from backend.domain.search import bangs, queries, text
+
+    parsed = bangs.parse(written)
+    bangs.check_number(parsed.clauses)
+    own = [clause.value for clause in parsed.clauses if clause.kind == kind]
+    others = [clause for clause in parsed.clauses if clause.kind != kind]
+    allowed = bangs.work_ids(scope, others) if others else None
+    if own and parsed.text and allowed != set():
+        found = ({*_any_ids(scope, parsed.text)[0], *text.file_text_matches(scope, parsed.text, None)} if any_mode
+                 else set(queries.keyword_work_ids(scope, parsed.text)))
+        allowed = found if allowed is None else allowed & found
+    return " ".join(own) or parsed.text, allowed
 
 
 def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters, any_mode: bool) -> List[dict]:

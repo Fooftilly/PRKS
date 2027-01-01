@@ -1,6 +1,7 @@
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { t } from '../i18n'
 import { hasRightToLeft } from '../i18n/bidi'
+import { INLINE_FORMULA, LONG_FORMULA } from './formulas'
 import { mathPlaceholder, watchNoteMath } from './math'
 import { isTaskLine } from './tasks'
 
@@ -21,9 +22,9 @@ const DEFINITION = /^\[\^([^\]\s]+)\]:[ \t]*([^\n]*)/
 /** The next indented line of a definition, with the empty lines before it. */
 const DEFINITION_LINE = /(?:\n[ \t]*)*\n[ \t]{2,}\S[^\n]*/y
 const MARKED = /^==(?=[^\s=])([^\n]*?[^\s=])==(?!=)/
-const INLINE_MATH = /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\\$\s]))\$(?!\d)/
-const INLINE_BLOCK_MATH = /^\$\$([^$]+)\$\$/
-const BLOCK_MATH = /^ {0,3}\$\$([^$]+)\$\$[ \t]*(?:\n|$)/
+const INLINE_MATH = new RegExp(`^${INLINE_FORMULA}`)
+const INLINE_BLOCK_MATH = new RegExp(`^${LONG_FORMULA}`)
+const BLOCK_MATH = new RegExp(`^ {0,3}${LONG_FORMULA}[ \\t]*(?:\\n|$)`)
 
 const lineBreaks = (text: string) => text.split('\n').length - 1
 
@@ -112,7 +113,7 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
       start: (src) => src.search(/^ {0,3}\$\$/m),
       tokenizer(src) {
         const match = BLOCK_MATH.exec(src)
-        return match ? { type: 'noteBlockMath', raw: match[0], text: match[1] } : undefined
+        return match ? { type: 'noteBlockMath', raw: match[0], text: match[0].trim().slice(2, -2) } : undefined
       },
       renderer: (token) => `<p>${math(token.raw.trim(), String(token.text), true)}</p>\n`,
     },
@@ -123,7 +124,7 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
       tokenizer(src) {
         const block = INLINE_BLOCK_MATH.exec(src)
         const match = block ?? INLINE_MATH.exec(src)
-        return match ? { type: 'noteMath', raw: match[0], text: match[1], block: !!block } : undefined
+        return match ? { type: 'noteMath', raw: match[0], text: block ? match[0].slice(2, -2) : match[0].slice(1, -1), block: !!block } : undefined
       },
       renderer: (token) => math(token.raw, String(token.text), token.block === true),
     },
