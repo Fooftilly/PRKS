@@ -26,8 +26,8 @@ const picker = ref<HTMLInputElement | null>(null)
 const item = computed(() => (typeof state.item.value === 'object' ? state.item.value : null))
 const source = computed(() => state.itemAddress.value?.source ?? sourceOf(item.value?.source))
 const site = computed(() => source.value?.nameInText ?? '')
-const host = computed(() => (source.value ? sourceHost(source.value) : ''))
 const page = computed(() => item.value?.url ?? '')
+const host = computed(() => (source.value ? sourceHost(source.value, page.value) : ''))
 /** Nobody expects a PDF of a sound or a film that plays here. */
 const why = computed(() => {
   const plays = item.value?.playable && (item.value.medium === 'audio' || item.value.medium === 'video')

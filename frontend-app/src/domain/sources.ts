@@ -18,6 +18,8 @@ export interface SourceRules {
   readonly written: readonly { readonly path: string; readonly id: string }[]
   readonly pattern: string
   readonly page: string
+  /** The pages of identifiers that have another form. */
+  readonly otherPages: readonly { readonly pattern: string; readonly page: string }[]
   readonly saving: 'automatic' | 'by_hand' | 'none'
   readonly hasParts: boolean
   /** An item can be a book, so it keeps a document type of its own. */
@@ -78,9 +80,10 @@ export function readSource(address: unknown): SourceAddress | null {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
   const source = SOURCES.find(({ hosts }) => hosts.includes(url.hostname))
   if (!source) return null
+  const fields = new URLSearchParams(url.search.replaceAll(';', '&'))
   const path = url.pathname.split('/').filter(Boolean).map(spelled).join('/')
   for (const rule of source.addresses) {
-    const found = named(source, rule, path, rule.query ? (url.searchParams.get(rule.query) ?? '').trim() : '')
+    const found = named(source, rule, path, rule.query ? (fields.get(rule.query) ?? '').trim() : '')
     if (found !== undefined) return found
   }
   return null
@@ -89,10 +92,11 @@ export function readSource(address: unknown): SourceAddress | null {
 /** The item an identifier is a part of, or the identifier itself. */
 export const itemOf = ({ source, id }: SourceAddress): string => (source.hasParts ? id.split('/', 1)[0]! : id)
 
-export const sourcePage = (source: SourceRules, id: string): string => source.page.replace('{id}', () => id)
+export const sourcePage = (source: SourceRules, id: string): string =>
+  (source.otherPages.find(({ pattern }) => new RegExp(`^(?:${pattern})$`).test(id)) ?? source).page.replace('{id}', () => id)
 
-/** The host people know a source by. */
-export const sourceHost = (source: SourceRules): string => new URL(source.page).host.replace(/^www\./, '')
+/** The host people know a source by, or that of one of its pages. */
+export const sourceHost = (source: SourceRules, page = ''): string => new URL(page || source.page).host.replace(/^www\./, '')
 
 /** The address of the player, for an iframe. `start`: whole seconds, 0 for the start. */
 export function sourcePlayer({ source, id }: SourceAddress, autoplay: boolean, start: number): string {

@@ -30,6 +30,7 @@ export const SOURCES: readonly SourceRules[] = [
     "written": [],
     "pattern": "(?!.*/\\.{1,2}(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)*",
     "page": "https://archive.org/details/{id}",
+    "otherPages": [],
     "saving": "automatic",
     "hasParts": true,
     "keepsDocType": true,
@@ -81,6 +82,7 @@ export const SOURCES: readonly SourceRules[] = [
     ],
     "pattern": "(?:[0-9]{4}\\.[0-9]{4,5}|[a-z]+(?:-[a-z]+)*/[0-9]{7})(?:v[1-9][0-9]{0,2})?",
     "page": "https://arxiv.org/abs/{id}",
+    "otherPages": [],
     "saving": "automatic",
     "hasParts": false,
     "keepsDocType": false,
@@ -118,6 +120,57 @@ export const SOURCES: readonly SourceRules[] = [
     ],
     "pattern": "[a-z][a-z0-9]{5,39}(?:/date[0-9]{0,8})?",
     "page": "https://gallica.bnf.fr/ark:/12148/{id}",
+    "otherPages": [],
+    "saving": "by_hand",
+    "hasParts": false,
+    "keepsDocType": false,
+    "player": null
+  },
+  {
+    "id": "hathitrust",
+    "name": "HathiTrust",
+    "nameInText": "HathiTrust",
+    "hosts": [
+      "babel.hathitrust.org",
+      "catalog.hathitrust.org",
+      "hdl.handle.net"
+    ],
+    "addresses": [
+      {
+        "path": "(?:cgi|[Ss]hcgi)/(?:pt|ssd)(?:/search)?",
+        "id": "{query}",
+        "query": "id"
+      },
+      {
+        "path": "Record/([0-9]{6,9})(?:\\.[a-z]+)?",
+        "id": "{1}",
+        "query": ""
+      },
+      {
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.ark%3A/([0-9]{5}/[A-Za-z0-9]+)",
+        "id": "{1}.ark:/{2}",
+        "query": ""
+      },
+      {
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.%24([A-Za-z0-9]+)",
+        "id": "{1}.${2}",
+        "query": ""
+      },
+      {
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.([A-Za-z0-9._-]+)",
+        "id": "{1}.{2}",
+        "query": ""
+      }
+    ],
+    "written": [],
+    "pattern": "[a-z][a-z0-9]{1,9}\\.(?:ark:/[0-9]{5}/[A-Za-z0-9]{1,40}|[$]?[A-Za-z0-9._-]{1,64})|[0-9]{6,9}",
+    "page": "https://babel.hathitrust.org/cgi/pt?id={id}",
+    "otherPages": [
+      {
+        "pattern": "[0-9]+",
+        "page": "https://catalog.hathitrust.org/Record/{id}"
+      }
+    ],
     "saving": "by_hand",
     "hasParts": false,
     "keepsDocType": false,
