@@ -8,7 +8,8 @@ import { player, stop, toggle } from './player'
 import { soundOffScreen } from './visible'
 
 const times = computed(() => [clock(player.time), player.length ? clock(player.length) : ''].filter(Boolean).join(' / '))
-const place = computed(() => (soundOffScreen.value?.further ? placeFragment({ kind: 'file', file: soundOffScreen.value.assetId }) : undefined))
+/** The recording by its id: another file can become the main one while it plays. */
+const place = computed(() => soundOffScreen.value && placeFragment({ kind: 'file', file: soundOffScreen.value.assetId }))
 </script>
 
 <template>
