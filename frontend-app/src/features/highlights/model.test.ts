@@ -3,7 +3,7 @@ import '../../../../frontend/js/research-links.js'
 import { canInsert, isLinked, linkedHighlights, matching, noteMarkup, withUnsent, type Highlight, type HighlightWork, type Unsent } from './model'
 
 const row = (more: Partial<Highlight> = {}): Highlight => ({
-  id: 'a1', passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
+  id: 'a1', passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', chapter: null, color: '#ffcd45', meaning: 'claim',
   comment: '', text: 'The *hard* problem', text_state: 'read', revision: 1, ...more,
 })
 const work: HighlightWork = {
@@ -14,6 +14,11 @@ const work: HighlightWork = {
 describe('highlight in a note', () => {
   it('is a quote with author, year, printed page and link', () => {
     expect(noteMarkup(row(), work, false)).toBe('> The \\*hard\\* problem\n>\n> ([[pdf:a1@W-1|Chalmers 1995, p. iv]])')
+  })
+
+  it('of a book has the chapter, or the printed page of a Passage', () => {
+    expect(noteMarkup(row({ page_label: '', chapter: 'The Harbour' }), work, false)).toContain('|Chalmers 1995, The Harbour]]')
+    expect(noteMarkup(row({ page_label: '7', chapter: 'The Harbour' }), work, false)).toContain('|Chalmers 1995, p. 7]]')
   })
 
   it('has the comment under the quote only when asked', () => {

@@ -11,6 +11,13 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 
 enableAutoUnmount(afterEach)
 
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
+
 const view = { open: vi.fn(), clear: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), fill: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
@@ -427,6 +434,17 @@ describe('a tour through pictures', () => {
     expect(document.activeElement).toBe(pane.get('[data-step-at="0"] [data-step]').element)
     await press(pane, '[data-step-at="0"] [data-step-delete]')
     expect(document.activeElement).toBe(pane.get('[data-tour-add]').element)
+  })
+
+  it('shows the tours of a restored backup, although they are older', () => {
+    const workId = `W-T${++number}`
+    const shown = takeTours(workId, { tours: [], changes: 5 })
+    takeTours(workId, { tours: [tour([])], changes: 4 })
+    scope.tell('role')
+    expect(shown.tours).toEqual([])
+    scope.tell('epoch')
+    expect(shown.tours.map(({ id }) => id)).toEqual([ID])
+    expect(takeTours(workId, { tours: [], changes: 2 }).tours).toEqual([])
   })
 
   it('leaves the text of a step to be copied when the tour is deleted, and asks before it goes', async () => {

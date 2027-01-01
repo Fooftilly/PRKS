@@ -13,7 +13,7 @@ const list = {
   total: 1,
   works: [],
   highlights: [{
-    id: 'a', work_id: 'W-2', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
+    id: 'a', work_id: 'W-2', type: '9', page_index: 4, page_label: '', chapter: null, color: '#ffcd45', meaning: '', comment: '',
     text: 'Marked', text_state: 'read', revision: 1,
   }],
 }
