@@ -14,8 +14,7 @@ from __future__ import annotations
 from typing import Any, Iterable, LiteralString, Mapping, Optional
 
 from backend.db.database import Database
-from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
+from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
@@ -210,7 +209,7 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
     if any(type(changed) is not int for changed in seen.values()):
         raise Invalid("A page of base that is deleted needs changed.")
 
-    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+    def run(scope: LibraryScope, locked: bool) -> list[dict[str, Any]]:
         row = metadata.target(scope, work_id, for_update=True)
         if row is None or row["asset_kind"] not in media_files.PAGE_KINDS:
             raise NoSuchPictures
@@ -222,6 +221,10 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
             return shown
         if now != held or any(seen.get(page["asset_id"], page["changed"]) != page["changed"] for page in shown):
             raise PagesChanged(shown)
+        # The other maps show the numbers of these pages.
+        _own, others = map_places.shared(scope, work_id)
+        if others and not locked:
+            raise map_places.OnOtherMaps
         # First, because the Manifestation holds its primary Asset.
         scope.execute(_FIRST_SQL, {**manifestation, "asset_id": kept[0]})
         scope.execute(_PLACE_SQL, {"asset_ids": kept, "turns": [turn for _asset_id, turn in wanted]})
@@ -238,7 +241,9 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         if any(page["transcription_revision"] for page in shown):
             for first in {shown[0]["asset_id"], kept[0]} - set(gone):
                 search_text.written_text_changed(scope, first)
+        if others:
+            map_places.tell(scope, sorted(others))
         revisions.touch_works(scope, [work_id])
         return pages_of(scope, manifestation["manifestation_id"])
 
-    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return map_places.on_all_maps(db, ctx, lambda scope: map_places.shared(scope, work_id)[0], run)

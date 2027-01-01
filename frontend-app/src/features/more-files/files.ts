@@ -10,12 +10,27 @@ export interface HeldFiles {
 
 /** One list for each source, so that every pane and the Details show the same files. */
 const held = reactive(new Map<string, HeldFiles>())
+/** The last answer about each source, when it was older than the list. */
+const tooOld = new Map<string, { files: MoreFile[]; main?: string | null }>()
+
+// A restored backup can be older than what is shown: its list counts whatever its time.
+window.prksBrowserScope?.subscribe?.((event) => {
+  if (event.type !== 'epoch') return
+  for (const [workId, now] of held) {
+    const late = tooOld.get(workId)
+    Object.assign(now, { changed: 0, ...(late && { files: late.files }), ...(late?.main !== undefined && { main: late.main }) })
+  }
+  tooOld.clear()
+})
 
 /** The files as the source's record brought them, or as a write answered them. A record can be read before a change and arrive after it. */
 export function putFiles(workId: string, { changed, files }: MoreFiles, main?: string | null): HeldFiles {
   const now = held.get(workId)
   if (!now) held.set(workId, { changed, files, main: main ?? null })
-  else if (changed >= now.changed) Object.assign(now, { changed, files, ...(main !== undefined && { main }) })
+  else if (changed >= now.changed) {
+    Object.assign(now, { changed, files, ...(main !== undefined && { main }) })
+    tooOld.delete(workId)
+  } else tooOld.set(workId, { files, main })
   return held.get(workId)!
 }
 

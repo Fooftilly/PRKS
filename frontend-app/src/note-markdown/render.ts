@@ -35,10 +35,19 @@ function footnoteOf(src: string): { raw: string; label: string; body: string } |
   while (DEFINITION_LINE.test(src)) end = DEFINITION_LINE.lastIndex
   return { raw: src.slice(0, src[end] === '\n' ? end + 1 : end), label, body: (first + src.slice(head.length, end)).replace(/\n[ \t]{2,4}/g, '\n') }
 }
-/** Where a footnote ends the paragraph. The rest of a long text is not searched again for each paragraph. */
-function footnoteStart(src: string): number {
+/** Where such a block ends the paragraph. The rest of a long text is not searched again for each paragraph. */
+const startOf = (block: RegExp) => (src: string): number => {
   const end = src.search(/\n[ \t]*\n/)
-  return (end < 0 ? src : src.slice(0, end)).search(/^\[\^[^\]\s]+\]:/m)
+  return (end < 0 ? src : src.slice(0, end)).search(block)
+}
+const footnoteStart = startOf(/^\[\^[^\]\s]+\]:/m)
+
+const blockMath = {
+  name: 'noteBlockMath', level: 'block' as const, start: startOf(/^ {0,3}\$\$/m),
+  tokenizer(src: string): Tokens.Generic | undefined {
+    const match = BLOCK_MATH.exec(src)
+    return match ? { type: 'noteBlockMath', raw: match[0], text: match[1] } : undefined
+  },
 }
 
 /** Blocks as a note has them, without their words: for a text that is too long to render at once. */
@@ -49,7 +58,7 @@ export function noteBlocks(): { lexer: Lexer; definitions: (tokens: Token[]) => 
       const note = footnoteOf(src)
       return note && { type: 'noteDefinition', raw: note.raw }
     },
-  }] })
+  }, { ...blockMath, renderer: () => '' }] })
   return {
     lexer: new Lexer(engine.defaults),
     /** What other text can name: the address of a link, or a footnote. */
@@ -138,13 +147,7 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
       renderer: () => '',
     },
     {
-      name: 'noteBlockMath',
-      level: 'block',
-      start: (src) => src.search(/^ {0,3}\$\$/m),
-      tokenizer(src) {
-        const match = BLOCK_MATH.exec(src)
-        return match ? { type: 'noteBlockMath', raw: match[0], text: match[1] } : undefined
-      },
+      ...blockMath,
       renderer: (token) => `<p>${math(token.raw.trim(), String(token.text), true)}</p>\n`,
     },
     {

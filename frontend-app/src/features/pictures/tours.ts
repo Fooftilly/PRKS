@@ -8,6 +8,15 @@ import { moved } from './pages'
 
 /** One list for each file, so that two panes with the same file show the same tours. */
 const held = new Map<string, PictureTours>()
+/** The last answer about each file, when it was older than the list. */
+const tooOld = new Map<string, PictureTours>()
+
+// A restored backup can be older than what is shown: its tours count whatever their number of changes.
+window.prksBrowserScope?.subscribe?.((event) => {
+  if (event.type !== 'epoch') return
+  for (const [workId, now] of held) Object.assign(now, tooOld.get(workId), { changes: 0 })
+  tooOld.clear()
+})
 
 /** Takes what the server answered, unless a newer answer is shown. */
 export function takeTours(workId: string, next: PictureTours): PictureTours {
@@ -17,7 +26,10 @@ export function takeTours(workId: string, next: PictureTours): PictureTours {
     held.set(workId, tours)
     return tours
   }
-  if (next.changes >= now.changes) Object.assign(now, next)
+  if (next.changes >= now.changes) {
+    Object.assign(now, next)
+    tooOld.delete(workId)
+  } else tooOld.set(workId, next)
   return now
 }
 

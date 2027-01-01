@@ -66,6 +66,7 @@ class HighlightPassage(BaseModel):
     text: str
     page_index: int
     page_label: str
+    chapter: Optional[str] = Field(description="As for a highlight.")
     text_state: Literal["read", "earlier"]
 
 
@@ -82,6 +83,7 @@ class Highlight(BaseModel):
     type: str = Field(description="The PDF subtype number (9: highlight), its name, or ``passage``.")
     page_index: int
     page_label: str = Field(description="The label the page shows; empty when it has none or PRKS has not read it.")
+    chapter: Optional[str] = Field(description="The chapter of a book, empty when it has no name; null for a page of a PDF.")
     color: str
     meaning: str = Field(description="The id of its meaning in the setting ``highlight_meanings``; empty when none.")
     comment: str

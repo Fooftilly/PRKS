@@ -35,6 +35,7 @@ from __future__ import annotations
 import itertools
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from typing import LiteralString, Optional
 
@@ -374,7 +375,7 @@ def _fewest(fields: _Places) -> list[Match]:
         chosen.append(place)
         missing -= fields[place][0]
     return [{"field": place[0], "text": place[1], "alias": ", ".join(sorted(aliases)) or None,
-             **({"region_id": max(regions, key=regions.count)} if regions else {})}
+             **({"region_id": Counter(regions).most_common(1)[0][0]} if regions else {})}
             for place, (_words, aliases, regions) in fields.items() if place in chosen]
 
 

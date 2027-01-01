@@ -10,6 +10,7 @@ import { citation, type Highlight } from '../highlights/model'
 import type { HighlightQuery } from '../highlights/records'
 import { useHighlights } from '../highlights/use-highlights'
 import HighlightChip from '../work/HighlightChip.vue'
+import { pageReference } from '../passages/model'
 import { highlightMeanings, meaningById } from '../work/highlight-meanings'
 
 /** The highlights and the saved Passages of the Library that hold the words of a search. */
@@ -42,6 +43,9 @@ const rows = computed(() => visible.value.map((row) => {
     text: foundExcerpt(row.text, props.words, 400),
     comment: foundExcerpt(row.comment, props.words, 280),
     source: citation(row, works.value.get(row.work_id)),
+    place: typeof row.chapter === 'string'
+      ? pageReference({ page_index_start: row.page_index, page_index_end: row.page_index, page_label_start: row.page_label, chapter: row.chapter })
+      : t('search.highlights.page', { page: row.page_label || row.page_index + 1 }),
     title: works.value.get(row.work_id)?.title ?? '',
     state: row.text_state === 'unread' ? t('highlights.panel.unread')
       : row.text_state === 'failed' ? t('highlights.panel.failed')
@@ -86,7 +90,7 @@ async function onMore(): Promise<void> {
                 <template v-for="(part, at) in each.text" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
               </span>
               <span v-if="each.state" class="search-highlight__state">{{ each.state }}</span>
-              <span class="search-highlight__source" :title="each.source">{{ each.title }} · {{ t('search.highlights.page', { page: each.row.page_label || each.row.page_index + 1 }) }}</span>
+              <span class="search-highlight__source" :title="each.source">{{ each.title }} · {{ each.place }}</span>
               <span v-if="each.comment.length" class="search-highlight__comment">
                 <template v-for="(part, at) in each.comment" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
               </span>
