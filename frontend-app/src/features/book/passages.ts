@@ -147,4 +147,3 @@ export function useBookPassages(workId: string, assetId: string, reading: Readin
   }
 }
 
-export type BookPassages = ReturnType<typeof useBookPassages>
