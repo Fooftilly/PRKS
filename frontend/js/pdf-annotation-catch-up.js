@@ -187,6 +187,9 @@ export function createPdfAnnotationCatchUp(deps) {
             .catch(function () { return null; });
         // A server read may have landed meanwhile.
         if (!stillLive() || runtime.annotationBaseReady || !isSnapshotShape(snapBody)) return false;
+        // The set of the main file before this one.
+        const asset = window.prksPdfAssetOf({ filePath: snapBody.file_path });
+        if (asset && asset !== window.prksPdfAssetOf(runtime)) return false;
         if (blockEdits) runtime._annotationCatchUpBlocksMutation = true;
         return applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
     }
