@@ -14,6 +14,8 @@ import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import { itemOf, readSource, sourceHost } from '../../../domain/sources'
 import { t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
+import LargeUploadRow from '../../add-source/LargeUploadRow.vue'
+import { largeUploadsOf } from '../../add-source/large-uploads'
 import { formatByteSize } from '../../create-forms/new-file/byte-size'
 import { pickedFile, usePdfFile } from './use-pdf-file'
 
@@ -84,9 +86,15 @@ async function save(): Promise<void> {
   if (chosen) await saved(chosen, (attempt) => saveSourceCopy(props.workId, chosen, attempt))
 }
 
+/** The PDF that the user chose last. */
+const own = shallowRef<File | null>(null)
+const goingUp = computed(() => largeUploadsOf([own.value]))
+
 async function saveFile(file: File | null): Promise<void> {
   const of = item.value
-  if (file && of) await saved(file, (attempt) => saveOwnCopy(props.workId, file, savedFrom(of), attempt))
+  if (!file || !of || working.value) return
+  own.value = file
+  await saved(file, (attempt) => saveOwnCopy(props.workId, file, savedFrom(of), attempt))
 }
 
 /** A PDF dropped on the page while the item waits for it. Answers whether it is taken. */
@@ -151,6 +159,7 @@ defineExpose({ take })
           variant="primary" :busy="!!working" :busy-label="t('work.saveCopy.saving')" data-prks-save-copy-file @click="picker?.click()"
         >{{ t('addSource.item.chooseFile') }}</PrksButton>
         <p class="prks-field__help">{{ t('work.saveCopy.ownHow') }}</p>
+        <LargeUploadRow v-for="upload in goingUp" :key="upload.key" class="work-save-copy__upload" :upload="upload" />
         <input ref="picker" class="hidden" type="file" accept="application/pdf,.pdf" :aria-label="t('addSource.item.chooseFile')" @change="saveFile(pickedFile($event))">
       </div>
     </div>
@@ -178,6 +187,6 @@ defineExpose({ take })
   background: var(--surface);
 }
 .work-save-copy__facts, .work-save-copy__own > p { margin: 0; overflow-wrap: anywhere; }
-.work-save-copy__own > p { flex-basis: 100%; }
+.work-save-copy__own > p, .work-save-copy__upload { flex-basis: 100%; }
 .work-save-copy__own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 </style>
