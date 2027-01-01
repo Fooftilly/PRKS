@@ -2,19 +2,19 @@ import { describe, expect, it, vi } from 'vitest'
 /** The server reads the same file (tests/test_sources.py). */
 import known from '../../../tests/fixtures/sources.json'
 import { SOURCES } from './generated/sources'
-import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, readWrittenSource, sourceOf, sourcePage, sourcePlayer } from './sources'
+import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, readWrittenSource, sourceHost, sourceOf, sourcePage, sourcePlayer } from './sources'
 import { isPlayerAddress, readVideo, videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from './video-sites'
 
 /** The second one has everything that the first adapter does not. */
 const LANTERN = vi.hoisted(() => ({
   id: 'lantern', name: 'Lantern Library', nameInText: 'Lantern Library', hosts: ['lantern.example'],
   addresses: [{ path: 'read', id: '{query}', query: 'book' }, { path: 'b/([^/]+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', saving: 'none', hasParts: false, keepsDocType: false,
+  written: [], pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', otherPages: [], saving: 'none', hasParts: false, keepsDocType: false,
   player: { address: 'https://view.lantern.example/{id}', whole: '', autoplay: '', start: '' },
 }))
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/(.+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', otherPages: [], saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 vi.mock('./generated/sources', async (original) => ({
   SOURCES: [...(await original<typeof import('./generated/sources')>()).SOURCES, LANTERN, VAULT],
@@ -51,6 +51,11 @@ describe('the outside sources', () => {
     expect([videoTakesStart('lantern'), videoKeepsDocType('lantern'), videoSiteHost('lantern')]).toEqual([false, false, 'lantern.example'])
     expect(isPlayerAddress('https://view.lantern.example/moth')).toBe(true)
     expect(videoSiteInText('archive')).toBe('the Internet Archive')
+  })
+
+  it('names the host of the page that an identifier has', () => {
+    const volumes = sourceOf('hathitrust')!
+    expect([sourceHost(volumes), sourceHost(volumes, sourcePage(volumes, '001509778'))]).toEqual(['babel.hathitrust.org', 'catalog.hathitrust.org'])
   })
 
   it('knows an item that nothing can play', () => {

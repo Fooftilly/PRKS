@@ -1,7 +1,7 @@
 # Outside sources
 
 An outside source is a site that has items PRKS can describe, play or save,
-such as the Internet Archive, arXiv and Gallica. Each source is one adapter that ships with PRKS.
+such as the Internet Archive, arXiv, Gallica and HathiTrust. Each source is one adapter that ships with PRKS.
 Adapters live in `backend/domain/sources/`. The rest of PRKS asks an adapter
 what it can do and never asks which one it is.
 
@@ -14,7 +14,7 @@ have players only, and nothing to describe or save.
 |---|---|
 | The interface | `backend/domain/sources/interface.py` |
 | The list of sources, and everything the server asks them | `backend/domain/sources/registry.py` |
-| One module for each source | `backend/domain/sources/internet_archive.py`, `arxiv.py`, `gallica.py` |
+| One module for each source | `backend/domain/sources/internet_archive.py`, `arxiv.py`, `gallica.py`, `hathitrust.py` |
 | What adapters share: XML without a DTD, the names of Creative Commons licences | `backend/domain/sources/records.py` |
 | The limits of each source, for the whole server | `backend/domain/sources/ledger.py`, `backend/db/schema/035_outbound.sql` |
 | The address rules in the browser | `frontend-app/src/domain/sources.ts`; `generated/sources.ts` is written by `scripts/write_sources.py` |
@@ -34,6 +34,7 @@ have players only, and nothing to describe or save.
 | `written` | The forms that people write without an address, such as `arXiv:2301.00001`, as data. The address field reads them before a DOI |
 | `version` | What ends an identifier that names one version. Two versions of an item are the same item when PRKS looks for a duplicate |
 | `pattern`, `page` | What a whole identifier looks like, and the page of an item |
+| `other_pages` | The page of identifiers that have another form, such as the number of a record instead of a volume |
 | `services` | One `outbound.Service` for each kind of request: hosts, content type, time and size limits, requests at once, and the domain a download may be redirected to |
 | `limit` | What the site permits to this PRKS as a whole: the time between two requests, and the requests at once |
 | `describe(id)` | One normalized `Item`, or None when there is no such public item |
@@ -51,7 +52,10 @@ Capabilities, also data:
 `Source.saving` is the most a source permits. `Item.saving` says what is so for
 one item, and `why_not` gives the reason from a fixed list: `lent`, `closed`,
 `no_pdf`, `not_by_program`, `not_public` (the source does not call it public
-domain) or `issue` (a whole periodical: one issue has to be named). The texts for the reasons are in the catalog of
+domain), `issue` (a whole periodical: one issue has to be named), `volume` (a
+record with several volumes or copies), `members` (only members get the whole PDF) or
+`search_only`. `Item.view` says who can read the whole item at the source, when
+that differs between its items. The texts for the reasons are in the catalog of
 the browser, so an adapter answers no sentence of its own.
 
 ## Rules
@@ -97,6 +101,7 @@ of a file without its bytes.
 | Internet Archive | `automatic`; a book that is only lent cannot be saved | <https://archive.org/about/terms.php> | Has a player and items with several recordings |
 | arXiv | `automatic` | <https://info.arxiv.org/help/api/tou.html> | One request every three seconds and one connection, for all of PRKS. A description needs three requests, so it takes some seconds. The rules permit to store an e-print for personal use and for research. To serve it to others needs its licence, so the licence stands before the choice, and a copy is for members of the Library only |
 | Gallica | `by_hand`, only when the record says public domain | <https://api.bnf.fr/fr/conditions-dutilisation-et-quotas-des-api-gallica> | The record and the picture come from `openapi.bnf.fr`, the gateway of the library for programs. Its pages name no address for a PDF, and `gallica.bnf.fr` answers a program with a block page (checked on 2026-12-31). A periodical is not one document, and a sound has no PDF |
+| HathiTrust | `by_hand`, never for a volume that can only be searched | <https://www.hathitrust.org/acceptable-use> | Programs may ask the Bibliographic API for single records (`catalog.hathitrust.org/api`) and nothing else: no page, picture, text or PDF. The record says which volumes Google digitized; only members get a whole PDF of these. A record with several volumes is not one document. The viewer is not offered inside PRKS: its host blocks programs, so a frame could not be tested (checked on 2027-01-01) |
 
 ## How a PDF is saved
 

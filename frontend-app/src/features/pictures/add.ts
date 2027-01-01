@@ -17,6 +17,12 @@ export async function picturesOf(files: readonly File[]): Promise<{ pictures: Fi
   }
 }
 
+/** As many pictures as the server takes for one source. */
+export const PAGES_MAX = 2000
+
+/** The upload of one picture was refused for what is in it. */
+export const pictureRefused = (error: unknown): boolean => error instanceof PrksApiError && !!error.code && /^PROCESSING_(NOT_THE_)?PICTURE/.test(error.code)
+
 /** The pages are in the source, but the server did not tell what it has now. */
 export class PagesNotRead extends Error {}
 
@@ -42,11 +48,11 @@ export async function addPages(workId: string, files: readonly File[], sending: 
 
 /** Imports pictures that are on the server. The same ones again change nothing when they are pages already. */
 export async function importSent(workId: string, sent: readonly ProcessingItem[]): Promise<PicturePage[]> {
-  const ids = sent.map(({ id }) => id)
+  const pages = sent.map(({ id, revision }) => ({ id, revision }))
   try {
-    await importPages(workId, ids).catch((error: unknown) => {
+    await importPages(workId, pages).catch((error: unknown) => {
       if (!unanswered(error)) throw error
-      return importPages(workId, ids)
+      return importPages(workId, pages)
     })
   } catch (error) {
     if (unanswered(error)) throw new PagesUnsure(sent)

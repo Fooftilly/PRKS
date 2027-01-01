@@ -11,6 +11,7 @@ import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
 import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { PAGES_MAX, pictureRefused } from '../../pictures/add'
 import { processingErrorMessage, uploadWasRefused, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
 /** `sound` and `film`: a sound file and a video of this device. `ebook`: an EPUB. `text`: Markdown or plain text. `video`: one of a site. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
@@ -146,6 +147,7 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
+  if (draft.furtherPages.length >= PAGES_MAX) return [['file', t('pictures.tooMany', { count: PAGES_MAX })]]
   if (!draft.kind || ((ONE_FILE.has(draft.kind) || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
@@ -450,9 +452,9 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
     if (refused) {
-      const wrong = error.code?.startsWith('PROCESSING_PICTURE') ? pictures[sent - 1] : null
+      const wrong = pictureRefused(error) ? pictures[sent - 1] : null
       const reason = wrong ? t('pictures.refused', { name: wrong.name, reason: refusalReason(error, pdf) }) : refusalReason(error, pdf)
-      deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${PDF_KEPT()}` : deps.failureText(reason))
+      deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${pictures.length ? t('pictures.kept') : PDF_KEPT()}` : deps.failureText(reason))
     } else {
       deps.setStatus(PDF_UNCONFIRMED())
     }
