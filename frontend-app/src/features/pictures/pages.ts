@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import { readPages, type AnsweredPage, type PicturePage, type PlaceLink } from '../../api/pictures'
+import { readPages, type AnsweredPage, type MapPlace, type PicturePage, type PlaceLink } from '../../api/pictures'
 
 export interface WorkPictures {
   readonly pages: PicturePage[]
@@ -49,13 +49,14 @@ export function refreshOpenPages(workId: string): void {
   if (open.has(workId)) void readPages(workId).then((pages) => { if (pages.length) putPages(workId, pages) }, () => {})
 }
 
-/** A deleted record takes the links to it from the places of the maps that are open. */
+/** A deleted record takes the links to it from the places of the maps that are open, and a deleted map its own places. */
 export function forgetLinked(kind: PlaceLink['kind'], id: string): void {
   const own = (link: PlaceLink) => link.kind === kind && link.id === id
+  const there = (place: MapPlace) => kind === 'work' && place.work_id === id
   for (const held of open.values()) {
     held.forEach((page, at) => {
-      if (!page.regions.some(({ links }) => links.some(own))) return
-      held[at] = { ...page, regions: page.regions.map((region) => ({ ...region, links: region.links.filter((link) => !own(link)) })) }
+      if (!page.regions.some(({ links, same }) => links.some(own) || same.some(there))) return
+      held[at] = { ...page, regions: page.regions.map((region) => ({ ...region, links: region.links.filter((link) => !own(link)), same: region.same.filter((place) => !there(place)) })) }
     })
   }
 }

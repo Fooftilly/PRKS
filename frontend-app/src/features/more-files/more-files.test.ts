@@ -4,7 +4,7 @@ import type { MoreFile } from '../../api/more-files'
 import * as processing from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { readOnly } from '../library-role/role'
-import { showFurtherFile } from '../places/open'
+import { followPlaceLink, showFurtherFile } from '../places/open'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { soundOfWork } from '../sound/recordings'
 import WorkMainSurface from '../work/WorkMainSurface.vue'
@@ -327,6 +327,23 @@ it('keeps the newer list when an older record arrives after it', () => {
   putFiles(work, { changed: 5, files: [file(1)] }, id(99))
   putFiles(work, { changed: 4, files: [file(2)] }, id(98))
   expect(heldFiles(work)).toMatchObject({ changed: 5, main: id(99), files: [{ asset_id: id(1) }] })
+})
+
+it.each(['file', 'page'] as const)('makes room for the file when the notes with the link fill the pane: %s', (kind) => {
+  putFiles(work, { changed: 1, files: [file(1)] }, id(99))
+  const root = document.createElement('div')
+  root.innerHTML = '<div class="work-workspace"><div class="work-pdf-pane"></div></div>'
+  root.getClientRects = () => [{}] as unknown as DOMRectList
+  const made = vi.fn()
+  root.firstElementChild!.addEventListener('prks:work-pdf-reveal', made)
+  vi.stubGlobal('prksForEachLiveTabContext', (run: (one: unknown) => void) => { run({ tabId: 'T1', root, getEntity: () => ({ id: work }) }) })
+  vi.stubGlobal('prksAlertMessage', vi.fn())
+  const link = Object.assign(document.createElement('a'), { href: `#/works/${work}` })
+  link.dataset.prksPlace = kind === 'file' ? `file=${id(1)}` : 'page=2'
+  expect(followPlaceLink(link, 'T1')).toBe('shown')
+  expect(made).toHaveBeenCalledOnce()
+  closeFile('T1')
+  vi.unstubAllGlobals()
 })
 
 it('opens the file of a link, and says when it is gone', () => {

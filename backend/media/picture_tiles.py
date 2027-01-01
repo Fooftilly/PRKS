@@ -207,13 +207,17 @@ def _for_screen(picture: Picture) -> Picture:
     return picture if picture.mode == "RGB" else picture.convert("RGB")
 
 
-def _holds_place(picture: Picture) -> bool:
+def _own_place(picture: Picture) -> PlaceState:
     """Whether the camera wrote a latitude into the picture, as Exif or as XMP."""
     from PIL import ExifTags
 
     xmp = picture.info.get("xmp") or b""
-    return (ExifTags.GPS.GPSLatitude in picture.getexif().get_ifd(ExifTags.IFD.GPSInfo)
-            or b"GPSLatitude" in (xmp.encode() if isinstance(xmp, str) else xmp))
+    if isinstance(xmp, str):
+        xmp = xmp.encode()
+    if ExifTags.GPS.GPSLatitude in picture.getexif().get_ifd(ExifTags.IFD.GPSInfo) or b"GPSLatitude" in xmp:
+        return "held"
+    # A JPEG can hold more XMP in parts that Pillow does not read.
+    return "unknown" if b"HasExtendedXMP" in xmp else "none"
 
 
 def _describes_after_first_frame(path: str) -> bool:
@@ -244,21 +248,22 @@ def _place(picture: Picture, path: str, frames: int) -> PlaceState:
     from PIL import Image
 
     try:
-        if _holds_place(picture):
-            return "held"
-        if frames == 1:
-            return "none"
+        own = _own_place(picture)
+        if own == "held" or frames == 1:
+            return own
         if picture.format in _ONE_DESCRIPTION:
-            return "unknown" if picture.format == "PNG" and _describes_after_first_frame(path) else "none"
+            return "unknown" if picture.format == "PNG" and _describes_after_first_frame(path) else own
         # The shown picture stays at its own frame.
         with Image.open(path, formats=_FORMATS) as again:
             for frame in range(min(frames, _MAX_FRAMES_CHECKED)):
                 again.seek(frame)
-                if _holds_place(again):
-                    return "held"
+                found = _own_place(again)
+                if found == "held":
+                    return found
+                own = found if found == "unknown" else own
     except Exception:
         return "unknown"
-    return "none" if frames <= _MAX_FRAMES_CHECKED else "unknown"
+    return own if frames <= _MAX_FRAMES_CHECKED else "unknown"
 
 
 def _write_jpeg(picture: Picture, out: BinaryIO, quality: int = _QUALITY) -> int:
