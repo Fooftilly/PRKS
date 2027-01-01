@@ -97,14 +97,21 @@ export interface MessageParams {
   'addSource.item.silent': { site: string | number }
   'addSource.item.unavailable': { site: string | number }
   'addSource.item.version': { version: string | number }
+  'addSource.item.view.full': never
+  'addSource.item.view.notUs': never
+  'addSource.item.view.search': never
+  'addSource.item.view.us': never
   'addSource.item.whichPart': never
   'addSource.item.whichPdf': never
   'addSource.item.why.closed': { site: string | number }
   'addSource.item.why.issue': { site: string | number }
   'addSource.item.why.lent': { site: string | number }
+  'addSource.item.why.members': { site: string | number }
   'addSource.item.why.noPdf': { site: string | number }
   'addSource.item.why.notByProgram': { site: string | number }
   'addSource.item.why.notPublic': { site: string | number }
+  'addSource.item.why.searchOnly': { site: string | number }
+  'addSource.item.why.volume': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
   'addSource.kind.pictures': never
@@ -2377,6 +2384,7 @@ export interface MessageParams {
   'pictures.frames': { count: number }
   'pictures.fullSize': { zoom: string | number }
   'pictures.fullSizeTitle': never
+  'pictures.kept': never
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
@@ -2481,6 +2489,7 @@ export interface MessageParams {
   'pictures.text.takeTheirs': never
   'pictures.text.title': { page: string | number }
   'pictures.text.write': never
+  'pictures.tooMany': { count: number }
   'pictures.toolbar': never
   'pictures.transcribe': never
   'pictures.turnLeft': never

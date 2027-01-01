@@ -16,7 +16,7 @@ import { formatters, t, type LiveText } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { addPages, importSent, PagesNotRead, PagesUnsure, picturesOf } from './add'
+import { addPages, importSent, PAGES_MAX, PagesNotRead, PagesUnsure, pictureRefused, picturesOf } from './add'
 import { useMarking } from './marking'
 import { mapPlacesChanged } from './map-places'
 import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
@@ -123,6 +123,7 @@ async function showPicture(): Promise<void> {
   problem.value = null
   try {
     size.value = sizes.get(id) ?? null
+    if (!size.value) view.value?.clear()
     const found = size.value ?? await pictureSize(id, signal)
     if (signal.aborted) return
     sizes.set(id, found)
@@ -358,7 +359,7 @@ watch(connected, (now) => { if (now && (unread.value || unsure.value)) void askA
 
 const notAdded = (name?: () => string | undefined) => (error: unknown): LiveText => {
   const reason = processingErrorMessage(error, t('pictures.notAdded'))
-  const wrong = error instanceof PrksApiError && error.code?.startsWith('PROCESSING_PICTURE') ? name?.() : null
+  const wrong = pictureRefused(error) ? name?.() : null
   return () => wrong ? t('pictures.refused', { name: wrong, reason }) : reason
 }
 
@@ -370,6 +371,10 @@ async function add(files: readonly File[]): Promise<void> {
     return
   }
   const last = pages.length
+  if (last + pictures.length > PAGES_MAX) {
+    failure.value = () => t('pictures.tooMany', { count: PAGES_MAX })
+    return
+  }
   let sending = 0
   if (await change(() => addPages(props.workId, pictures, (number) => {
     sending = number
