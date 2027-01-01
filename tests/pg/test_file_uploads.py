@@ -115,6 +115,15 @@ class PartsTests(PartsTestCase):
         self.assertEqual(self.received(), len(self.data))
         self.assertEqual(self.ok(self.finish(key), 201)["item"]["byte_size"], len(self.data))
 
+    def test_a_finish_keeps_the_parts_after_a_read_error_and_drops_them_after_a_refusal(self) -> None:
+        for at in range(0, len(self.data), PART):
+            self.ok(self.part(at))
+        with mock.patch.object(uploads, "check_kind", side_effect=OSError(errno.EIO, "bad disk")):
+            self.assertGreaterEqual(self.finish(uuid.uuid4().hex).status, 500)
+        self.assertEqual(self.received(), len(self.data))
+        self.assertEqual(self.refused(self.finish(uuid.uuid4().hex, kind="image/jpeg"), 415)["code"], "PROCESSING_NOT_THE_PICTURE")
+        self.assertEqual((self.received(), self.stored()), (0, []))
+
     def test_an_upload_waits_for_the_database_and_needs_no_second_copy(self) -> None:
         for at in range(0, len(self.data), PART):
             self.ok(self.part(at))
