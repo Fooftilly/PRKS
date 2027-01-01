@@ -455,7 +455,7 @@ const libraryFacts = computed(() => {
   const source = library.value
   return source ? joinFacts([
     source.fields.author_text ?? '', source.fields.year ?? '', source.shelfmark, t('addSource.archive.pages', { count: source.page_count }),
-    rightsName(source.rights_url),
+    rightsName(source.rights_url) || (source.rights_url ? '' : source.rights_note),
   ]) : ''
 })
 const picture = computed(() => details.value?.picture ?? archive.value?.picture ?? library.value?.picture)
@@ -556,6 +556,9 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
           <template v-if="library">
             <p class="upload-selected-file__name new-file-video-title">{{ library.fields.title || library.shelfmark }}</p>
             <p class="upload-selected-file__size">{{ libraryFacts }}</p>
+            <p v-if="library.rights_url && !rightsName(library.rights_url)" class="upload-selected-file__size">
+              <a :href="library.rights_url" target="_blank" rel="noopener noreferrer" data-library-terms>{{ t('pictures.library.terms') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
+            </p>
             <p class="upload-selected-file__size">{{ chosen.kind }}</p>
           </template>
           <p v-else-if="state.library.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.library.asking') }}</p>

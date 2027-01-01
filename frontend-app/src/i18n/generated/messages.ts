@@ -138,6 +138,7 @@ export interface MessageParams {
   'addSource.library.several': never
   'addSource.library.silent': never
   'addSource.library.stored': never
+  'addSource.library.try': never
   'addSource.missing': never
   'addSource.notRead': never
   'addSource.onPaper': never

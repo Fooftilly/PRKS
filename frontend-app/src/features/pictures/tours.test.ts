@@ -256,6 +256,20 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One more'])
   })
 
+  it('asks before it forgets a name that was put back after a save without an answer', async () => {
+    const ask = vi.fn(async () => false)
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', ask)
+    const pane = await open([tour([])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-edit]')
+    answer = () => { throw new TypeError('offline') }
+    await fill(pane, 'Theirs')
+    await pane.get('[data-tour-title]').setValue('Two lists')
+    await pane.get('[data-tour-form]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect([ask.mock.calls.length, pane.find('[data-tour-title]').exists()]).toEqual([1, true])
+  })
+
   it('leaves an equal step alone when a new one was not saved the first time', async () => {
     const pane = await open([tour([step('A', 'One', { box: [0.1, 0.2, 0.6, 0.7] })])])
     await press(pane, `[data-tour="${ID}"]`)

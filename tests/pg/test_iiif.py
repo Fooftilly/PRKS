@@ -11,9 +11,11 @@ from unittest import mock
 import psycopg
 from PIL import Image
 
-from backend.domain.objects import malware_scan
+from backend.domain.objects import lifecycle, malware_scan
 from backend.domain.search import text as search_text
+from backend.domain.works import iiif_sources, pictures
 from tests.iiif_library import HOST, MANIFEST, Library, library, manifest3
+from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 
@@ -156,6 +158,34 @@ class IiifTests(ServerApiTestCase):
             stored = self.ok(self.send("PUT", free))["pages"]
             self.assertEqual([page["may_keep"] for page in stored], [False, False], "a stored page has nothing left to store")
         self.assertEqual(self.shown(work)["pictures_from"]["left_out"], 1)
+
+    def test_a_plain_picture_is_shown_and_not_stored(self) -> None:
+        manifest = manifest3()
+        for at, item in enumerate(manifest["items"], 1):
+            body = item["items"][0]["items"][0]["body"]
+            del body["service"]
+            body.update(id=f"{HOST}/plain/{at}.jpg", width=2600, height=3900, rights="http://rightsstatements.org/vocab/InC/1.0/")
+        other = Library(manifest)
+        other.other[HOST + "/plain/1.jpg"] = (200, "image/jpeg", b"\xff\xd8\xff" + b"0" * 64)
+        with library(other):
+            work, _answer = self.add()
+            self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
+            other.gone = True
+            self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 404)
+
+    def test_another_library_reaches_no_page(self) -> None:
+        with library():
+            work, answer = self.add()
+        asset = answer["pages"][0]["asset_id"]
+        before = self.sql("SELECT * FROM prks.assets ORDER BY id")
+        other = provision_actor(self.db, name="Other").context
+        stored = mock.Mock(spec=lifecycle.StoredObject)
+        with self.assertRaises(iiif_sources.NoSuchPage):
+            iiif_sources.keep(self.db, other, mock.Mock(), asset, stored, "jpg")
+        self.assertIsNone(iiif_sources.page(self.db, other, asset))
+        self.assertEqual(pictures.pages_of_work(self.db, other, work), [])
+        self.assertEqual(self.sql("SELECT * FROM prks.assets ORDER BY id"), before)
+        self.assertEqual(len(self.shown(work)["pictures"]), 3)
 
     def test_a_free_page_is_stored_and_keeps_what_is_on_it(self) -> None:
         with library() as other:
