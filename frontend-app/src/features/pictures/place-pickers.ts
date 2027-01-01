@@ -44,7 +44,7 @@ export async function pickSamePlace(region: PictureRegion, onPage: readonly Pict
   }
   const named = (name: string) => name.toLocaleLowerCase() === region.name.toLocaleLowerCase()
   const items = [...places.filter(({ name }) => named(name)), ...places.filter(({ name }) => !named(name))].map((one): Item => ({
-    id: one.region_id, label: one.name, kind: one.title, detail: one.comment, pickType: 'place', haystack: `${one.name} ${one.title} ${one.comment}`,
+    id: one.region_id, label: one.name, kind: t('pictures.place.where', { map: one.title, page: one.page, number: one.number }), detail: one.comment, pickType: 'place', haystack: `${one.name} ${one.title} ${one.comment}`,
   }))
   return (await pickRecord(t('pictures.place.sameTitle', { name: region.name }), items))?.id ?? null
 }

@@ -291,8 +291,8 @@ _ROWS: tuple[_Copy, ...] = (
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _Copy("prks.place_links", """
-        JOIN {s}.picture_regions sr ON sr.id = t.region_id
-        JOIN {s}.assets a ON a.id = sr.asset_id
+        JOIN {s}.picture_regions sr ON sr.library_id = t.library_id AND sr.id = t.region_id
+        JOIN {s}.assets a ON a.library_id = sr.library_id AND a.id = sr.asset_id
         JOIN _entry m ON m.kind = 'work' AND m.id = a.work_id
         LEFT JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id
         LEFT JOIN _entry p ON p.kind = 'person' AND p.id = t.person_id

@@ -512,6 +512,22 @@ describe('pages from a library for a file without one', () => {
     delete window.prksTriedManifestStoredNames
   })
 
+  it('offers a corrected address again when no answer came and the form was closed', async () => {
+    triedManifests.set('W1', 'https://library.example/wrong')
+    const lost = vi.fn()
+    vi.stubGlobal('prksOfflineNoteRequestFailure', lost)
+    answers[url] = 'lost'
+    await empty()
+    await wrapper!.get('[data-library-address] input').setValue(typed)
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(lost).toHaveBeenCalledOnce()
+    await button('Pages from a library').trigger('click')
+    await button('Pages from a library').trigger('click')
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.delete('W1')
+  })
+
   it('offers the address again that the library did not answer to', async () => {
     triedManifests.set('W1', typed)
     await empty()

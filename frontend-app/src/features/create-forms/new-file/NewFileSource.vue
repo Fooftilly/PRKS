@@ -225,12 +225,12 @@ async function askLibrary(): Promise<void> {
   const opening = state.currentOpening()
   const question = ++libraryQuestions
   state.library.value = 'asking'
-  let found: LibrarySource | 'missing' | 'several' | 'silent'
+  let found: LibrarySource | 'missing' | 'several' | 'tooMany' | 'silent'
   try {
     found = await readLibrarySource(libraryUrl)
   } catch (error) {
     const code = error instanceof PrksApiError ? error.code ?? '' : ''
-    found = code === 'IIIF_COLLECTION' ? 'several' : /^IIIF_(?!UNAVAILABLE)/.test(code) ? 'missing' : 'silent'
+    found = code === 'IIIF_COLLECTION' ? 'several' : code === 'IIIF_TOO_MANY_PAGES' ? 'tooMany' : /^IIIF_(?!UNAVAILABLE)/.test(code) ? 'missing' : 'silent'
   }
   if (question !== libraryQuestions || !state.isOpening(opening)) return
   state.library.value = found
