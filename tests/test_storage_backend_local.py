@@ -222,6 +222,27 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 2)
         self.assertEqual(os.listdir(pdfs), ["talk.mp3"])
 
+    def test_the_sweep_of_a_lock_leaves_the_lock_of_a_new_request(self):
+        backend, part = self.make_backend(), "a" * 64
+        backend.append_partial(part, 0, b"old", _MINE)
+        lock = os.path.join(self.root, "pdfs", f".prks-write-part-{part}-lock.tmp")
+        with open(lock, "w"):
+            pass
+        os.utime(lock, (1, 1))
+        removed, new = os.remove, []
+
+        def remove(path):
+            """A new request comes as soon as the lock is gone."""
+            removed(path)
+            if path == lock and not new:
+                new.append(backend._alone(part))
+                new[0].__enter__()
+
+        with patch("backend.storage.objects.os.remove", remove):
+            self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 1)
+        self.assertTrue(backend.partial_busy(part))
+        new[0].__exit__(None, None, None)
+
     def test_a_partial_write_follows_no_link(self):
         backend, part = self.make_backend(), "a" * 64
         backend.append_partial(part, 0, b"one ", _MINE)

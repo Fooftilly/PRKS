@@ -139,6 +139,7 @@
     "closeForm": "You can close this window and go on with your work. The file is created when the upload is complete.",
     "created": "File {{target}} created",
     "open": "Open file",
+    "otherDetails": "{{file}} was created without the details of your form. Edit it there.",
     "notCreated": "{{file}} was not created: {{reason}}",
     "notAdded": "{{file}} was not added to Files for Processing: {{reason}}",
     "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
