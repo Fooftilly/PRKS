@@ -1613,8 +1613,9 @@ async function aLateAnswerOffersTheNewerNote() {
         ['the newer note says the same', 'acknowledged', RESEARCH, 'B', true],
         ['the newer Reminders say the same', 'relayed', PRIVATE, 'B', true],
         ['the same text and no base held', 'acknowledged', RESEARCH, 'B', false],
+        ['the queue cannot be read', 'acknowledged', RESEARCH, 'C', false, true],
     ];
-    for (const [label, sent, operation, newer, taken] of cases) {
+    for (const [label, sent, operation, newer, taken, unreadable] of cases) {
         const listeners = [];
         const op = { op_id: 'late', operation, entity_type: 'work', entity_id: 'W-L',
             status: 'syncing', base_revision: 1, payload: { text: 'B' }, created_at: new Date(0).toISOString() };
@@ -1638,6 +1639,7 @@ async function aLateAnswerOffersTheNewerNote() {
         try {
             await globalThis.prksEnsureWorkNotesBase(ctx, work);
             globalThis.prksBindWorkNotesSync(ctx);
+            if (unreadable) globalThis.prksSync.store.listOperations = async () => { throw new Error('no queue'); };
             const answer = { op, operation, acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-L', server_revision: 2 } };
             listeners.forEach(fn => fn(sent === 'relayed' ? { relayed: answer } : answer));
             await settle();

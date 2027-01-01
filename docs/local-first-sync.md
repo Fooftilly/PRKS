@@ -1328,8 +1328,8 @@ After the sender stores and reconciles an ACK, it posts it on the
 BroadcastChannel `prks-sync-acknowledged`, naming its scope's database. A tab
 of the same database whose bound Library epoch equals the operation's
 `library_epoch` emits it as `{ relayed }`, never as `acknowledged`; listeners
-that do not read `relayed` see a bare change. Only Research Notes take
-one. The editor accepts a relayed ACK for its Work when this tab's session
+that do not read `relayed` see a bare change. Only the Research Notes editor
+moves its edit base for one. It accepts a relayed ACK for its Work when this tab's session
 queued that row (the session records each row id it queued), or when the
 editor shows the acknowledged body and holds nothing newer. It then moves the
 observed base to the acknowledged revision and shows "All changes saved". Any
@@ -1344,7 +1344,8 @@ gives its text up only for a note with a later revision. Without an ACK for its
 text, or with typing, a save on its way or a queued row, the session keeps the
 text. When an ACK is older than the revision the Work holds, an open pane that
 still shows the acknowledged text, and has no newer edit, reads the note of the
-server again. This applies to Research Notes and to reminders.
+server again. It does so for a relayed ACK too, for Research Notes and for
+reminders, but not when the queue cannot be read.
 
 A relayed note ACK of another window also starts a revision check of the open
 Work (`frontend-app/src/features/work/notes-freshness.ts`). So do focus, a

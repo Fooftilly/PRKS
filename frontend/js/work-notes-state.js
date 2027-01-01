@@ -320,11 +320,13 @@
         if (plan === 'superseded') {
             /* The pane may still show this save's text over a newer note, or
              * hold its row's edit base. The row must have left the pending
-             * rows first. */
+             * rows first; rows that cannot be read may hold an unsent note. */
             if (work[field] !== text || (held && held.editRevision !== undefined)) {
-                void refreshPending().then(() => {
+                void readPendingSnapshot().then(rows => {
+                    if (!rows || ctx.destroyed) return;
+                    pendingRows = rows;
                     const takeNewer = research ? root.prksTakeNewerResearchNote : root.prksTakeNewerReminders;
-                    if (takeNewer && !ctx.destroyed) takeNewer(ctx, op.entity_id, { value: text });
+                    if (takeNewer) takeNewer(ctx, op.entity_id, { value: text });
                 });
             }
             return;
