@@ -484,12 +484,15 @@ describe('marked regions', () => {
     let tell = (_event: unknown) => {}
     registerMapPlaces({ prksSync: { subscribe: (listener: typeof tell) => { tell = listener; return () => {} } } } as unknown as Window)
     const links = ['1', '2'].map((id) => ({ kind, id, title: `Record ${id}` }))
-    const pane = await open([page('A', { regions: [region('A', { links })] })])
+    const same = ['1', '2'].map((id) => ({ work_id: id, title: `Map ${id}`, page: 1, region_id: ID(id), name: 'Port', comment: '' }))
+    const pane = await open([page('A', { regions: [region('A', { links, same })] })])
     expect(pane.text()).toContain('Record 1')
+    expect(pane.text()).toContain('Map 1')
     tell({ relayed: { acknowledged: {}, operation, op: { entity_id: '1' } } })
     await flushPromises()
     expect(pane.text()).not.toContain('Record 1')
     expect(pane.text()).toContain('Record 2')
+    expect([pane.text().includes('Map 1'), pane.text().includes('Map 2')]).toEqual([kind !== 'work', true])
   })
 
   it('sends the old comment again when a save got no answer, because PRKS may have the new one', async () => {
