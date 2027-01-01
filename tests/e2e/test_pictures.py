@@ -314,7 +314,8 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-zoom-in]").click()
         # Each click zooms by 1.4; the percent on the button is rounded.
         page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) >= least", arg=whole_page * 1.96 - 1.5)
-        close = zoom.inner_text()
+        # The picture can still move when the least is reached, so the most is counted too.
+        most = whole_page * 1.96 + 1.5
         self.add_step("The seal", "It is broken.")
         page.get_by_role("button", name="Next page").click()
         self.shows("green")
@@ -332,7 +333,7 @@ class PictureTests(unittest.TestCase):
         page.keyboard.press("ArrowRight")
         expect(page.locator("[data-tour-card]")).to_contain_text("It is broken.")
         # The card takes some of the height, so the same part is a little smaller.
-        page.wait_for_function("(before) => { const now = parseFloat(document.querySelector('[data-zoom]').innerText); return now > before * .5 && now <= before }", arg=float(close.rstrip("%")))
+        page.wait_for_function("(most) => { const now = parseFloat(document.querySelector('[data-zoom]').innerText); return now > most * .5 && now <= most }", arg=most)
         page.keyboard.press("ArrowRight")
         self.shows("green")
         page.keyboard.press("Escape")
