@@ -88,7 +88,10 @@ describe('projectDocument', () => {
   it('stops when the files cannot be read, so that no citation is lost', async () => {
     notes.set('N-1', { name: 'N', text: '[[Shores]]' })
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')))
-    await expect(projectDocument(project({ links: [link('note', 'N-1', 'N')] }), signal)).rejects.toThrow()
+    const linked = project({ links: [link('note', 'N-1', 'N')] })
+    await expect(projectDocument(linked, signal)).rejects.toThrow()
+    notes.set('N-1', { name: 'N', text: '[[concept:Tides]] [[person:P-1|Ana]] `[[Shores]]`\n\n```\n[[Shores]]\n```' })
+    await expect(projectDocument(linked, signal)).resolves.toBeDefined()
   })
 
   it('reads the links of a note, but not what only looks like a citation of the project', async () => {

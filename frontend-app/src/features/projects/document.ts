@@ -1,7 +1,7 @@
 import { prksApiRequest } from '../../api/http'
 import type { ProjectDetail, ProjectLink } from '../../api/projects'
 import { t } from '../../i18n'
-import { noteLines } from '../../note-markdown/code-blocks'
+import { codeLines, noteLines } from '../../note-markdown/code-blocks'
 import { escapeMarkdown } from '../note-export/markdown'
 import type { NoteLink, NotePart, PartedSource } from '../note-export/source'
 import { readNoteText, type NoteText } from '../notes/records'
@@ -98,12 +98,25 @@ export function noteUnder(text: string, level: number, name: string): string {
 
 type LinkReader = (inner: string) => NoteLink
 
+/** A link that can name a file, which is then cited. Every other link only becomes its name. */
+const OF_FILE = /\[\[(?!\s*(?:concept|concept-encoded|argument|position|person|note|pdf):)/i
+
+function namesFile(text: string): boolean {
+  const lines = text.split(/\r\n?|\n/)
+  const code = codeLines((at) => lines[at], lines.length - 1)
+  return OF_FILE.test(lines.filter((_line, at) => !code[at]).join('\n').replace(new RegExp(SPAN, 'g'), ''))
+}
+
 /** Reads what the links in the notes name. */
-async function linkReader(withNames: boolean, signal: AbortSignal): Promise<LinkReader> {
-  // A list that cannot be read must stop the document: its links would silently lose their citations.
+async function linkReader(texts: readonly string[], signal: AbortSignal): Promise<LinkReader> {
+  const linked = texts.some((text) => text.includes('[['))
   const list = (path: string) => prksApiRequest(path, { signal }) as Promise<readonly unknown[]>
-  const [works, people, notes, known] = withNames ? await Promise.all([
-    list('/api/works'), list('/api/persons'), window.prksNoteRecords?.list(), window.fetchArguments?.(),
+  /** Without the list, the link keeps the name that the note gives it. */
+  const orNone = <T>(read: Promise<readonly T[]> | undefined) => read?.catch(() => [])
+  const [works, people, notes, known] = linked ? await Promise.all([
+    // Without the files, a link would silently lose its citation.
+    texts.some(namesFile) ? list('/api/works') : [],
+    orNone(list('/api/persons')), orNone(window.prksNoteRecords?.list()), window.fetchArguments?.(),
   ]) : []
   signal.throwIfAborted()
   return window.prksNoteLinkReader?.(works ?? [], people ?? [], notes ?? [], known ?? []) ?? ((inner) => ({ text: inner }))
@@ -125,7 +138,7 @@ async function readNotes(ids: Iterable<string>, signal: AbortSignal): Promise<Ma
 /** The whole project as one text: its questions are the headings, with their files, quotes and notes below. */
 export async function projectDocument(project: ProjectDetail, signal: AbortSignal): Promise<PartedSource> {
   const notes = await readNotes(project.links.flatMap(({ target }) => (target.type === 'note' ? [target.id] : [])), signal)
-  const read = await linkReader([...notes.values()].some(({ text }) => text.includes('[[')), signal)
+  const read = await linkReader([...notes.values()].map(({ text }) => text), signal)
   const parts: NotePart[] = []
   const cited: NoteLink[] = []
   const placed = new Set<string>()
