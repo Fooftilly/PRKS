@@ -69,7 +69,8 @@ function mediaBrand(brand: string, name: string): KnownFile {
 
 /** The first frame of an MP3 or AAC file: eleven set bits, then its version and layer. */
 function soundFrame([sync, next]: Uint8Array): KnownFile | null {
-  if (sync !== 0xff || next === undefined || (next & 0xe0) !== 0xe0) return null
+  // FF FE starts a UTF-16 text; as a frame it would be layer I, which no MP3 has.
+  if (sync !== 0xff || next === undefined || next === 0xfe || (next & 0xe0) !== 0xe0) return null
   if ((next & 0xf6) === 0xf0) return known('audio', 'AAC')
   return (next & 0x18) === 0x08 || !(next & 0x06) ? null : known('audio', 'MP3')
 }

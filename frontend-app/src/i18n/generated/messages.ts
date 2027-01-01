@@ -135,6 +135,7 @@ export interface MessageParams {
   'addSource.large.notAdded': { file: string | number; reason: string | number }
   'addSource.large.notCreated': { file: string | number; reason: string | number }
   'addSource.large.open': never
+  'addSource.large.otherDetails': { file: string | number }
   'addSource.large.sent': { sent: string | number; size: string | number }
   'addSource.large.soon': never
   'addSource.large.stop': never

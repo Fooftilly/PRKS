@@ -231,7 +231,11 @@ export async function uploadInParts(
         for (const generation of new Set([held, own])) void prksApiRequest(path, { method: 'DELETE', query: { generation } }).catch(() => undefined)
         throw signal.reason
       }
-      if (!passes(error)) throw error
+      if (!passes(error)) {
+        // A refused finish made nothing, and the same key can send the file as another type.
+        if (error instanceof PrksApiError && error.status < 500) finishes.delete(options.key)
+        throw error
+      }
       const elsewhere = error instanceof PrksApiError && error.code === 'UPLOAD_NOT_THERE'
       if (at === file.size) {
         // The sweep of old parts can take a complete file once, and it goes up again.
