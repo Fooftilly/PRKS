@@ -738,7 +738,8 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
         if name in seen:
             raise _Failure(f"The {name} field appears twice.", pos)
         seen[name] = raw
-    doc_type = _bib_doc_type(entry_type, _tex_text(seen.get("type", ""), keep_paragraphs=False))
+    written_type = _tex_text(seen.get("type", ""), keep_paragraphs=False)
+    doc_type = _bib_doc_type(entry_type, written_type)
     priority = _BIB_BOOKTITLE_PRIORITY if doc_type in BOOKTITLE_TYPES else _BIB_PRIORITY
     fields: dict[str, str] = {}
     skipped: list[str] = []
@@ -806,7 +807,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
         elif year is None and re.match(r"\d{4}", date):
             used.add("date")
             fields["year"] = date
-    if (entry_type.lower() == "thesis" or doc_type in _WRITTEN_TYPES.values()) and "type" in seen:
+    if "type" in seen and (entry_type.lower() == "thesis" or written_type.strip().lower() in _WRITTEN_TYPES):
         used.add("type")
     fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)

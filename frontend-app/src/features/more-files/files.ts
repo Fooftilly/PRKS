@@ -90,6 +90,11 @@ export function closeFile(tabId: string, then?: () => void): void {
   })
 }
 
+/** Notes that fill the pane make room for its file. */
+export function revealFile(workspace: Element | null | undefined): void {
+  workspace?.dispatchEvent(new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null, further: true } }))
+}
+
 /** Without a question: the page ends, or the user was asked. */
 export function dropFile(tabId: string): void {
   open.delete(tabId)
