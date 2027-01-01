@@ -55,6 +55,8 @@ export class EditorText implements NoteText {
   private generation = 0
   private nextMark = 1
   private readonly readOnly = new Compartment()
+  private locked = false
+  private covered = false
   private readonly direction = new Compartment()
   private way: 'ltr' | 'rtl' = 'ltr'
   private readonly heard: Record<NoteTextEvent, Set<() => void>> = {
@@ -250,11 +252,22 @@ export class EditorText implements NoteText {
   }
 
   isReadOnly(): boolean {
-    return this.state.readOnly
+    return this.locked
   }
 
   setReadOnly(on: boolean): void {
-    this.view.dispatch({ effects: this.readOnly.reconfigure(on ? EditorState.readOnly.of(true) : []) })
+    this.locked = on
+    this.lockKeys()
+  }
+
+  /** A preview covers the text: what is typed must not change it unseen. Tools and the preview itself still can. */
+  setCovered(on: boolean): void {
+    this.covered = on
+    this.lockKeys()
+  }
+
+  private lockKeys(): void {
+    this.view.dispatch({ effects: this.readOnly.reconfigure(EditorState.readOnly.of(this.locked || this.covered)) })
   }
 
   getDirection(): 'ltr' | 'rtl' {

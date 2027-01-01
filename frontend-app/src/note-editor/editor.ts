@@ -118,6 +118,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
 
   const closePreview = () => {
     preview.classList.remove('editor-preview-active')
+    text.setCovered(false)
     active('preview', false)
     toolbar.classList.remove('disabled-for-preview')
   }
@@ -156,6 +157,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       }
       showPreview(preview)
       preview.classList.add('editor-preview-active')
+      text.setCovered(true)
       active('preview', true)
       toolbar.classList.add('disabled-for-preview')
     },
@@ -204,7 +206,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
         keymap.of([
           ...shortcuts,
           ...[1, 2, 3, 4, 5, 6].map((level) => ({ key: `Ctrl-Alt-${level}`, run: writing(() => setHeading(text, level)) })),
-          { key: 'Enter', run: (at) => (!text.isReadOnly() && continueList(text)) || insertNewlineKeepIndent(at) },
+          { key: 'Enter', run: (at) => at.state.readOnly || continueList(text) || insertNewlineKeepIndent(at) },
           { key: 'Mod-d', run: deleteLine },
           { key: 'Mod-[', run: indentLess },
           { key: 'Mod-]', run: indentMore },

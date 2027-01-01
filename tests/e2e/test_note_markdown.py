@@ -109,7 +109,9 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), both)
         self.assertTrue(self.box(page, "Ask the library").evaluate("el => el === document.activeElement"))
 
-        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
+        page.locator(".editor-toolbar button.preview").click()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.focus()")
+        page.keyboard.press("Meta+Z" if MAC else "Control+Z")
         self.assertEqual(page.evaluate(VALUE), done)
         page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
         wait_for_async(
@@ -183,6 +185,19 @@ class NoteMarkdownTests(unittest.TestCase):
         page.keyboard.press("Control+Z" if not MAC else "Meta+Z")
         page.keyboard.press("Control+Z" if not MAC else "Meta+Z")
         self.assertEqual(page.evaluate(VALUE), "- one")
+
+    def test_typing_changes_nothing_under_the_preview(self):
+        _server, page = self.start("one")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.focus()")
+        page.keyboard.press("Meta+P" if MAC else "Control+P")
+        page.locator(".editor-preview-active").wait_for()
+        page.keyboard.type("x")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Delete")
+        self.assertEqual(page.evaluate(VALUE), "one")
+        page.keyboard.press("Meta+P" if MAC else "Control+P")
+        page.keyboard.type("x")
+        page.wait_for_function(f"() => ({VALUE})().length === 4")
 
     def test_text_from_right_to_left_begins_at_the_right(self):
         from backend.domain.works import work_commands

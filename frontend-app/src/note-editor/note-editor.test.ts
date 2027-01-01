@@ -175,6 +175,29 @@ describe('keys', () => {
     expect(editor.value()).toBe('word')
   })
 
+  it('starts no line in a read-only note', () => {
+    const editor = start('word')
+    editor.codemirror.setReadOnly(true)
+    press('Enter')
+    expect(editor.value()).toBe('word')
+  })
+
+  it('takes no typing, deleting or Undo while the preview covers the text', () => {
+    const editor = start('word')
+    editor.codemirror.replaceRange('!', { line: 0, ch: 4 })
+    editor.codemirror.setCursor({ line: 0, ch: 5 })
+    editor.togglePreview()
+    expect(editor.codemirror.isReadOnly()).toBe(false)
+    press('Backspace')
+    press('Enter')
+    press('z', { ctrlKey: true })
+    expect(editor.value()).toBe('word!')
+    press('p', { ctrlKey: true })
+    expect(editor.isPreviewActive()).toBe(false)
+    press('Backspace')
+    expect(editor.value()).toBe('word')
+  })
+
   it('gives the keys of its owner the editor', () => {
     const own = vi.fn()
     const editor = start('', { keys: { 'Shift-Alt-ArrowRight': own } })
