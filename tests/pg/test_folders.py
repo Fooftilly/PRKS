@@ -278,6 +278,10 @@ class WorkFilingTests(FolderTestCase):
         folder_commands.file_work(self.db, other, theirs, work_id)
         self.assertEqual([(row["id"], row["status_counts"]) for row in folder_commands.catalog(self.db, other)], [(theirs, {"Planned": 1})])
         self.assertEqual([row["status_counts"] for row in folder_commands.catalog(self.db, self.ctx)], [{"Completed": 2, "Paused": 1}, {}])
+        for ctx, folder, counts in ((self.ctx, folder_id, {"Completed": 2, "Paused": 1}), (other, theirs, {"Planned": 1})):
+            tag_id = tag_commands.create(self.db, ctx, "Shelf")["id"]
+            tag_commands.tag_folder(self.db, ctx, folder, tag_id)
+            self.assertEqual([(row["id"], row["status_counts"]) for row in folder_commands.tagged(self.db, ctx, "Shelf")], [(folder, counts)])
 
     def test_a_missing_work_or_folder_is_refused(self) -> None:
         folder_id, work_id = self.add("A"), works_fixtures.add_work(self.db, self.ctx, self.storage, "Paper")
