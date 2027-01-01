@@ -23,8 +23,11 @@ Medium = Literal["book", "video", "audio", "other"]
 #: ``automatic``: PRKS may download the PDF. ``by_hand``: a person may, and gives it to PRKS.
 Saving = Literal["automatic", "by_hand", "none"]
 #: Why PRKS does not save the PDF: the source lends it, keeps it closed, has none, or permits no program to take it;
-#: the source does not call it public domain; or the item is a whole periodical, and one issue has to be named.
-WhyNot = Literal["", "lent", "closed", "no_pdf", "not_by_program", "not_public", "issue"]
+#: the source does not call it public domain; the item is a whole periodical, and one issue has to be named; the same for
+#: a record with several volumes; the source gives the whole PDF to its members only; or it lets people search, but not read.
+WhyNot = Literal["", "lent", "closed", "no_pdf", "not_by_program", "not_public", "issue", "volume", "members", "search_only"]
+#: Who can read the whole item at the source: everybody, people in the United States only, people elsewhere only, or nobody.
+View = Literal["", "full", "us", "not_us", "search"]
 
 
 class Unavailable(Exception):
@@ -49,7 +52,7 @@ class AddressRule:
 
     Each part of the path is percent-encoded in one spelling first. ``id`` is
     made of the groups ``{1}``, ``{2}`` … of ``path`` and of ``{query}``, the
-    value of the query field ``query``. Only what Python and JavaScript read
+    value of the query field ``query``; "&" and ";" end a field. Only what Python and JavaScript read
     alike belongs in a pattern: no named group and no flag.
     """
 
@@ -113,6 +116,8 @@ class Item:
     pdfs: tuple[Pdf, ...] = ()
     saving: Saving = "none"
     why_not: WhyNot = ""
+    #: "" when the source has no such difference between its items.
+    view: View = ""
     #: Whether the player shows this item.
     playable: bool = False
     picture_url: str = ""
@@ -140,6 +145,8 @@ class Source:
     player: Optional[Player] = None
     #: An identifier can be ``<item>/<part>``, and an item holds its parts.
     has_parts: bool = False
+    #: Identifiers of another form have another page: each a pattern and a page.
+    other_pages: tuple[tuple[str, str], ...] = ()
     #: The name inside a sentence, such as ``the Internet Archive``; "" for ``name``.
     name_in_text: str = ""
     #: The forms that people write without an address, such as ``arXiv:2301.00001``. ``path`` matches the whole text, or the bare DOI in it.
@@ -161,7 +168,8 @@ class Source:
         return re.sub(f"(?:{self.version})$", "", identifier) if self.version else identifier
 
     def page_of(self, identifier: str) -> str:
-        return self.page.replace("{id}", identifier)
+        page = next((page for pattern, page in self.other_pages if re.fullmatch(pattern, identifier)), self.page)
+        return page.replace("{id}", identifier)
 
     def rules(self) -> dict[str, Any]:
         """What the browser needs to read and write addresses without a connection."""
@@ -170,7 +178,8 @@ class Source:
             "id": self.id, "name": self.name, "nameInText": self.name_in_text or self.name, "hosts": list(self.hosts),
             "addresses": [{"path": rule.path, "id": rule.id, "query": rule.query} for rule in self.addresses],
             "written": [{"path": rule.path, "id": rule.id} for rule in self.written],
-            "pattern": self.pattern, "page": self.page, "saving": self.saving, "hasParts": self.has_parts,
+            "pattern": self.pattern, "page": self.page,
+            "otherPages": [{"pattern": pattern, "page": page} for pattern, page in self.other_pages], "saving": self.saving, "hasParts": self.has_parts,
             "keepsDocType": self.keeps_doc_type,
             "player": None if player is None else {
                 "address": player.address, "whole": player.whole, "autoplay": player.autoplay, "start": player.start},

@@ -6,7 +6,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.domain.sources.interface import MAX_ID_CHARS, Medium, Saving, WhyNot
+from backend.domain.sources.interface import MAX_ID_CHARS, Medium, Saving, View, WhyNot
 
 _FORBID = ConfigDict(extra="forbid")
 
@@ -51,6 +51,9 @@ class SourceItem(BaseModel):
     pdfs: list[SourcePdf]
     saving: Saving = Field(description="How a PDF of this item may come into PRKS.")
     why_not: WhyNot = Field(description="Why PRKS does not save it by itself; empty when it does.")
+    view: View = Field(description="Who can read the whole item at the source: everybody (``full``), only people in the United "
+                                   "States (``us``) or only people elsewhere (``not_us``), or nobody (``search``). Empty when the "
+                                   "source has no such difference.")
     playable: bool = Field(description="Whether the source's player shows this item.")
     picture_url: str = Field(description="The picture's address, for ``thumb_url``, or empty.")
     picture: Optional[str] = Field(description="A small copy of the picture as a ``data:`` URL.")

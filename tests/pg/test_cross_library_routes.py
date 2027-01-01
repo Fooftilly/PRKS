@@ -377,7 +377,6 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/works/{work_id}/files/{asset_id}": Case(
         path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed", "made": "@more.made"}),
     "PUT /api/works/{work_id}/main-file": Case(path={"work_id": "@more.work"}, body={"asset_id": "@more", "instead_of": None, "changed": "@more.changed"}),
-    "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
@@ -541,6 +540,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
 # Routes whose inputs one request cannot all fill: one request per shape.
 CASES.update({
     "GET /api/persons/{person_id}/profile-image": (Case(path={"person_id": "@portrait"}),),
+    "GET /api/assets/{asset_id}/content": (Case(path={"asset_id": "@pdfwork.asset"}),
+                                           Case(path={"asset_id": "@picture"})),
     "GET /api/remote-images": (Case(query={"url": "@video.thumb"}),),
     "GET /api/processing-items": (Case(query={"cursor": "@cursor"}, shows="@cursor.next"),),
     "GET /api/backups/download": (Case(query={"token": "@backup"}),),
@@ -576,7 +577,7 @@ CASES.update({
         setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE],
                                                              "tags": [{"id": "@tag"}]})),
         Case(path={"item_id": "@item"}, body={"work_id": "@work"}),
-        Case(path={"item_id": "@picture.item"}, body={"page_item_ids": ["@picture.further"]}, ok=(201,))),
+        Case(path={"item_id": "@picture.item"}, body={"page_items": [{"id": "@picture.further", "revision": 0}]}, ok=(201,))),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -1023,7 +1024,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.tag_ids": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
         "body.work_id": (409, "WORK_NOT_FOUND"),
-        "body.page_item_ids": (404, "ENTITY_NOT_FOUND"),
+        "body.page_items[].id": (404, "ENTITY_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
     "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},

@@ -68,6 +68,8 @@ export const MOST_ZOOM = 8
 
 export interface PictureView {
   open(assetId: string, size: PictureSize, turn: PageTurn): void
+  /** Shows nothing until the next picture opens. */
+  clear(): void
   turn(to: PageTurn): void
   zoomBy(factor: number): void
   /** One pixel of the picture on one pixel of the page. */
@@ -186,6 +188,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
         getTileUrl: (level: number, column: number, row: number) => pictureTileUrl(assetId, levels - 1 - level, column, row),
       })
     },
+    clear() { viewer.close() },
     turn(to) {
       turned = to
       whole = true
