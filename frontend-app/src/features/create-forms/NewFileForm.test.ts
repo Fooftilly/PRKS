@@ -781,6 +781,15 @@ describe('New File sources', () => {
     expect(create.mock.calls[0]![0]).toMatchObject({ title: 'An essay', source: null, source_url: 'https://www.example.org/essay' })
   })
 
+  it('asks a library when the address does not look like one of a IIIF manifest', async () => {
+    const asked = vi.fn(async () => new Response(JSON.stringify({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }), { status: 422 }))
+    await enter('https://library.example/records/123.json')
+    vi.stubGlobal('fetch', asked)
+    await press('[data-address-as-library]')
+    expect(byId('work-source-kind').value).toBe('library')
+    expect(JSON.parse((asked.mock.calls as unknown as [string, RequestInit][])[0]![1].body as string)).toEqual({ url: 'https://library.example/records/123.json' })
+  })
+
   it('has no second address beside the player of the Internet Archive', async () => {
     const url = 'https://archive.org/details/talks'
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
