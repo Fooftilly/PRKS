@@ -104,6 +104,17 @@ describe('Uploads in parts', () => {
     expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([false])
   })
 
+  it.each([new TypeError('Failed to fetch'), new PrksApiError('Busy', 503), new PrksApiError('Slow down', 429)])('waits also when the server does not say how much room it has (%s)', async (error) => {
+    const { at, fail } = server()
+    fail.push((_method, path) => path === '/api/storage-space' ? error : null)
+    const { watch, done } = start(FILE)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([true])
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
+  })
+
   it('does not send the file again when only the answer of the finish got lost', async () => {
     const { at, fail } = server({ held: 10 })
     fail.push((_method, path) => {
