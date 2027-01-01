@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import { readPages, type AnsweredPage, type PicturePage, type PicturesFrom, type PictureTours } from '../../api/pictures'
+import { readPages, type AnsweredPage, type PicturePage, type PlaceLink, type PicturesFrom, type PictureTours } from '../../api/pictures'
 import { takeTours } from './tours'
 
 export interface WorkPictures {
@@ -51,6 +51,17 @@ export function refreshOpenPages(workId: string): void {
   window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
   // Without an answer the pane shows what it had, as after a change by another member.
   if (open.has(workId)) void readPages(workId).then((pages) => { if (pages.length) putPages(workId, pages) }, () => {})
+}
+
+/** A deleted record takes the links to it from the places of the maps that are open. */
+export function forgetLinked(kind: PlaceLink['kind'], id: string): void {
+  const own = (link: PlaceLink) => link.kind === kind && link.id === id
+  for (const held of open.values()) {
+    held.forEach((page, at) => {
+      if (!page.regions.some(({ links }) => links.some(own))) return
+      held[at] = { ...page, regions: page.regions.map((region) => ({ ...region, links: region.links.filter((link) => !own(link)) })) }
+    })
+  }
 }
 
 /** The pages as the file's record brought them just now. */
