@@ -28,7 +28,7 @@ const emit = defineEmits<{ open: [assetId: string] }>()
 
 interface Text { readonly text: string; readonly revision: number }
 /** `sent` holds the other texts that the server has or may have: of each save that runs or got no answer, or of somebody else. `clash` means that another text came first, and the user has to choose. */
-interface Draft { text: string; was: string; revision: number; sent: readonly string[]; clash?: boolean }
+interface Draft { text: string; was: string; revision: number; sent: readonly string[]; clash?: boolean; problem?: LiveText }
 
 const root = ref<HTMLElement | null>(null)
 const headingId = newDomId()
@@ -145,7 +145,12 @@ async function findWanted(): Promise<void> {
   if (before === restored) keep(best.row)
   query.value = best.text
   emit('open', best.row.asset_id)
-  void nextTick(() => root.value?.querySelector('mark')?.scrollIntoView?.({ block: 'center' }))
+  void nextTick(() => {
+    const marks = [...root.value?.querySelectorAll('mark') ?? []]
+    // Its words can also stand alone before the place where they stand together.
+    const ranks = marks.map((mark) => rankOn(mark.textContent, [query.value])?.rank ?? Infinity)
+    marks[ranks.indexOf(Math.min(...ranks))]?.scrollIntoView?.({ block: 'center' })
+  })
 }
 function load(): void {
   void read()
@@ -164,10 +169,9 @@ const parts = computed(() => (query.value ? matchParts(text.value, query.value, 
 // Writing
 
 const busy = ref(false)
-const problem = shallowRef<LiveText | null>(null)
+const problem = computed(() => draft.value?.problem ?? null)
 /** The text that came first. It can be replaced again before the user chooses. */
 const clash = computed(() => (draft.value?.clash ? texts.get(id.value) ?? null : null))
-watch(id, () => { problem.value = null })
 
 async function focus(selector: string): Promise<void> {
   await nextTick()
@@ -186,7 +190,7 @@ async function save(): Promise<void> {
   const [assetId, one] = [id.value, draft.value]
   if (!one || busy.value) return
   busy.value = true
-  problem.value = null
+  one.problem = undefined
   const [sent, before] = [typed(one), one.sent]
   one.sent = [...before, sent]
   try {
@@ -209,7 +213,7 @@ async function save(): Promise<void> {
       one.sent = [error.text]
     } else if (error instanceof PagesChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500)) one.sent = before
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
-    else if (assetId === id.value) problem.value = requestFailureText(error, () => t('pictures.text.notSaved'))
+    else one.problem = requestFailureText(error, () => t('pictures.text.notSaved'))
   } finally {
     busy.value = false
   }
@@ -226,7 +230,6 @@ async function cancel(): Promise<void> {
 function drop(assetId: string): void {
   drafts.delete(assetId)
   if (assetId !== id.value) return
-  problem.value = null
   void focus('[data-transcribe]')
 }
 
@@ -281,5 +284,5 @@ defineExpose({ write })
 .page-text__actions, .page-text__clash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .page-text__clash p { flex: 1 1 100%; }
 .page-text__other { flex: 1 1 100%; max-height: 10rem; margin: 0; padding: var(--space-xs) var(--space-sm); overflow-y: auto; border-inline-start: 2px solid var(--border-strong); color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
-mark { background: var(--note-mark); color: var(--text-primary); }
+mark { background: var(--search-mark); color: var(--text-primary); }
 </style>
