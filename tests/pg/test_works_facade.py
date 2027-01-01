@@ -23,6 +23,7 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.search import search_commands
 from backend.domain.works import queries, work_commands
 from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
@@ -203,6 +204,19 @@ class LibraryIsolationTests(WorksFacadeTestCase):
         self.assertEqual([w["id"] for w in work_commands.recent_browse(self.db, self.ctx)], [mine])
         with facade_context.acting_as(other.context):
             self.assertEqual(len(work_commands.catalog(self.db, self.ctx)), 2)
+
+    def test_the_archive_of_another_librarys_work_is_not_found_read_or_changed(self) -> None:
+        mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Mine")
+        work_commands.update_metadata(self.db, self.ctx, mine, {"archive_name": "State Archive", "archive_box": "7"})
+        with facade_context.acting_as(self.other_actor().context):
+            self.assertEqual(search_commands.search(self.db, self.ctx, q="state archive", any_mode=True), [])
+            self.assertIsNone(work_commands.detail(self.db, self.ctx, mine))
+            work_commands.update_metadata(self.db, self.ctx, mine, {"archive_name": "Theirs", "archive_box": "8"})
+        (row,) = search_commands.search(self.db, self.ctx, q="state archive", any_mode=True)
+        self.assertEqual(row["id"], mine)
+        kept = work_commands.detail(self.db, self.ctx, mine)
+        assert kept is not None
+        self.assertEqual((kept["archive_name"], kept["archive_box"]), ("State Archive", "7"))
 
     def test_a_managed_pdf_of_another_library_cannot_be_adopted(self) -> None:
         path = self.store_pdf("p.pdf", b"%PDF-1.4\nmine\n%%EOF\n")
