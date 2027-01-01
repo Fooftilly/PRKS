@@ -240,6 +240,21 @@ class AddressTests(unittest.TestCase):
                                         "tiles": [{"width": 1024, "scaleFactors": [1]}]}, 2)
         self.assertEqual(iiif_images.tile_address(_picture(2), middle, 0, 0, 0), HOST + "/image/1/full/full/0/default.jpg")
 
+    def test_no_picture_is_larger_than_the_service_makes(self) -> None:
+        big = {"width": 6000, "height": 8000, "profile": "level2"}
+        beside = {"tiles": [{"width": 1024, "scaleFactors": [1, 2]}]}
+        for version, info, side in ((3, {**big, "maxWidth": 256}, 256), (3, {**big, "maxWidth": 900, "maxHeight": 300, **beside}, 300),
+                                    (3, {**big, "maxArea": 90_000}, 300), (3, {**big, "maxWidth": 2000, **beside}, 1024),
+                                    (2, {**big, "profile": ["http://iiif.io/api/image/2/level2.json", {"maxWidth": 200}]}, 200)):
+            with self.subTest(info=info):
+                size = iiif_images.read_info(info, version)
+                self.assertEqual(size.tile, side)
+                self.assertGreaterEqual(side * size.scales[-1], 8000)
+                last = len(size.scales) - 1
+                self.assertNotIn("/max/", iiif_images.tile_address(_picture(version), size, last, 0, 0) or "/max/")
+        with self.assertRaises(iiif_images.Unavailable):
+            iiif_images.read_info({**big, "maxWidth": 10}, 3)
+
     def test_a_service_that_cuts_nothing_gives_only_its_ready_tiles(self) -> None:
         ready = {**INFO, "profile": "level0"}
         wide = iiif_images.read_info({**ready, "tiles": [{"width": 512, "height": 256, "scaleFactors": [8, 1, 2, 2, 0, "4"]}]}, 3)
@@ -289,6 +304,14 @@ class AnswerTests(unittest.TestCase):
         with library(other):
             iiif_images.small(_picture(), 0)
             self.assertEqual(other.asked[-1], HOST + "/image/1/full/325,488/0/default.jpg")
+
+    def test_a_small_copy_is_as_large_as_the_library_makes(self) -> None:
+        other = Library()
+        other.info = {**INFO, "maxWidth": 256}
+        other.other[HOST + "/image/1/full/400,600/0/default.jpg"] = (400, "text/plain", b"no")
+        with library(other):
+            iiif_images.small(_picture(), 0)
+        self.assertEqual(other.asked[-1], HOST + "/image/1/full/170,256/0/default.jpg")
 
     def test_a_page_that_its_library_does_not_turn_has_a_turned_small_copy(self) -> None:
         for picture, refused in ((_picture(), True), (iiif_images.Picture(HOST + "/image/1/full/max/0/default.jpg", 0, *SIDE), False)):

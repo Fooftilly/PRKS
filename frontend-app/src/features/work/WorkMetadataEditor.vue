@@ -33,11 +33,15 @@ const emit = defineEmits<{
   updateField: [field: WorkMetaField, value: string]
 }>()
 
+const CHANNEL_FIELDS: readonly WorkMetaField[] = ['author_text', 'year', 'published_date', 'citation_style', 'my_summary']
 const isVideo = props.formKind === 'video'
 const hasPlayer = isVideo || props.formKind === 'reader'
-const isSound = props.formKind === 'audio' || props.formKind === 'video_file'
+const isSound = isVideo || props.formKind === 'audio' || props.formKind === 'video_file'
 const filled = (...fields: WorkMetaField[]) => fields.some((field) => props.draft[field] || props.baseline?.[field])
 const isArchival = computed(() => props.draft.doc_type === 'archival')
+/** A video that is only a page of a site has a channel and a date. */
+const isOnline = computed(() => isVideo && props.draft.doc_type === 'online')
+const publication = computed(() => !isOnline.value || filled(...workMetaGroupFields('bib', 'video').filter((field) => !CHANNEL_FIELDS.includes(field))))
 /** What a recording or an archive document cannot have stays out of its form, unless the field is filled. */
 const published = (...fields: WorkMetaField[]) => (!isSound && !isArchival.value) || filled(...fields)
 const archiveFields = [
@@ -47,7 +51,7 @@ const archiveFields = [
   { field: 'archive_folder', id: 'meta-archive-folder', label: 'fieldLabel.work.archiveFolder', most: 100 },
 ] as const
 const asksArchive = computed(() => isArchival.value || filled(...archiveFields.map(({ field }) => field)))
-const asksPermission = computed(() => isSound || props.draft.doc_type === 'interview' || props.draft.doc_type === 'audio'
+const asksPermission = computed(() => (isSound && !isVideo) || props.draft.doc_type === 'interview' || props.draft.doc_type === 'audio'
   || !!props.draft.quote_permission || !!props.baseline?.quote_permission)
 const docMenuReady = ref(false)
 
@@ -478,12 +482,12 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section class="work-meta-editor__section" data-prks-role="work-bib-editor">
-      <h4>{{ isVideo ? t('work.meta.channel') : t('work.meta.bibliographic') }}</h4>
+      <h4>{{ isOnline ? t('work.meta.channel') : t('work.meta.bibliographic') }}</h4>
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        :label="isVideo ? t('work.meta.channelName') : t('work.meta.authorText')"
+        :label="isOnline ? t('work.meta.channelName') : t('work.meta.authorText')"
         for-id="meta-author-text"
-        :help="isVideo ? undefined : t('work.meta.authorTextHelp')"
+        :help="isOnline ? undefined : t('work.meta.authorTextHelp')"
       >
       <input
         id="meta-author-text"
@@ -500,14 +504,13 @@ watch(() => props.draft.doc_type, () => {
         @blur="onBlur('author_text')"
       >
       </PrksField>
-      <template v-if="!isVideo">
 
       <div class="work-meta-editor__row">
       <div class="form-grid-2 form-grid-2--compact">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" for-id="meta-year">
           <input id="meta-year" type="text" data-prks-work-field="year" :value="draft.year" @input="onInput('year', $event)" :disabled="fieldOff('year')" :title="fieldTitle('year')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('year')" @blur="onBlur('year')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="isSound ? t('work.meta.recordedDate') : isArchival ? t('work.meta.documentDate') : t('work.meta.publishedDate')" for-id="meta-date" :error="errorText('published_date')">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="isSound && !isOnline ? t('work.meta.recordedDate') : isArchival ? t('work.meta.documentDate') : t('work.meta.publishedDate')" for-id="meta-date" :error="errorText('published_date')">
           <input
             id="meta-date"
             type="text"
@@ -528,11 +531,12 @@ watch(() => props.draft.doc_type, () => {
         </PrksField>
       </div>
 
-      <PrksField v-if="!isArchival || filled('publisher')" v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
+      <PrksField v-if="publication && (!isArchival || filled('publisher'))" v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
       </div>
 
+      <template v-if="publication">
       <fieldset v-if="asksArchive" class="work-archive" data-archive-place>
         <legend>{{ t('work.meta.archivePlace') }}</legend>
         <p v-if="isArchival" class="meta-row">{{ t('work.meta.archiveHelp') }}</p>
