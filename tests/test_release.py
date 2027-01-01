@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -715,31 +716,98 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(upload["with"]["retention-days"],
                                  "${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}")
 
-    def test_verify_checks_the_published_release(self):
-        runs = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
-        for command in ('gh attestation verify "oci://$IMAGE@$LIST"',
-                        'gh attestation verify "oci://$IMAGE@$MANIFEST"',
-                        "for file in prks-runtime-amd64.spdx.json prks-runtime-arm64.spdx.json "
-                        '"prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz"; do',
-                        'docker pull "$IMAGE@$LIST"',
-                        'bash scripts/ci/runtime_smoke.sh "$IMAGE@$LIST"',
-                        "sha256sum --check --strict SHA256SUMS",
-                        'release.py" published --version "$VERSION" --list "$LIST"'):
-            with self.subTest(command=command):
-                self.assertIn(command, runs)
-        self.assertNotIn("--ignore-missing", WORKFLOW.read_text(encoding="utf-8"))
-        self.assertEqual(self.jobs["verify"]["steps"][-1]["env"]["SUMS"], "${{ needs.publish.outputs.sums }}")
+    def _step(self, job: str, name: str, tools: dict[str, str], folder: Path, **env: str) -> tuple[int, list[str]]:
+        """Run one step in ``folder``. ``tools`` are stand-ins; each call they get is one line of the answer."""
+        step = next(s for s in self.jobs[job]["steps"] if s["name"] == name)
+        bin_dir = folder / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        for tool, script in tools.items():
+            path = bin_dir / tool
+            path.write_text(f'#!/bin/bash\necho "{tool} $*" >> "$CALLS"\n{script}\n', encoding="utf-8")
+            path.chmod(0o755)
+        calls = folder / "calls"
+        calls.write_text("", encoding="utf-8")
+        values = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", CALLS=str(calls), RUNNER_TEMP=str(folder),
+                      GITHUB_WORKSPACE=str(ROOT), GITHUB_OUTPUT=str(folder / "output"), GITHUB_REPOSITORY="o/r",
+                      GITHUB_ACTOR="a", GH_TOKEN="t", IMAGE="ghcr.io/o/r", **env)
+        done = subprocess.run(["bash", "-c", step["run"]], cwd=folder, env=values, capture_output=True, text=True,
+                              check=False)
+        return done.returncode, calls.read_text(encoding="utf-8").splitlines()
 
-    def test_the_published_checksums_cover_exactly_the_uploaded_files(self):
-        steps = {s["name"]: s.get("run", "") for s in self.jobs["publish"]["steps"]}
-        sums = steps["Write the checksums of the published files"]
-        for name in ("prks-$VERSION-source.tar.gz", "prks-$VERSION.tar.gz", "image-digest.txt",
-                     "prks-runtime-amd64.spdx.json", "prks-runtime-arm64.spdx.json"):
-            self.assertIn(f'/{name}"', sums[:sums.index('cd "$out"')])
-        self.assertIn('sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"', sums)
-        create = steps["Create the tag and the GitHub Release with the tested files"]
-        self.assertIn('cd "$RUNNER_TEMP/published"', create)
-        self.assertIn('"${flags[@]}" -- *', create)
+    def _verify_image(self, *, architecture: str = "arm64", unsigned: str = "none") -> tuple[int, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            smoke = Path(tmp) / "scripts/ci/runtime_smoke.sh"
+            smoke.parent.mkdir(parents=True)
+            smoke.write_text('echo "smoke $1" >> "$CALLS"\n', encoding="utf-8")
+            return self._step("verify", "Verify the list, the image, their provenance and a fresh start", {
+                "docker": 'case "$*" in login*) cat > /dev/null ;; *RepoDigests*) echo "ghcr.io/o/r@sha256:list" ;; '
+                          '*Architecture*) echo "$ARCHITECTURE" ;; esac',
+                "gh": '[[ "$*" != *"$UNSIGNED"* ]]'}, Path(tmp), LIST="sha256:list", MANIFEST="sha256:arm",
+                PROCESSOR="arm64", ARCHITECTURE=architecture, UNSIGNED=unsigned)
+
+    def test_the_published_list_and_image_start_only_with_their_provenance_and_processor(self):
+        code, calls = self._verify_image()
+        self.assertEqual(code, 0)
+        for call in ("gh attestation verify oci://ghcr.io/o/r@sha256:list --repo o/r",
+                     "gh attestation verify oci://ghcr.io/o/r@sha256:arm --repo o/r",
+                     "docker pull ghcr.io/o/r@sha256:list"):
+            self.assertIn(call, calls)
+        self.assertEqual(calls[-1], "smoke ghcr.io/o/r@sha256:list")
+        for change in ({"architecture": "amd64"}, {"unsigned": "sha256:list"}, {"unsigned": "sha256:arm"}):
+            with self.subTest(change):
+                code, calls = self._verify_image(**change)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("smoke ghcr.io/o/r@sha256:list", calls)
+
+    def test_the_release_gets_exactly_the_tested_files_and_they_are_verified(self):
+        index = "sha256:" + "3" * 64
+        names = set(release.published_files("1.0.0"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            contents = {"files": ["prks-1.0.0-source.tar.gz", "prks-1.0.0.tar.gz", "SHA256SUMS"],
+                        "list": ["image-digest.txt", "prks-image-list.oci.tar", "release-notes.md", "SHA256SUMS"],
+                        "sbom": ["prks-runtime-amd64.spdx.json", "prks-runtime-arm64.spdx.json"]}
+            for part, files in contents.items():
+                (folder / part).mkdir()
+                for name in files:
+                    (folder / part / name).write_text(index if name == "image-digest.txt" else name, encoding="utf-8")
+            code, _ = self._step("publish", "Write the checksums of the published files", {}, folder,
+                                 VERSION="1.0.0", LIST=index)
+            self.assertEqual(code, 0)
+            sums = (folder / "output").read_text(encoding="utf-8").strip().removeprefix("sums=")
+            uploaded = folder / "uploaded"
+            uploaded.mkdir()
+            code, _ = self._step("publish", "Create the tag and the GitHub Release with the tested files", {
+                "gh": 'if [[ "$2" == create ]]; then while [[ "$1" != -- ]]; do shift; done; shift; '
+                      'cp -- "$@" "$RUNNER_TEMP/uploaded/"; fi'},
+                folder, SHA=HEAD, TAG="v1.0.0", PRERELEASE="false")
+            self.assertEqual(code, 0)
+            self.assertEqual({path.name for path in uploaded.iterdir()}, names | {"SHA256SUMS"})
+
+            def verify(unsigned: str = "none", commit: str = HEAD) -> tuple[int, list[str]]:
+                shutil.rmtree(folder / "published")
+                return self._step("verify", "Verify the release files and their provenance", {
+                    "gh": 'case "$1" in release) cp -r "$RUNNER_TEMP/uploaded" "$RUNNER_TEMP/published" ;; '
+                          'attestation) [[ "$3" != "$UNSIGNED" ]] ;; api) echo "$COMMIT" ;; esac'},
+                    folder, TAG="v1.0.0", SUMS=sums, SHA=HEAD, VERSION="1.0.0", LIST=index, UNSIGNED=unsigned,
+                    COMMIT=commit)
+
+            code, calls = verify()
+            self.assertEqual(code, 0)
+            attested = {call.split()[3] for call in calls if call.startswith("gh attestation verify")}
+            self.assertEqual(attested, names - {"image-digest.txt"})
+            for name in sorted(attested):
+                with self.subTest(unsigned=name):
+                    self.assertNotEqual(verify(unsigned=name)[0], 0)
+            self.assertNotEqual(verify(commit=OTHER)[0], 0)
+            (uploaded / "extra.txt").write_text("extra", encoding="utf-8")
+            self.assertNotEqual(verify()[0], 0)
+            (uploaded / "extra.txt").unlink()
+            (uploaded / "prks-1.0.0.tar.gz").write_text("other", encoding="utf-8")
+            self.assertNotEqual(verify()[0], 0)
+
+    def test_verify_reads_the_checksums_of_the_publish_job(self):
+        self.assertEqual(self.jobs["verify"]["steps"][-1]["env"]["SUMS"], "${{ needs.publish.outputs.sums }}")
 
     def test_the_runnable_archive_comes_from_the_built_image_and_is_checked_on_the_tested_one(self):
         steps = self.jobs["build"]["steps"]
