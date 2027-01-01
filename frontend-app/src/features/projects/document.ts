@@ -14,13 +14,20 @@ import {
 const AT_ONCE = 4
 const DEEPEST = 6
 
-/** A link to a place in a PDF, or a web address: the parts of a plain text that are more than text. */
-const LINKED = /(\[\[pdf:[^\]|]+(?:\|[^\]]*)?\]\]|https?:\/\/[^\s<>[\]`*]+)/
+const PDF_LINK = /(\[\[pdf:[^\]|]+(?:\|[^\]]*)?\]\])/
+/** A web address, without the signs after it that belong to the sentence. */
+const ADDRESS = /((?<![\w/.])(?:https?:\/\/|www\.)(?:[^\s<>()[\]`]|\([^\s<>()[\]`]*\)|\[[^\s<>()[\]`]*\])*(?:[^\s<>()[\]`*.,:;!?'"]|\([^\s<>()[\]`]*\)|\[[^\s<>()[\]`]*\]))/i
+
+/** One line of plain text as Markdown that looks the same. */
+const plainLine = (text: string) => text.split(ADDRESS).map((part, at) => {
+  if (at % 2 === 0) return escapeMarkdown(part)
+  return /^www/i.test(part) ? `[${escapeMarkdown(part)}](<http://${part}>)` : `<${part}>`
+}).join('')
 
 /** A plain text of the project as Markdown that looks the same. */
 const written = (text: string) => text.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n\s*/).map((paragraph) => paragraph.split('\n')
-  .map((line) => line.trim().split(LINKED).map((part, at) => (at % 2 ? part : escapeMarkdown(part))).join('')).join('  \n')).join('\n\n')
-const oneLine = (text: string) => escapeMarkdown(text.replace(/\s+/g, ' ').trim())
+  .map((line) => line.trim().split(PDF_LINK).map((part, at) => (at % 2 ? part : plainLine(part))).join('')).join('  \n')).join('\n\n')
+const oneLine = (text: string) => plainLine(text.replace(/\s+/g, ' ').trim())
 const heading = (level: number, text: string) => `${'#'.repeat(Math.min(level, DEEPEST))} ${oneLine(text)}`
 const label = (text: string) => `**${oneLine(text)}**`
 
@@ -30,6 +37,8 @@ const SPAN = '(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[^])*?(?<!`)\\1(?!`)'
 const FOOTNOTE = new RegExp(`${SPAN}|\\[\\^([^\\]\\s]+)\\]`, 'g')
 const LABEL = '\\[((?:\\\\[^]|[^\\[\\]\\\\^])(?:\\\\[^]|[^\\[\\]\\\\])*)\\]'
 const DEFINED = new RegExp(`^${LABEL}:`)
+/** The address or the title of a short name, on a line after the name. */
+const GOES_ON = /^(?:<[^<>]*>|[^\s<]\S*)?[ \t]*(?:"[^"]*"|'[^']*'|\([^()]*\))?[ \t]*$/
 /** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
 const NAMED = new RegExp(`${SPAN}|\\[\\[[^\\]]*\\]\\]|(?<!\\\\)${LABEL}(\\[\\]|:)?`, 'g')
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -49,34 +58,28 @@ function underlined(paragraph: readonly string[], line: string): [boxes: string,
  */
 export function noteUnder(text: string, level: number, name: string): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
-  // The two lines after the text say if a code sample or a comment is still open there.
-  const { code, continued } = noteLines((at) => (at < lines.length ? lines[at] : at === lines.length ? '' : 'x'), lines.length + 1)
+  const { code, continued } = noteLines((at) => lines[at], lines.length - 1)
   const deeper = (signs: number) => '#'.repeat(Math.min(signs + level, DEEPEST))
   const out: string[] = []
   const names = new Set<string>()
   let paragraph = 0
+  /** Whether all lines of the paragraph so far give addresses for short names. */
+  let defining = false
   lines.forEach((line, at) => {
     const boxes = code[at] ? '' : BOXES.exec(line)![0]
     const rest = line.slice(boxes.length)
     if (!continued[at]) paragraph = out.length
     const signs = continued[at] ? /^(=+|-+)[ \t]*$/.exec(rest)?.[1] : undefined
+    const defined = code[at] || (continued[at] && !defining) ? undefined : DEFINED.exec(rest)?.[1]
+    if (defined) names.add(nameKey(defined))
+    defining = !!defined || (!!continued[at] && defining && GOES_ON.test(rest))
     const title = signs ? underlined(out.slice(paragraph), line) : null
     if (title) out.splice(paragraph, out.length, `${title[0]}${deeper(signs!.startsWith('=') ? 1 : 2)} ${title[1]}`)
     else if (code[at] || continued[at]) out.push(line)
     else {
-      const defined = DEFINED.exec(rest)?.[1]
-      if (defined) names.add(nameKey(defined))
       out.push(boxes + rest.replace(/^#{1,6}(?=[ \t]|$)/, (found) => deeper(found.length)))
     }
   })
-  if (code[lines.length + 1]) {
-    let inside = lines.length
-    while (code[inside - 1]) inside -= 1
-    const opening = lines[inside - 1] ?? ''
-    const fence = /^[ \t]*(?:`{3,}|~{3,})/.exec(opening)?.[0]
-    const tag = /^[ \t]*<(pre|script|style|textarea)\b/i.exec(opening)?.[1]
-    out.push(fence ?? (tag ? `</${tag}>` : '-->'))
-  }
   const inCode = noteLines((at) => out[at], out.length - 1).code
   const outsideCode = (all: string, pattern: RegExp, write: (...found: string[]) => string) => {
     let line = 0
@@ -157,7 +160,7 @@ export async function projectDocument(project: ProjectDetail, signal: AbortSigna
     // The pages of a file that was replaced are not those of the file that PRKS has now.
     const pages = passage.source_state === 'current' && passage.asset_primary && passage.asset_state === 'active'
       ? { pageIndex: first, lastPageIndex: last }
-      : { page: [...new Set([from || String(first + 1), to || String(last + 1)])].join('–') }
+      : { page: [...new Set([from || String(first + 1), to || String(last + 1)])].join('–'), pageCounted: !from || !to }
     const source = cite({ text: passage.title, oldTitle: passage.work_title, work: passage.work_id, ...pages })
     return [`${written(passage.quote)}\n\n${source}`.replace(/^/gm, '> '), ...(note ? [written(note)] : [])].join('\n\n')
   }

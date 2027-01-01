@@ -1,4 +1,4 @@
-import { codeLines } from '../../note-markdown/code-blocks'
+import { codeLines, noteLines } from '../../note-markdown/code-blocks'
 import { mapInlines, plain, type Block, type Inline } from './model'
 import { readNoteHtml } from './read-html'
 
@@ -18,6 +18,8 @@ export interface NoteLink {
   readonly lastPageIndex?: number
   /** The printed page or pages, when the PDF that PRKS has now cannot tell them. */
   readonly page?: string
+  /** Whether `page` counts pages of the PDF, as it has no printed ones. */
+  readonly pageCounted?: boolean
   /** A moment in a video or a recording, such as 12:34. */
   readonly time?: string
 }
@@ -68,7 +70,31 @@ export function readNote(source: DocumentSource): ReadNote {
     if (inline.kind === 'picture') pictures.add(inline.src)
     return [inline]
   })
-  return { marked: read.map((part) => part.marked).join('\n\n'), word, links, blocks, pictures: [...pictures] }
+  return { marked: read.map((part) => closed(part.marked)).join('\n\n'), word, links, blocks, pictures: [...pictures] }
+}
+
+/** Elements whose text is no HTML until their end, also when Markdown ended them before. */
+const SWALLOWS = ['style', 'script', 'textarea', 'title', 'iframe', 'noframes', 'noembed', 'xmp']
+
+/** The text with an end for a code sample or HTML that would take in what follows it. */
+function closed(text: string): string {
+  const lines = text.split('\n')
+  // The two lines after the text say if a code sample or a comment is still open there.
+  const { code } = noteLines((at) => (at < lines.length ? lines[at] : at === lines.length ? '' : 'x'), lines.length + 1)
+  let out = text
+  if (code[lines.length + 1]) {
+    let inside = lines.length
+    while (code[inside - 1]) inside -= 1
+    const opening = lines[inside - 1] ?? ''
+    const fence = /^[ \t]*(?:`{3,}|~{3,})/.exec(opening)?.[0]
+    const tag = /^[ \t]*<(pre|script|style|textarea)\b/i.exec(opening)?.[1]
+    out += `\n${fence ?? (tag ? `</${tag}>` : '-->')}`
+  }
+  if (!out.includes('<')) return out
+  const next = 'prksnext'
+  if (window.prksRenderNoteMarkdown?.(`${out}\n\n${next}`).includes(`<p>${next}</p>`) !== false) return out
+  const names = SWALLOWS.filter((name) => out.toLowerCase().includes(`<${name}`))
+  return [out, '', '<!-- -->', ...names.map((name) => `\n<${name}></${name}>`)].join('\n')
 }
 
 function readPart(source: NotePart, secret: string, word: RegExp, links: NoteLink[]): { marked: string, blocks: Block[] } {

@@ -25,6 +25,7 @@ interface Place {
   readonly pageIndex?: number
   readonly lastPageIndex?: number
   readonly page?: string
+  readonly pageCounted?: boolean
   readonly time?: string
 }
 
@@ -73,8 +74,8 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const open = new Map(links.flatMap((link) => (link.annotation && !link.work ? [[placeKey(link), link] as const] : [])))
   const found = await readEach(open.keys(), signal, (key) => placeOfAnnotation(open.get(key)!.annotation!, open.get(key)!.file, signal))
   const places = links.map((link): Place | null => {
-    const { work, pageIndex, lastPageIndex, page, time } = link
-    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(lastPageIndex == null ? {} : { lastPageIndex }), ...(page ? { page } : {}), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
+    const { work, pageIndex, lastPageIndex, page, pageCounted, time } = link
+    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(lastPageIndex == null ? {} : { lastPageIndex }), ...(page ? { page, pageCounted } : {}), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
   })
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
   const items = new Map<string, CslItem>()
@@ -90,6 +91,7 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const counted = new Set<string>()
   const targets = places.map((place): Target | null => {
     if (!place || !items.has(place.work)) return null
+    if (place.page && place.pageCounted) counted.add(place.work)
     if (place.page) return { work: place.work, page: place.page }
     if (place.pageIndex == null) return { work: place.work, ...(place.time ? { time: place.time } : {}) }
     const printed = [...new Set([place.pageIndex, place.lastPageIndex ?? place.pageIndex])].map((index) => {

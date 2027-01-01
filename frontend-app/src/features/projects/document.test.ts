@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectDetail, ProjectLink } from '../../api/projects'
+import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
+import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?raw'
+import { renderNoteMarkdown } from '../../note-markdown/render'
 import type { NoteText } from '../notes/records'
 import { noteUnder, projectDocument } from './document'
 import { NOW, detail } from './test-support/page'
@@ -39,6 +42,14 @@ async function text(over: object): Promise<string> {
   return source.parts.map((part) => part.text).join('\n\n')
 }
 
+for (const source of [purifySource, sanitizeSource]) new Function(source).call(window)
+async function render(notes: string): Promise<HTMLElement> {
+  const page = document.createElement('div')
+  page.innerHTML = renderNoteMarkdown(await text({ questions: [], purpose: notes }))
+  page.querySelector('p')!.remove()
+  return page
+}
+
 describe('projectDocument', () => {
   it('has the questions as headings in the order of the page, one level deeper for each level', async () => {
     const written = await text({
@@ -65,13 +76,36 @@ describe('projectDocument', () => {
   it('writes a passage as a quote with the pages of the file, or the ones it was taken from', async () => {
     const source = await projectDocument(project({
       questions: [question('RQ-1', 'Why?')],
-      links: [link('passage', 'PS-1', 'x', {}, passage()), link('passage', 'PS-2', 'y', {}, passage({ source_state: 'replaced' }))],
+      links: [
+        link('passage', 'PS-1', 'x', {}, passage()), link('passage', 'PS-2', 'y', {}, passage({ source_state: 'replaced' })),
+        link('passage', 'PS-3', 'z', {}, passage({ source_state: 'replaced', page_label_end: '' })),
+      ],
     }), signal)
     const [part] = source.parts
     expect(part!.text).toContain('> The sea  \n> rises.\n> \n> [[@0]]')
     expect(part!.link('@0')).toMatchObject({ work: 'W-1', pageIndex: 11, lastPageIndex: 12 })
     expect(part!.link('@1')).toMatchObject({ work: 'W-1', page: 'x–xi' })
+    expect(part!.link('@1')).toMatchObject({ pageCounted: false })
     expect(part!.link('@1').pageIndex).toBeUndefined()
+    expect(part!.link('@2')).toMatchObject({ page: 'x–13', pageCounted: true })
+  })
+
+  it.each([
+    'Observation\n---\nConclusion', 'A\n===', 'A\n=\nB', '--', 'A\n- - -', '***', '[^1]: note', 'a[^1]', '[a]: /b', '[ ] x', '1) a', '<!-- a', '$$a$$', 'a_b@example.org',
+  ])('keeps the text of a plain field: %j', async (plain) => {
+    const shown = await render(plain)
+    expect(shown.querySelectorAll('h1, h2, hr, li, button, em, strong, table, .prks-note-math')).toHaveLength(0)
+    expect(shown.textContent!.replace(/\s+/g, '')).toBe(plain.replace(/\s+/g, ''))
+  })
+
+  it.each([
+    ['See [https://x.example/a] now', 'https://x.example/a'], ['https://x.example/?e[]=2', 'https://x.example/?e%5B%5D=2'],
+    ['(https://x.example/A_(b)_c).', 'https://x.example/A_(b)_c'], ['*https://x.example/a*b*, c', 'https://x.example/a*b'],
+    ['www.x.example/a_b_.', 'http://www.x.example/a_b_'],
+  ])('links a web address up to its end: %j', async (plain, href) => {
+    const shown = await render(plain)
+    expect(shown.textContent!.trim()).toBe(plain)
+    expect(shown.querySelector('a')!.getAttribute('href')).toBe(href)
   })
 
   it('puts a linked note once, below its question, and names a note that is gone', async () => {
@@ -138,9 +172,8 @@ describe('noteUnder', () => {
       '![Chart][n2-Fig] [fig][n2-fig] [Fig][n2-Fig] [x](y) [fig](z) [[fig]] `[fig]` [other]\n\n[n2-fig]: /a.png\n\n    [fig]: code')
   })
 
-  it.each([
-    ['a\n\n~~~~\ncode', '~~~~'], ['```js', '```'], ['a\n\n<!-- b\n\nc', '-->'], ['<pre>\na', '</pre>'],
-  ])('closes what is still open at the end: %j', (open, end) => {
-    expect(noteUnder(open, 2, 'n1')).toBe(`${open}\n${end}`)
+  it('finds the short names in lines that follow each other', () => {
+    expect(noteUnder('[A] [B] [C]\n\n[A]: /a\n"Title"\n[B]:\n/b\n> [C]: /c\n\ntext\n[D]: d', 2, 'n2')).toBe(
+      '[A][n2-A] [B][n2-B] [C][n2-C]\n\n[n2-A]: /a\n"Title"\n[n2-B]:\n/b\n> [n2-C]: /c\n\ntext\n[D]: d')
   })
 })

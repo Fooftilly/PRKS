@@ -389,6 +389,22 @@ describe('a document of several texts', () => {
     title: 'Project', style: '', parts: texts.map((text, at) => ({ text, link: () => (at ? { text: '', work: 'W-1', page: 'x–xi' } : { text: '', work: 'W-1', pageIndex: 11, lastPageIndex: 12 }) })),
   }, signal)
 
+  it.each([
+    'a\n\n~~~~\ncode', '```js', 'a\n\n<!-- b\n\nc', '<pre>\na', '> <!-- hidden', '- <!--\n  hidden', '> <style>\n> a', 'a <textarea> b', '> <!-- a\n\nb --> c',
+  ])('shows what follows a text that leaves something open: %j', async (open) => {
+    await saveNote(await both(open, 'Second [[x]]'), { format: 'md', style: 'apa', bibliography: true }, signal)
+    const page = document.createElement('div')
+    page.innerHTML = renderNoteMarkdown(await saved.at(-1)!.blob.text())
+    expect([...page.querySelectorAll('p')].map((part) => part.textContent)).toContain('Second (Čolić, 1999, pp. x–xi)')
+    expect([...page.querySelectorAll('h1')].at(-1)!.textContent).toBe('Bibliography')
+  })
+
+  it('says that a page which the link gives counts the pages of the PDF', async () => {
+    const link = (pageCounted: boolean) => checkNote({ title: 'P', style: '', parts: [{ text: '[[x]]', link: () => ({ text: '', work: 'W-1', page: '12', pageCounted }) }] }, signal)
+    expect((await link(true)).references.countedPages).toEqual(['Shores & Tides'])
+    expect((await link(false)).references.countedPages).toEqual([])
+  })
+
   it('reads each text alone and cites for all of them, with the pages of each', async () => {
     await saveNote(await both('<!-- open\n\n[[x]]', 'Second [[x]]\n\n| a |'), { format: 'md', style: 'apa', bibliography: true }, signal)
     const first = await saved.at(-1)!.blob.text()
