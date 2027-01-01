@@ -269,8 +269,9 @@ class PictureSize(BaseModel):
 
     width: int = Field(description="Pixels, with the picture upright and before the turn of its page.")
     height: int
-    tile: int = Field(description="The width and height of a tile. The last one of a row or column can be smaller.")
-    levels: int = Field(description="Level 0 has the full size, and each next one half of it, rounded up.")
+    tile: int = Field(description="The width of a tile. The last one of a row can be smaller.")
+    tile_height: int = Field(description="The height of a tile. The last one of a column can be smaller.")
+    scales: list[int] = Field(description="How many times smaller than the full size each level is, from level 0 on. Each side is rounded up.")
     frames: int = Field(description="The pictures that the file holds. PRKS shows the first one.")
     place: Literal["none", "held", "unknown"] = Field(description="Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.")
     has_copy: bool = Field(description="``/picture/copy`` gives the shown picture without the place. False when the original holds none, or has a side of more than 65,500 pixels.")

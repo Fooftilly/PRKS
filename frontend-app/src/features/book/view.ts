@@ -230,13 +230,20 @@ export class BookView {
     if (!first || !last) return null
     const range = document.createRange()
     range.setStart(first.shown, Math.min(start - first.start, first.shown.length))
-    range.setEnd(last.shown, Math.min(end - last.start, last.shown.length))
+    const drawing = section.drawings.get(last.shown)
+    if (drawing) range.setEndAfter(drawing)
+    else range.setEnd(last.shown, Math.min(end - last.start, last.shown.length))
     return range
   }
 
   /** The character at a point of the page's tree. */
-  private characterAt(node: Node, inside: number): number {
+  private characterAt(node: Node, inside: number, end: boolean): number {
     const pieces = this.section!.pieces
+    for (const [text, drawing] of this.section!.drawings) {
+      if (!drawing.contains(node)) continue
+      const piece = pieces.find(({ shown }) => shown === text)!
+      return end ? piece.end : piece.start
+    }
     const own = node.nodeType === Node.TEXT_NODE ? pieces.find(({ shown }) => shown === node) : null
     if (own) return own.start + inside
     const point = document.createRange()
@@ -258,9 +265,9 @@ export class BookView {
     const [range] = selection.getComposedRanges?.({ shadowRoots: [this.root] }) ?? []
     const { shown } = this.section
     if (!range || range.collapsed || !shown.contains(range.startContainer) || !this.book.contains(range.endContainer)) return null
-    const start = this.characterAt(range.startContainer, range.startOffset)
+    const start = this.characterAt(range.startContainer, range.startOffset, false)
     // A triple click ends before the first letter of the next paragraph.
-    const end = shown.contains(range.endContainer) ? this.characterAt(range.endContainer, range.endOffset) : this.section.text.length
+    const end = shown.contains(range.endContainer) ? this.characterAt(range.endContainer, range.endOffset, true) : this.section.text.length
     return start < end ? { start, end } : null
   }
 

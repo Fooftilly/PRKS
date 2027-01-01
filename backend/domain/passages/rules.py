@@ -20,6 +20,8 @@ RECTS_MAX = 500
 COORDINATE_MAX = 1_000_000.0
 DETAIL_BYTES_MAX = 4000
 SECTION_CHARS_MAX = 1_000_000_000
+# PRKS opens no e-book with more (`MAX_SECTIONS` of `backend/media/epub.py`).
+SECTIONS_MAX = 2000
 PLACE_TEXT_MAX = 500
 # One Asset's Passages stay one bounded read.
 PASSAGES_PER_ASSET_MAX = 5000
