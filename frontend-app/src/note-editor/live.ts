@@ -1,7 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { StateEffect, type EditorState, type Extension, type Line, type Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import type { SyntaxNode } from './syntax'
+import { longFormulasOf, type SyntaxNode } from './syntax'
 
 /** Shows a piece of Markdown in `place` as the preview does. */
 export type ShowPiece = (place: HTMLElement, markdown: string) => void
@@ -110,11 +110,14 @@ const SPANS: Readonly<Record<string, string>> = {
 class Drawing {
   private readonly ranges: Range<Decoration>[] = []
   private readonly lines = new Map<number, Set<string>>()
+  private readonly formulas: readonly Span[]
 
   constructor(
     private readonly state: EditorState, private readonly touched: readonly Span[],
     private readonly round: number, private readonly show: ShowPiece,
-  ) {}
+  ) {
+    this.formulas = longFormulasOf(state)
+  }
 
   private isTouched(from: number, to: number): boolean {
     return this.touched.some((span) => span.from <= to && span.to >= from)
@@ -153,6 +156,8 @@ class Drawing {
   draw(node: SyntaxNode, within: Span): boolean {
     const { name, from, to } = node
     const { doc } = this.state
+    const formula = this.formulas.find((each) => from >= each.from && from < each.to)
+    if (formula) return to > formula.to
     const line = doc.lineAt(from)
     if (PIECES.has(name)) return this.drawPiece(node, line)
     if (SPANS[name]) {

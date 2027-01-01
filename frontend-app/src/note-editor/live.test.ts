@@ -40,6 +40,25 @@ describe('Live', () => {
     expect(editor.value()).toBe(`${text}\n`)
   })
 
+  it.each([
+    '$$\na \\\\ b\n$$', '$$\n*a*\n\n- b\n# c\n$$', 'so $$a\n**b** \\\\$$ it', '> $$\n> \\{ x\n> $$', '$$\na\n=\n`b`\n$$',
+  ])('shows the formula %j as it is written', (formula) => {
+    start(`${formula}\n\n**end**\n`)
+    expect(lines().slice(0, -3).join('\n').replace(/^> ?/, '')).toBe(formula.replace(/^> ?/, ''))
+    expect(lines().at(-2)).toBe('end')
+  })
+
+  it('knows a formula as soon as its end is written, and only there', () => {
+    start('$$\n\n**a**\n\n')
+    expect(lines()[2]).toBe('a')
+    editor.codemirror.replaceRange('$$', { line: 4, ch: 0 })
+    expect(lines()[2]).toBe('**a**')
+    editor.value('`$$`\n**a**\n`$$`\n')
+    expect(lines()[1]).toBe('a')
+    editor.value('x $$ y\n\n**a** $$ z\n')
+    expect(lines()[2]).toBe('a $$ z')
+  })
+
   it('shows the marks of what the caret is at, and hides them behind it', () => {
     start('one **two** and *three* [[x]]')
     caret(0, 6)

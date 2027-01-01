@@ -1,8 +1,8 @@
 import { Language, defineLanguageFacet, ensureSyntaxTree, languageDataProp, syntaxTree } from '@codemirror/language'
-import type { EditorState, Extension, Range } from '@codemirror/state'
+import type { EditorState, Extension, Range, Text } from '@codemirror/state'
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view'
 import { GFM, parser as commonmark, type MarkdownConfig } from '@lezer/markdown'
-import { INLINE_FORMULA, MARKED_WORDS } from '../note-markdown/formulas'
+import { INLINE_FORMULA, LONG_FORMULA, MARKED_WORDS } from '../note-markdown/formulas'
 import type { MarkedFormat, NoteFormat } from './types'
 
 /** For each text that is read: how far a closing bracket was looked for, and where the first one stands. */
@@ -103,6 +103,33 @@ export function codeBlockAt(state: EditorState, at: number): SyntaxNode | null {
 export function isLinkAt(state: EditorState, at: number): boolean {
   for (const node of around(state, at, 1)) if (isLink(node, state) || node.name === 'URL') return true
   return false
+}
+
+const longFormulas = new WeakMap<Text, { tree: unknown; found: readonly { from: number; to: number }[] }>()
+
+/**
+ * The formulas over several lines, as the preview finds them. They are no nodes: the parser keeps what it has read of
+ * the lines above, so a closing mark that is written later would not change them.
+ */
+export function longFormulasOf(state: EditorState): readonly { from: number; to: number }[] {
+  const tree = syntaxTree(state)
+  const known = longFormulas.get(state.doc)
+  if (known?.tree === tree) return known.found
+  const found: { from: number; to: number }[] = []
+  const text = state.doc.toString()
+  const formula = new RegExp(LONG_FORMULA, 'g')
+  for (let match = formula.exec(text); match; match = formula.exec(text)) {
+    const from = match.index
+    const to = formula.lastIndex
+    const inText = !/^(?:Escape|InlineCode|FencedCode|CodeText|CodeBlock)$/.test(tree.resolveInner(from, 1).name)
+    // An empty line ends a formula that stands between words.
+    const isWhole = !/\n[ \t]*\n/.test(match[0]) ||
+      (/^[\s>]*$/.test(text.slice(state.doc.lineAt(from).from, from)) && /^[ \t]*$/.test(text.slice(to, state.doc.lineAt(to).to)))
+    if (!inText || !isWhole) formula.lastIndex = from + 1
+    else if (match[0].includes('\n')) found.push({ from, to })
+  }
+  longFormulas.set(state.doc, { tree, found })
+  return found
 }
 
 const FORMATS: Readonly<Record<string, NoteFormat>> = {
