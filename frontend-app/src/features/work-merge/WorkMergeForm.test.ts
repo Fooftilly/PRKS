@@ -221,6 +221,7 @@ describe('Merge dialog', () => {
     await flush()
     expect(cancel).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.projects.all() })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: prksQueryKeys.mapPlaces.all() })
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({
       target_work_id: TARGET.id,

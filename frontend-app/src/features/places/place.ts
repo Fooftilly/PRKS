@@ -46,8 +46,9 @@ export function clock(time: number): string {
   return hours ? `${hours}:${parts.join(':')}` : parts.join(':').replace(/^0/, '')
 }
 
-/** What the place is called in a text. `pageLabel` is the printed number of the page, `region` the number of the region. */
-export function placeLabel(place: SourcePlace, pageLabel = '', region = 0): string {
+/** What the place is called in a text. `pageLabel` is the printed number of the page, `region` the number of the region, or the name of a place on a map. */
+export function placeLabel(place: SourcePlace, pageLabel = '', region: number | string = 0): string {
+  if (typeof region === 'string') return region
   if (place.kind === 'page' && place.region) {
     return region ? t('places.region', { page: pageLabel || place.page, number: region }) : t('places.someRegion', { page: place.page })
   }

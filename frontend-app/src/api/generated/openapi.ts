@@ -660,6 +660,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                kind: string;
+                region_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Let a place on a map lead to a file, a person, a concept or a project */
+        put: operations["addPlaceLink"];
+        post?: never;
+        /** Take a link from a place on a map; removing it again changes nothing */
+        delete: operations["removePlaceLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/regions/{region_id}/same": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                region_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say that two places on maps are the same one, or that a place is no other
+         * @description Places that are the same have the links of all of them.
+         */
+        put: operations["putSamePlace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/transcription": {
         parameters: {
             query?: never;
@@ -1399,6 +1445,23 @@ export interface paths {
         put?: never;
         /** Sign out: revoke the presented session */
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/map-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The places on maps, those that lead to one record, or the same place on other maps */
+        get: operations["listMapPlaces"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6846,6 +6909,40 @@ export interface components {
              */
             name: string;
         };
+        MapPlace: {
+            /** Comment */
+            comment: string;
+            /** Name */
+            name: string;
+            /**
+             * Number
+             * @description The number of the place on its page.
+             */
+            number: number;
+            /**
+             * Page
+             * @description The page of the map that has the place, from 1.
+             */
+            page: number;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Title
+             * @description The title of the map.
+             */
+            title: string;
+            /** Work Id */
+            work_id: string;
+        };
+        MapPlaces: {
+            /** Places */
+            places: components["schemas"]["MapPlace"][];
+            /**
+             * Total
+             * @description How many there are. More than ``places`` has when ``limit`` cut them.
+             */
+            total: number;
+        };
         /** @description ``GET /api/works/{id}/pdf-materialization``: whether the PDF bytes hold the current set. */
         Materialization: {
             /** Canonical Annotation Set Revision */
@@ -8841,22 +8938,42 @@ export interface components {
             /** Id */
             id: string;
             /**
+             * Links
+             * @description The records that the place leads to.
+             */
+            links: components["schemas"]["PlaceLink"][];
+            /**
+             * Name
+             * @description Not empty for a place on a map.
+             */
+            name: string;
+            /**
              * Number
              * @description The number on the page. It never changes.
              */
             number: number;
             /**
              * Points
-             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.
+             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points, a ``point`` one.
              */
             points: number[];
             /** Revision */
             revision: number;
             /**
+             * Same
+             * @description The first of the same place on other maps. All of them have the same links.
+             */
+            same: components["schemas"]["PlaceElsewhere"][];
+            /**
+             * Same Total
+             * @description How many there are. `listMapPlaces` has the rest.
+             */
+            same_total: number;
+            /**
              * Shape
              * @enum {string}
              */
-            shape: "rect" | "free";
+            shape: "rect" | "free" | "point";
         };
         /** @description What a viewer needs to ask for the tiles of a picture. */
         PictureSize: {
@@ -8990,6 +9107,37 @@ export interface components {
              * @description The account that made the change. The server refuses it for another one.
              */
             user_id: string;
+        };
+        /** @description A place, and the map that it is on. */
+        PlaceElsewhere: {
+            /** Name */
+            name: string;
+            /**
+             * Page
+             * @description The page of the map that has the place, from 1.
+             */
+            page: number;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Title
+             * @description The title of the map.
+             */
+            title: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description A record that a place on a map leads to. */
+        PlaceLink: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "work" | "person" | "concept" | "project";
+            /** Title */
+            title: string;
         };
         /** @description A site the Owner added. */
         PlayerSite: {
@@ -10689,12 +10837,12 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "REGION_CHANGED" | "TOO_MANY_REGIONS";
+            code: "REGION_CHANGED" | "TOO_MANY_REGIONS" | "TOO_MANY_LINKS" | "TOO_MUCH_REGION_TEXT";
             /** Error */
             error: string;
             /**
              * Pages
-             * @description Left out for `TOO_MANY_REGIONS`.
+             * @description Only for `REGION_CHANGED`.
              * @default null
              */
             pages?: components["schemas"]["AnsweredPage"][] | null;
@@ -10709,8 +10857,14 @@ export interface components {
             /** Comment */
             comment: string;
             /**
+             * Name
+             * @description A region with a name is a place on a map. A ``point`` needs one.
+             * @default
+             */
+            name?: string;
+            /**
              * Points
-             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.
+             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points, a ``point`` one.
              */
             points: number[];
             /**
@@ -10722,7 +10876,7 @@ export interface components {
              * Shape
              * @enum {string}
              */
-            shape: "rect" | "free";
+            shape: "rect" | "free" | "point";
         };
         RenamePasskeyRequest: {
             /**
@@ -10859,6 +11013,14 @@ export interface components {
             revision: number;
             /** Role Type */
             role_type: string;
+        };
+        /** @description PUT /api/assets/{id}/regions/{id}/same. */
+        SamePlace: {
+            /**
+             * Region Id
+             * @description A place that is the same one, or null when no other is.
+             */
+            region_id: string | null;
         };
         /** @description The outside source a Work's PDF was taken from, as it stated it that day. */
         SavedFrom: {
@@ -11005,7 +11167,13 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "highlights" | "copy_place" | "archive";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "highlights" | "copy_place" | "archive" | "place" | "region";
+            /**
+             * Region Id
+             * @description The region with the words, for a ``place`` or a ``region``.
+             * @default null
+             */
+            region_id?: string | null;
             /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``highlights``.
@@ -13274,6 +13442,8 @@ export type LookedUpWord = components['schemas']['LookedUpWord'];
 export type LookupRequest = components['schemas']['LookupRequest'];
 export type LookupResult = components['schemas']['LookupResult'];
 export type LookupService = components['schemas']['LookupService'];
+export type MapPlace = components['schemas']['MapPlace'];
+export type MapPlaces = components['schemas']['MapPlaces'];
 export type Materialization = components['schemas']['Materialization'];
 export type MaterializationStale = components['schemas']['MaterializationStale'];
 export type Member = components['schemas']['Member'];
@@ -13406,6 +13576,8 @@ export type PinnedRecord = components['schemas']['PinnedRecord'];
 export type Pins = components['schemas']['Pins'];
 export type PinsUpdated = components['schemas']['PinsUpdated'];
 export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
+export type PlaceElsewhere = components['schemas']['PlaceElsewhere'];
+export type PlaceLink = components['schemas']['PlaceLink'];
 export type PlayerSite = components['schemas']['PlayerSite'];
 export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
 export type PlayerSiteCheck = components['schemas']['PlayerSiteCheck'];
@@ -13499,6 +13671,7 @@ export type RoleAddRequest = components['schemas']['RoleAddRequest'];
 export type RoleCreditRequest = components['schemas']['RoleCreditRequest'];
 export type RoleDone = components['schemas']['RoleDone'];
 export type RoleScope = components['schemas']['RoleScope'];
+export type SamePlace = components['schemas']['SamePlace'];
 export type SavedFrom = components['schemas']['SavedFrom'];
 export type SavedView = components['schemas']['SavedView'];
 export type SavedViewCreateRequest = components['schemas']['SavedViewCreateRequest'];
@@ -16037,7 +16210,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16108,6 +16281,185 @@ export interface operations {
                     "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    addPlaceLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                kind: string;
+                region_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pages of this map as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAnswer"];
+                };
+            };
+            /** @description The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The picture has no such place, or the Library no such record. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    removePlaceLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                kind: string;
+                region_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pages of this map as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAnswer"];
+                };
+            };
+            /** @description The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The picture has no such place, or the Library no such record. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    putSamePlace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                region_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SamePlace"];
+            };
+        };
+        responses: {
+            /** @description The pages of this map as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAnswer"];
+                };
+            };
+            /** @description The kind or the id is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The picture has no such place, or the Library no such record. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
@@ -18393,6 +18745,47 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    listMapPlaces: {
+        parameters: {
+            query?: {
+                /** @description The record, or the region of the place, with ``kind``. */
+                id?: string;
+                /** @description ``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name. */
+                kind?: string;
+                /** @description The most places to answer; 2000 without it, and never more. */
+                limit?: string;
+                /** @description How many places to leave out at the start; none without it. */
+                offset?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The places. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapPlaces"];
+                };
+            };
+            /** @description An unknown kind, no id, or a limit or an offset that is not possible. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listMembers: {

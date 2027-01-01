@@ -12,10 +12,11 @@ PictureFormat = Literal["jpg", "png", "webp", "gif", "bmp", "tif", "avif", "heic
 Turn = Literal[0, 90, 180, 270]
 
 
-RegionShape = Literal["rect", "free"]
-Points = Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=4, max_length=1000)]
+RegionShape = Literal["rect", "free", "point"]
+PlaceTarget = Literal["work", "person", "concept", "project"]
+Points = Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=2, max_length=1000)]
 _POINTS = ("x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A "
-           "``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.")
+           "``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points, a ``point`` one.")
 
 
 class RegionDraft(BaseModel):
@@ -26,8 +27,51 @@ class RegionDraft(BaseModel):
     shape: RegionShape
     points: Points = Field(description=_POINTS)
     color: Color
+    name: str = Field(default="", max_length=200, description="A region with a name is a place on a map. A ``point`` needs one.")
     comment: str = Field(max_length=5000)
     revision: Optional[int] = Field(description="The revision of the region that this one replaces, or null for a new region.")
+
+
+class PlaceLink(BaseModel):
+    """A record that a place on a map leads to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: PlaceTarget
+    id: str
+    title: str
+
+
+class PlaceElsewhere(BaseModel):
+    """A place, and the map that it is on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    work_id: str
+    title: str = Field(description="The title of the map.")
+    page: int = Field(description="The page of the map that has the place, from 1.")
+
+
+class MapPlace(PlaceElsewhere):
+    number: int = Field(description="The number of the place on its page.")
+    comment: str
+
+
+class MapPlaces(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    places: list[MapPlace]
+    total: int = Field(description="How many there are. More than ``places`` has when ``limit`` cut them.")
+
+
+class SamePlace(BaseModel):
+    """PUT /api/assets/{id}/regions/{id}/same."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    region_id: Optional[str] = Field(description="A place that is the same one, or null when no other is.")
 
 
 class PictureRegion(BaseModel):
@@ -40,8 +84,12 @@ class PictureRegion(BaseModel):
     shape: RegionShape
     points: Points = Field(description=_POINTS)
     color: Color
+    name: str = Field(description="Not empty for a place on a map.")
     comment: str
     revision: int
+    links: list[PlaceLink] = Field(description="The records that the place leads to.")
+    same: list[PlaceElsewhere] = Field(description="The first of the same place on other maps. All of them have the same links.")
+    same_total: int = Field(description="How many there are. `listMapPlaces` has the rest.")
 
 
 class _Page(BaseModel):
@@ -122,8 +170,8 @@ class RegionConflict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     error: str
-    code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS"]
-    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Left out for `TOO_MANY_REGIONS`.")
+    code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS", "TOO_MANY_LINKS", "TOO_MUCH_REGION_TEXT"]
+    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Only for `REGION_CHANGED`.")
 
 
 class TranscriptionDraft(BaseModel):

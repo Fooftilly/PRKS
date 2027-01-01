@@ -24,8 +24,8 @@ export interface ShownVideo {
 
 /** The same for the pages of a source of pictures. */
 export interface ShownPages {
-  /** The open page, with the region that is selected on it and its number. */
-  place(): { readonly place: PagePlace; readonly region: number }
+  /** The open page, with the region that is selected on it and its number, or its name when it is a place on a map. */
+  place(): { readonly place: PagePlace; readonly region: number | string }
   show(place: PagePlace): void
 }
 
@@ -175,7 +175,7 @@ export function openPlaces(tabId: string): OpenPlace[] {
     const shown = pictures.get(pane(owner)!)
     if (shown) {
       const { place, region } = shown.place()
-      return [{ workId, title, place, label: placeLabel(place, '', region), icon: place.region ? 'square-dashed' : 'file' }]
+      return [{ workId, title, place, label: placeLabel(place, '', region), icon: !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' }]
     }
     const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []

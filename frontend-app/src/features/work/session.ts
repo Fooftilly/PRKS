@@ -11,8 +11,9 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
-import { takeFoundInText } from '../note-mentions/jump'
+import { takeFoundInText, takeFoundRegion } from '../note-mentions/jump'
 import type { EditOwner } from '../detail-edit-leave'
+import { foundRegion } from '../pictures/map-places'
 import { takePlaceOnOpen } from '../places/open'
 import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
 import type { WorkMainSurfaceModel } from './main-surface'
@@ -95,9 +96,12 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   // A web page can be a video of a site that the Owner added: the surface decides when it knows the sites.
   const file = surface?.kind === 'video' || surface?.kind === 'audio' || (surface?.kind === 'empty' && surface.webPage) ? 'video'
     : surface?.kind === 'pictures' ? 'pictures' : surface?.hasFile ? 'pdf' : 'other'
-  const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
+  const tabId = String(owner.tabId ?? '')
+  const linked = availability === 'ready' && surface ? takePlaceOnOpen(workId, tabId, file) : null
+  const marked = surface?.kind === 'pictures' ? takeFoundRegion(workId, tabId) : null
+  const place = linked ?? (marked && foundRegion(surface?.pictures?.pages ?? [], marked))
   const written = surface?.kind === 'audio' ? 'transcript' : surface?.kind === 'pictures' ? 'transcription' : null
-  const found = place === null && written ? takeFoundInText(written, workId, String(owner.tabId ?? '')) : null
+  const found = place === null && written ? takeFoundInText(written, workId, tabId) : null
   const painted = presentRouteSurface({
     owner,
     host: input.host,

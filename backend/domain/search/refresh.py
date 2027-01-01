@@ -5,7 +5,7 @@ Manifestation's override, else the Work's), its free-text author credit, the
 names and aliases of the people credited on it (Work-scoped roles and those
 of its primary Manifestation, the credits SQLite searches), its displayed
 abstract, the user's summary, its bibliographic details, its Tags with their
-aliases and its Research Note. The Private Note is not searched, as on
+aliases, the names and comments of the regions and places on its pictures and its Research Note. The Private Note is not searched, as on
 SQLite.
 
 Commands that change any of those inputs, ``rebuild-derived`` and the repair
@@ -74,6 +74,11 @@ _SOURCE: LiteralString = """
          coalesce(m.title, w.title) AS title,
          prks.work_details(m.subtitle, m.journal, m.publisher, m.location, m.year, m.isbn, m.doi,
                            concat_ws(E'\\n', nullif(m.archive_name, ''), nullif(m.archive_collection, '')), (
+           SELECT string_agg(concat_ws(E'\\n', nullif(r.name, ''), nullif(r.comment, '')), E'\\n' ORDER BY r.name = '', r.number, r.id)
+           FROM prks.assets a
+           JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
+           WHERE a.library_id = m.library_id AND a.manifestation_id = m.id
+         ), (
            SELECT string_agg(label, E'\\n' ORDER BY label COLLATE "C")
            FROM (
              SELECT t.name AS label
@@ -215,7 +220,7 @@ SELECT %(library_id)s, %(work_id)s,
        prks.work_search_text(%(title)s, %(author_text)s, details, %(abstract)s, '', %(notes)s),
        prks.work_search_phrases(%(title)s, '', %(author_text)s, details, %(abstract)s, '', %(notes)s)
 FROM prks.work_details(NULL, %(journal)s, %(publisher)s, %(location)s, %(year)s, %(isbn)s, %(doi)s,
-                       concat_ws(E'\\n', nullif(%(archive_name)s, ''), nullif(%(archive_collection)s, '')), NULL) AS details
+                       concat_ws(E'\\n', nullif(%(archive_name)s, ''), nullif(%(archive_collection)s, '')), NULL, NULL) AS details
 """
 # The bibliographic fields prks.work_details reads.
 DETAIL_FIELDS = ("journal", "publisher", "location", "year", "isbn", "doi", "archive_name", "archive_collection")

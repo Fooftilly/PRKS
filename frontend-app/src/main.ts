@@ -48,6 +48,7 @@ import { registerHighlightsPanelBridge } from './features/highlights/session'
 import { registerPdfLinks } from './features/passages/linked-text'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
+import { registerMapPlaces } from './features/pictures/map-places'
 import { registerNoteMentions } from './features/note-mentions/register'
 import { registerPlaces } from './features/places/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
@@ -131,6 +132,7 @@ registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerSavedPassageBridge(window)
 registerNoteMentions(window)
+registerMapPlaces(window)
 registerPlaces(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)

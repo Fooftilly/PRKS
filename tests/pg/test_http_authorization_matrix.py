@@ -115,6 +115,10 @@ ROWS: tuple[Row, ...] = (
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32, {
         "shape": "rect", "points": [0, 0, 1, 1], "color": "#ffcd45", "comment": "", "revision": None}, allowed=(404,)),
     Row("pictures", EDIT, "DELETE", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "?revision=1", allowed=(404,)),
+    Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "/links/work/{work}", {}, allowed=(404,)),
+    Row("pictures", EDIT, "DELETE", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "/links/work/{work}", allowed=(404,)),
+    Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "/same", {"region_id": None}, allowed=(404,)),
+    Row("pictures", READ, "GET", "/api/map-places?kind=work&id={work}"),
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/transcription", {"text": "a", "revision": 0}, allowed=(404,)),
     Row("pictures", READ, "GET", "/api/works/{work}/transcriptions?pages=none"),
     Row("pictures", EDIT, "PUT", "/api/works/{work}/pages", {"base": [], "pages": []}, allowed=(400,)),

@@ -140,11 +140,12 @@ END;
 
 -- Whether a normalized text holds one part of a query: a word, as `needle`
 -- finds it anywhere or `word` as full text, or a quoted phrase in one line.
+-- A tsvector holds less than 1 MB, so the full text is that of the start only.
 CREATE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[]) RETURNS boolean
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
 BEGIN ATOMIC
   SELECT coalesce(CASE WHEN phrase IS NULL
-    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word
+    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(s, 100000))) @@ word
     ELSE EXISTS (SELECT 1 FROM string_to_table(s, E'\n') AS line WHERE prks.search_phrase(line) LIKE ANY (phrase)) END,
     false);
 END;
@@ -165,14 +166,14 @@ END;
 -- spaces for "-" and "_", because a query breaks there. A DOI is stored as
 -- typed, so its label or address goes first.
 CREATE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text,
-                                  isbn text, doi text, archive text, tags text) RETURNS text
+                                  isbn text, doi text, archive text, marks text, tags text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT left(concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
+  SELECT concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
                         nullif(location, ''), nullif(year, ''), nullif(isbn, ''),
                         nullif(nullif(replace(isbn, '-', ''), isbn), ''), nullif(name, ''),
                         nullif(nullif(translate(name, '-_', '  '), name), ''), nullif(archive, ''),
-                        nullif(tags, '')), 50000)
+                        nullif(tags, ''), nullif(marks, ''))
   FROM (SELECT regexp_replace(doi, '^\s*(https?://(dx\.)?doi\.org/|doi:\s*)', '', 'i') AS name) bare;
 END;
 
@@ -188,7 +189,7 @@ BEGIN ATOMIC
   SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
       || setweight(to_tsvector('prks.prks_search'::regconfig,
                                prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
-      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(details, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(summary, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');

@@ -15,6 +15,12 @@ describe('where the search found a file', () => {
     expect(searchMatches({ matches: [match('isbn', isbn)] }, '9780195117899')[0]!.parts).toEqual([{ text: isbn, hit: true }])
   })
 
+  it('shows the part of a long comment that holds the word', () => {
+    const [fact] = searchMatches({ matches: [match('region', `${'Ships wait. '.repeat(40)}Quarantine is written last.`)] }, 'quarantine')
+    expect(fact!.parts.filter((part) => part.hit)).toEqual([{ text: 'Quarantine', hit: true }])
+    expect(fact!.parts.map((part) => part.text).join('').length).toBeLessThan(210)
+  })
+
   it('names each field, the alias of a tag, and a long text without its text', () => {
     const facts = searchMatches({ matches: [
       match('journal', 'Mind'), match('tag', 'consciousness', 'awareness'), match('abstract'), match('pdf'), match('later'),

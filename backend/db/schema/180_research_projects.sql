@@ -144,3 +144,34 @@ CREATE INDEX research_project_links_argument ON prks.research_project_links (lib
   WHERE argument_id IS NOT NULL;
 CREATE INDEX research_project_links_linked_question ON prks.research_project_links (library_id, linked_question_id)
   WHERE linked_question_id IS NOT NULL;
+
+-- The records that a place on a map leads to (#2372). Each region of a place
+-- that is on several maps has all the links, so that a map can be deleted
+-- without them. `backend/domain/works/map_places.py` owns this table.
+CREATE TABLE prks.place_links (
+  library_id text        NOT NULL,
+  id         text        PRIMARY KEY CHECK (id ~ '^PK-[0-9A-F]{32}$'),
+  region_id  text        NOT NULL,
+  work_id    text,
+  person_id  text,
+  concept_id text,
+  project_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT place_links_target_check CHECK (num_nonnulls(work_id, person_id, concept_id, project_id) = 1),
+  CONSTRAINT place_links_target_key UNIQUE NULLS NOT DISTINCT (region_id, work_id, person_id, concept_id, project_id),
+  CONSTRAINT place_links_region_fkey FOREIGN KEY (library_id, region_id)
+    REFERENCES prks.picture_regions (library_id, id) ON DELETE CASCADE,
+  CONSTRAINT place_links_work_fkey FOREIGN KEY (library_id, work_id)
+    REFERENCES prks.works (library_id, id) ON DELETE CASCADE,
+  CONSTRAINT place_links_person_fkey FOREIGN KEY (library_id, person_id)
+    REFERENCES prks.persons (library_id, id) ON DELETE CASCADE,
+  CONSTRAINT place_links_concept_fkey FOREIGN KEY (library_id, concept_id)
+    REFERENCES prks.concepts (library_id, id) ON DELETE CASCADE,
+  CONSTRAINT place_links_project_fkey FOREIGN KEY (library_id, project_id)
+    REFERENCES prks.research_projects (library_id, id) ON DELETE CASCADE
+);
+CREATE INDEX place_links_region ON prks.place_links (library_id, region_id);
+CREATE INDEX place_links_work ON prks.place_links (library_id, work_id) WHERE work_id IS NOT NULL;
+CREATE INDEX place_links_person ON prks.place_links (library_id, person_id) WHERE person_id IS NOT NULL;
+CREATE INDEX place_links_concept ON prks.place_links (library_id, concept_id) WHERE concept_id IS NOT NULL;
+CREATE INDEX place_links_project ON prks.place_links (library_id, project_id) WHERE project_id IS NOT NULL;

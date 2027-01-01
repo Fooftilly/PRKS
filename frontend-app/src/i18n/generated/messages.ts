@@ -2402,6 +2402,42 @@ export interface MessageParams {
   'pictures.pageOf': { count: string | number; page: string | number }
   'pictures.pages': never
   'pictures.panel': never
+  'pictures.place.add': never
+  'pictures.place.alsoOn': { map: string | number; place: string | number }
+  'pictures.place.delete': never
+  'pictures.place.deleteMessage': never
+  'pictures.place.deleteOf': { name: string | number }
+  'pictures.place.deleteTitle': { name: string | number }
+  'pictures.place.edit': { name: string | number }
+  'pictures.place.hintKeys': never
+  'pictures.place.hintPoint': never
+  'pictures.place.insert': { name: string | number }
+  'pictures.place.link': never
+  'pictures.place.linkTitle': { name: string | number }
+  'pictures.place.links': { name: string | number }
+  'pictures.place.more': { count: number }
+  'pictures.place.move': never
+  'pictures.place.name': never
+  'pictures.place.named': { comment: string | number; name: string | number; number: string | number }
+  'pictures.place.new': never
+  'pictures.place.noName': never
+  'pictures.place.noOther': never
+  'pictures.place.notLinked': never
+  'pictures.place.notRead': never
+  'pictures.place.note': never
+  'pictures.place.now': { left: string | number; top: string | number }
+  'pictures.place.numbered': { name: string | number; number: string | number }
+  'pictures.place.onMap': { map: string | number; page: string | number }
+  'pictures.place.onMaps': never
+  'pictures.place.part': never
+  'pictures.place.point': never
+  'pictures.place.project': never
+  'pictures.place.same': never
+  'pictures.place.sameTitle': { name: string | number }
+  'pictures.place.title': never
+  'pictures.place.unlink': { name: string | number; record: string | number }
+  'pictures.place.unlinkTitle': never
+  'pictures.place.where': { map: string | number; number: string | number; page: string | number }
   'pictures.placeChecking': never
   'pictures.placeHeld': never
   'pictures.placeHeldInFile': never
@@ -3117,7 +3153,9 @@ export interface MessageParams {
   'search.match.location': never
   'search.match.notes': never
   'search.match.pdf': never
+  'search.match.place': never
   'search.match.publisher': never
+  'search.match.region': never
   'search.match.subtitle': never
   'search.match.summary': never
   'search.match.tag': never

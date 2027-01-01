@@ -396,6 +396,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         body={"shape": "rect", "points": [0, 0, 1, 1], "color": "#5eead4", "comment": "", "revision": 1}),
     "DELETE /api/assets/{asset_id}/regions/{region_id}": Case(
         path={"asset_id": "@picture", "region_id": "@picture.region"}, query={"revision": "1"}),
+    "PUT /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": Case(
+        path={"asset_id": "@picture", "region_id": "@picture.place", "kind": "person", "target_id": "@person"}, body={}),
+    "DELETE /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": Case(
+        path={"asset_id": "@picture", "region_id": "@picture.place", "kind": "person", "target_id": "@person"}),
+    "PUT /api/assets/{asset_id}/regions/{region_id}/same": Case(
+        path={"asset_id": "@picture", "region_id": "@picture.place"}, body={"region_id": "@picture.twin"}),
     "PUT /api/assets/{asset_id}/transcription": Case(path={"asset_id": "@picture"}, body={"text": "Other", "revision": 1}),
     "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, query={"pages": "@picture"}, shows="@picture.name"),
     "PUT /api/works/{work_id}/pages": Case(path={"work_id": "@picture.work"}, body={
@@ -598,6 +604,10 @@ CASES.update({
     "GET /api/folders": (
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
+    "GET /api/map-places": (Case(query={"kind": "person", "id": "@picture.person"}, shows="@picture.name"),
+                            Case(query={"kind": "place", "id": "@picture.place"}, shows="@picture.twin",
+                                 setup=_link("PUT", "/api/assets/@picture/regions/@picture.place/same", {"region_id": "@picture.twin"})),
+                            Case(shows="@picture.name")),
     "GET /api/highlights": (
         Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
         Case(query={"q": "@pdfwork.name"}, shows="@pdfwork.annotation"),
@@ -657,6 +667,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
         for name in ("body.op_id", "body.device_id", "body.entity_id")},
     "GET /api/projects/references": {"query.type": "the record type vocabulary"},
+    "GET /api/map-places": {"query.kind": "the record type vocabulary"},
+    "PUT /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {"path.kind": "the record type vocabulary"},
+    "DELETE /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {"path.kind": "the record type vocabulary"},
     "POST /api/backups/bring-back": {
         "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
                              "tests/pg/test_bring_back.py"},
@@ -823,6 +836,16 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "Picture not found"), "path.region_id": (409, "REGION_CHANGED")},
     "DELETE /api/assets/{asset_id}/regions/{region_id}": {
         "path.asset_id": (404, "Picture not found"), "path.region_id": (200, None)},
+    "PUT /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {
+        "path.asset_id": (404, "Place not found"), "path.region_id": (404, "Place not found"),
+        "path.target_id": (404, "The Library has no such record.")},
+    "DELETE /api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {
+        "path.asset_id": (404, "Place not found"), "path.region_id": (404, "Place not found"),
+        "path.target_id": (200, None)},
+    "PUT /api/assets/{asset_id}/regions/{region_id}/same": {
+        "path.asset_id": (404, "Place not found"), "path.region_id": (404, "Place not found"),
+        "body.region_id": (404, "The Library has no such record.")},
+    "GET /api/map-places": {"query.id": (200, None)},
     "PUT /api/assets/{asset_id}/transcription": {"path.asset_id": (404, "Picture not found")},
     "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found"), "query.pages": (200, None)},
     "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
@@ -1053,7 +1076,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
     "/api/dictionaries": ("",), "/api/dictionaries/word": ("?text=Xlib",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/highlights": ("", "?q=Xlib", "?search=!h%20Xlib"), "/api/search/notes": ("?q=Xlib", "?q=!n%20Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
+    "/api/highlights": ("", "?q=Xlib", "?search=!h%20Xlib"), "/api/search/notes": ("?q=Xlib", "?q=!n%20Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/map-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
@@ -1294,6 +1317,12 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["region"] = generate("RG")
         self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made['region']}",
                 {"shape": "rect", "points": [0, 0, 0.5, 0.5], "color": "#ffcd45", "comment": made["name"], "revision": None})
+        made["person"] = self.make(side, "person")["id"]
+        for key, at in (("place", 0.6), ("twin", 0.8)):
+            made[key] = generate("RG")
+            self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made[key]}",
+                    {"shape": "point", "points": [at, at], "color": "#ffcd45", "name": made["name"], "comment": "", "revision": None})
+        self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made['twin']}/links/person/{made['person']}", {})
         self.ok(side, "PUT", f"/api/assets/{made['id']}/transcription", {"text": made["name"], "revision": 0})
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:

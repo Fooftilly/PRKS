@@ -130,11 +130,16 @@ export function openClassicPage(): ClassicContext {
   return page.prksGetTabContext('main')
 }
 
-/** Leaves the page after its last storage write: a late one would be data of the next test. */
+const requestsWait = () => Object.values(window.prksRequestCoordinatorSnapshot?.()?.current ?? {}).some((count) => Number(count) > 0)
+
+/** Leaves the page after its last request and storage write: a late one would belong to the next test. */
 export async function closeClassicPage(): Promise<void> {
   page.prksDestroyAllTabContexts()
+  // A read that was refused is sent again after a pause. A 404 ends it, and is not kept for the next test.
+  answers.clear()
+  reachable = true
   do await new Promise((resolve) => setImmediate(resolve))
-  while (storageTurns > 0)
+  while (storageTurns > 0 || requestsWait())
 }
 
 /** The last request that the coordinator handed to Vue, after it rendered `hash`. */

@@ -5,7 +5,7 @@ import { withBrokenWords } from './broken-words'
 import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
-export const FOUND_FIELDS = ['pdf', 'transcript', 'transcription', 'notes'] as const
+export const FOUND_FIELDS = ['pdf', 'transcript', 'transcription', 'place', 'region', 'notes'] as const
 export type FoundField = (typeof FOUND_FIELDS)[number]
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
@@ -13,6 +13,8 @@ export interface FoundPlace {
   readonly ownerId: string
   readonly field: FoundField
   readonly texts: readonly string[]
+  /** The part of a picture, for a `place` or a `region`. */
+  readonly region?: string
 }
 
 /** The other spellings that the server's search finds for a text: Serbian Cyrillic in Latin, "đ" and "dj" for each other. */
@@ -42,10 +44,21 @@ export function textsToFind(query: string): string[] {
 /** For the link of a result, as JSON. None when the title or another detail holds the words. */
 export function foundPlace(work: SearchResultRow, query: string): string | undefined {
   const matches = Array.isArray(work.matches) ? work.matches as SearchMatch[] : []
-  const field = matches.map((match) => match.field).find((name): name is FoundField => (FOUND_FIELDS as readonly string[]).includes(name))
+  const match = matches.find(({ field: name }) => (FOUND_FIELDS as readonly string[]).includes(name))
+  const field = match?.field as FoundField | undefined
   const texts = field ? textsToFind(textToFindIn(query, field)) : []
   if (!field || !texts.length || typeof work.id !== 'string') return undefined
-  return JSON.stringify({ ownerId: work.id, field, texts } satisfies FoundPlace)
+  return JSON.stringify({ ownerId: work.id, field, texts, ...(match?.region_id ? { region: match.region_id } : {}) } satisfies FoundPlace)
+}
+
+/** Which of `pages` holds what the search found best: the first one of these. */
+export function foundOn(pages: readonly string[], wanted: readonly string[]): number {
+  let best: { readonly at: number; readonly rank: number } | null = null
+  for (const [at, page] of pages.entries()) {
+    const found = rankOn(page, wanted)
+    if (found && (!best || found.rank < best.rank)) best = { at, rank: found.rank }
+  }
+  return best?.at ?? -1
 }
 
 const keysOf = (text: string) => text.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameFilterKey).filter(Boolean)

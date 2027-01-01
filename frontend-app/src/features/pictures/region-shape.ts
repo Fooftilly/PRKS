@@ -126,6 +126,19 @@ export function sizedBy(m: Matrix, region: RegionShape, by: Point): RegionShape 
   })
 }
 
+/** A point of the picture at a point of the screen. */
+export function pointAt(m: Matrix, at: Point): RegionShape {
+  const { x, y } = inPicture(m, at)
+  return { shape: 'point', points: [clamp(x), clamp(y)] }
+}
+
+/** What the viewer shows of a region. A point has no size of its own. */
+export function boxAround(regions: readonly RegionShape[]): Box {
+  const { left, top, right, bottom } = boxOf(regions.flatMap(pointsOf))
+  const more = right - left || bottom - top ? 0 : 0.04
+  return { left: left - more, top: top - more, right: right + more, bottom: bottom + more }
+}
+
 /** A rectangle in the middle of what the pane shows of the picture. */
 export function rectInView(m: Matrix, view: { readonly width: number; readonly height: number }): RegionShape {
   const picture = screenBox(m, { shape: 'rect', points: [0, 0, 1, 1] })
