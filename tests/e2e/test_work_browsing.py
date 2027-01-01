@@ -1378,7 +1378,7 @@ class CardMenuTests(unittest.TestCase):
             expect(card.locator(".status-badge")).to_have_text("Completed")
             page.evaluate("async () => { await prksSync.settled(5000); prksNavigate('#/folders'); }")
             shelf = page.locator(f".prks-folder-library [data-folder-id='{folder}'] .prks-folder-shelf")
-            expect(shelf).to_have_attribute("title", re.compile(rf"^\d+ files: {number} completed, \d+ not started$"))
+            expect(shelf).to_have_attribute("title", f"90 files: {number} completed, {90 - number} not started")
             page.evaluate("route => { prksNavigate(route); }", "#/folders/" + folder)
             self.cards.first.wait_for()
 

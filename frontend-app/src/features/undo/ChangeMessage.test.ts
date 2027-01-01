@@ -213,8 +213,9 @@ describe('files that the user finished', () => {
   it('show the start of a very long title', async () => {
     target.prksWorksWithStatus = async () => [{ id: 'A', title: 'word '.repeat(10_000), status: 'Planned' }]
     await finish(['A'])
-    expect(shown().text()).toMatch(/^Finished[word ]+… is on your shelf\. 1 of 1 file is read/)
-    expect(shown().text().length).toBeLessThan(200)
+    const title = /^Finished([word ]+)… is on your shelf\. 1 of 1 file is read/.exec(shown().text())![1]!
+    expect(title.length).toBeGreaterThan(60)
+    expect(title.length).toBeLessThan(100)
   })
 
   it('take the place of the message before them at once, with nothing said of the old change', async () => {
@@ -266,6 +267,22 @@ describe('files that the user finished', () => {
     tell(library)
     await vi.advanceTimersByTimeAsync(60)
     expect(shown().exists()).toBe(false)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toBe('')
+  })
+
+  it('are not on the shelf again while an undo runs', async () => {
+    let [tell, write] = [(_files: unknown) => {}, (_rows: unknown) => {}]
+    target.prksWorksWithStatus = () => new Promise((resolve) => { tell = resolve })
+    saved.mockImplementationOnce(() => new Promise((resolve) => { write = resolve as typeof write }))
+    await finish(['A'])
+    button().element.click()
+    await vi.advanceTimersByTimeAsync(0)
+    tell(library)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(shown().text()).not.toContain('on your shelf')
+    write([{ op_id: 'undo' }])
+    await vi.advanceTimersByTimeAsync(60)
+    expect(shown().text()).toBe('Undone: 1 file is now Completed')
   })
 
   it('drop the book once, also when animations come back', async () => {

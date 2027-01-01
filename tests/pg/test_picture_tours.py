@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Optional
 from unittest import mock
 
@@ -64,7 +65,18 @@ class TourTests(PicturesTestCase):
         self.ok(self.arrange(self.work, shown, [{"asset_id": one, "turn": 0} for one in (self.first, self.third)]))
         self.assertEqual(self.state()["tours"][0]["steps"], steps)
         self.ok(self.put(tour, *steps, self.step(self.third), revision=1))
+        again = self.put(tour, *steps, self.step(self.third), self.step(self.second), revision=2)
+        self.assertIn("does not have", self.refused(again, 400)["error"])
         self.assertIn("does not have", self.refused(self.put(generate("PT"), self.step(self.second)), 400)["error"])
+
+    def test_the_tours_of_a_source_have_a_size_limit_together(self) -> None:
+        tour, step = generate("PT"), self.step(self.first)
+        with mock.patch.object(picture_tours, "SOURCE_MAX", 2 * len(json.dumps([step])) + 50):
+            self.ok(self.put(tour, step))
+            self.ok(self.put(generate("PT"), step))
+            self.assertEqual(self.refused(self.put(generate("PT"), step), 409)["code"], "TOO_MANY_TOURS")
+            self.assertEqual(self.refused(self.put(tour, {**step, "note": "a" * 100}, revision=1), 409)["code"], "TOO_MANY_TOURS")
+            self.ok(self.put(tour, {**step, "note": "a"}, revision=1))
 
     def test_what_is_refused(self) -> None:
         tour = generate("PT")

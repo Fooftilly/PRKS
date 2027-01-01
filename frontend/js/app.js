@@ -1661,8 +1661,9 @@ async function prksWithoutChangedStatusCounts(rows, ops) {
     const works = new Set(prksUnsentStatusChanges(ops).map(op => op.entity_id));
     if (!works.size || !rows.some(row => row && row.status_counts !== undefined)) return rows;
     const held = await Promise.all([...works].map(id => prksOfflinePeekEntity('work', id).catch(() => null)));
-    const folders = new Set(held.map(work => work && work.folder_id));
-    const unknown = [...folders].some(id => !id);
+    const folders = new Set(held.map(work => work ? work.folder_id : undefined));
+    // null is a Work without a Folder; without the field, its Folder is not known.
+    const unknown = folders.has(undefined);
     return rows.map(row => {
         if (!row || row.status_counts === undefined || (!unknown && !folders.has(row.id))) return row;
         const { status_counts: _counts, ...rest } = row;

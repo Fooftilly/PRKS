@@ -196,6 +196,16 @@ async function aRefusedReadThenOfflineEditsTheCachedSet() {
     }
 }
 
+async function theCachedSetOfAnotherMainFileIsNoBase() {
+    const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+    changeElsewhere(world, [highlight('a', 'of the file before')], { path: '/api/assets/AS-0/content' });
+    connect('offline');
+    await settle();
+    assert.ok(!world.runtime.annotationBaseReady);
+    assert.equal(world.viewer.enabled, false);
+    assert.equal(world.viewer.text('a'), 'first');
+}
+
 async function aNewerCachedSetIsShownBeforeItIsEdited() {
     for (const shows of [true, false]) {
         const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
@@ -1002,6 +1012,7 @@ void run('Work PDF catch-up', [
     aFailedFirstReadIsTriedAgain,
     anAnswerWithoutASetIsNoBase,
     aRefusedReadThenOfflineEditsTheCachedSet,
+    theCachedSetOfAnotherMainFileIsNoBase,
     aNewerCachedSetIsShownBeforeItIsEdited,
     anOfflineAnswerThatComesLateDoesNotEndTheEditingOnline,
     anUnreadableQueueKeepsTheCachedSetReadOnly,

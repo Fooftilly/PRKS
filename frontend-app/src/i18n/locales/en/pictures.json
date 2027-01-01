@@ -219,6 +219,7 @@
   "compare": {
     "with": "Compare with another picture",
     "samePages": "Another page of this file",
+    "noList": "PRKS could not get the list of your other files. Check the connection.",
     "noOther": "There is no other picture yet. Add a page, or a file with pictures.",
     "notRead": "PRKS could not get the other file. Check the connection.",
     "title": "Compare two pictures",
