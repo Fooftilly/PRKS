@@ -156,11 +156,11 @@ class BookTests(_Reader):
         from playwright.sync_api import expect
 
         page = self.open()
-        last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><section class="notes" epub:type="endnotes"><ol><li epub:type="endnote">A far note.</li></ol></section><p>The very end.</p>\n\n  ')
+        last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><section class="notes" epub:type="endnotes"><ol><li epub:type="endnote">A far note.</li></ol></section><p class="sized"><img src="../images/map.jpg" alt="" width="24" height="16"/><img src="../images/map.jpg" alt="" height="16"/><img class="wide" src="../images/map.jpg" alt="" width="24"/></p><p>The very end.</p>\n\n  ')
         self.add(epub_files.book(files={
             "OEBPS/text/two.xhtml": last.replace("<body>", '<body class="edition book" style="padding: 3em !important">'),
             "OEBPS/style/book.css": (
-                "aside, .notes { display: none !important } .notes li { visibility: hidden }"
+                ".wide { width: 4em } aside, .notes { display: none !important } .notes li { visibility: hidden }"
                 "body { margin: 9em; font-size: 40px } body.edition { margin: 7em !important; font-size: 30px !important }"
                 " .edition .alternate { display: none !important } .edition.book .alternate { display: block }"
                 " body.edition > p { font-style: italic }"),
@@ -173,6 +173,11 @@ class BookTests(_Reader):
         expect(self.text.get_by_text("Another edition.")).to_be_hidden()
         expect(self.text.get_by_text("A far note.")).to_be_visible()
         expect(self.text.get_by_text("A far note.")).to_have_css("display", "list-item")
+        self.assertEqual(self.text.locator(".sized").evaluate("""one => {
+            const letter = parseFloat(getComputedStyle(one).fontSize)
+            const [width, height, styled] = [...one.querySelectorAll('img')].map(image => image.getBoundingClientRect())
+            return [width.width / letter, height.height / letter, styled.width / letter].map(size => Math.round(size * 10) / 10)
+        }"""), [1.5, 1, 4])
         # Only what the styles show is found.
         page.locator("[data-book-search]").click()
         field = page.get_by_role("searchbox")

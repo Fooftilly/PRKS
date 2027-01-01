@@ -26774,6 +26774,18 @@
               }
             }
           },
+          "307": {
+            "description": "The cover is a page that stays at a library, and has no small copy yet: the address that fetches it.",
+            "headers": {
+              "Location": {
+                "description": "`/api/assets/{asset_id}/iiif-picture/small?turn=\u2026`",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
           },
@@ -35796,6 +35808,17 @@
               }
             ],
             "description": "For a sound file or a video."
+          },
+          "reading_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the signed-in user stopped in a sound file or a video. Null when they did not play it."
           }
         },
         "required": [
@@ -35809,7 +35832,8 @@
           "passages",
           "made",
           "may_be_main",
-          "recording"
+          "recording",
+          "reading_place"
         ],
         "type": "object"
       },

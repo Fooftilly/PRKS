@@ -7924,6 +7924,8 @@ export interface components {
              * @description Passages from it. They go with it.
              */
             passages: number;
+            /** @description Where the signed-in user stopped in a sound file or a video. Null when they did not play it. */
+            reading_place: components["schemas"]["ReadingPlace"] | null;
             /** @description For a sound file or a video. */
             recording: components["schemas"]["Recording"] | null;
             /**
@@ -28988,6 +28990,15 @@ export interface operations {
                     "image/png": string;
                     "image/webp": string;
                 };
+            };
+            /** @description The cover is a page that stays at a library, and has no small copy yet: the address that fetches it. */
+            307: {
+                headers: {
+                    /** @description `/api/assets/{asset_id}/iiif-picture/small?turn=…` */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
