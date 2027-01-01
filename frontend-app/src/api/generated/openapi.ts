@@ -7040,6 +7040,11 @@ export interface components {
             /** Name */
             name: string;
             /**
+             * Number
+             * @description The number of the place on its page.
+             */
+            number: number;
+            /**
              * Page
              * @description The page of the map that has the place, from 1.
              */
