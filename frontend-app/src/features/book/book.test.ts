@@ -375,7 +375,7 @@ it('goes to a place that was asked for while the book was still coming', async (
   vi.spyOn(http, 'prksApiDownload').mockReturnValue(new Promise((resolve) => { arrive = resolve }) as never)
   const owner = { tabId: 'T', generation: 1, setResource() {}, getResource: () => null }
   const box = mount(WorkBookPane, {
-    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null } }, attachTo: document.body,
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' } }, attachTo: document.body,
     global: { provide: { [detailEditOwnerKey as symbol]: owner } },
   })
   const text = vi.mocked(shownText).mock.lastCall![1]

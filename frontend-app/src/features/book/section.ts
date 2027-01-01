@@ -70,6 +70,8 @@ export interface Section {
   readonly pages: readonly SectionPage[]
   /** Where the element with this id stands in the text. */
   readonly places: ReadonlyMap<string, number>
+  /** What stands on the page for a text that the page does not show, such as the drawing of a formula. */
+  readonly drawings: ReadonlyMap<Text, Element>
   readonly links: WeakMap<Element, Target>
   /** The style sheets that the section names, as text. */
   readonly styles: readonly string[]
@@ -144,6 +146,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
+  const drawings = new Map<Text, Element>()
   const urls: Promise<string>[] = []
   const shared = new Map<string, Promise<string>>()
   let room = MOST_PICTURES
@@ -270,7 +273,9 @@ export async function openSection(book: Book, number: number, pictures = true): 
     if (NOT_COUNTED.has(from) && counted) {
       to.lastElementChild?.setAttribute('aria-hidden', 'true')
       counted = false
+      const text = pieces.at(-1)?.shown
       element(from, to, block)
+      if (text && text.parentElement === to.lastElementChild?.previousElementSibling) drawings.set(text, to.lastElementChild!)
       counted = true
       return
     }
@@ -334,7 +339,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     return place === undefined ? [] : [{ label: page.label, at: place }]
   })
   return {
-    number, source, shown, pieces, places, links,
+    number, source, shown, pieces, places, links, drawings,
     text: pieces.map(({ source: { data } }) => data).join(''),
     pages: (listed.length ? listed : pages).sort((one, two) => one.at - two.at),
     styles: await stylesOf(book, name, source),
