@@ -13,6 +13,9 @@ The call goes to ``backend/domain/search/search_commands`` for the admitted
 request's context on the served Library's database, so authorization stays in
 ``library_query``.
 
+``GET /api/search/notes`` finds free Notes and notes of files with the same
+``q``.
+
 ``POST /api/works/reindex-pdf-text`` queues the text rebuild (``force`` is
 accepted and asks for nothing more: a rebuild re-extracts only what has no
 current row).
@@ -20,6 +23,8 @@ current row).
 
 from __future__ import annotations
 
+from backend.api_contract.boundary import dump_response
+from backend.api_contract.notes import FoundNotes
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.works import SearchResult, TextRebuildQueued, TextRebuildRequest
 from backend.web.http import Request, Response, json_response
@@ -48,6 +53,16 @@ def search(req: Request) -> Response:
     return json_response(req, 200, data)
 
 
+def found_notes(req: Request) -> Response:
+    from backend.domain.search import found_notes, queries
+
+    try:
+        data = found_notes.found_notes(*req.actor, req.query_value("q"))
+    except queries.QueryRefused as refused:
+        return json_response(req, 400, {"error": str(refused), "code": refused.code})
+    return json_response(req, 200, dump_response(FoundNotes, data))
+
+
 def reindex_pdf_text(req: Request) -> Response:
     from backend.domain.search import search_commands
 
@@ -69,7 +84,7 @@ ROUTES = (
                              "50 parts split at punctuation in one word. Words in quotation marks (``\"…\"``, "
                              "``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the "
                              "search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, "
-                             "``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, "
+                             "``!j`` journal, ``!t`` tag, ``!n`` notes, ``!h`` highlights and their comments, ``!pdf`` text of the PDF, ``!s`` status, "
                              "``!type`` document type."), _filter("tag", "A Tag name."),
                 _filter("author", "An author name."), _filter("publisher", "A publisher name."),
                 _filter("copy_kind", "``paper``: only the Works with a copy on paper."),
@@ -78,6 +93,13 @@ ROUTES = (
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "
                                   "the Works whose PDF text matches ``q`` and the "
                                   "filters. Ignored with ``tag``: the Tag filter wins.")))),
+    route("GET", "/api/search/notes", found_notes, cost=Cost.SEARCH, contract=Operation(
+        "searchNotes", "Search the free Notes and the notes of files", "notes",
+        {200: ok(FoundNotes, "The first 200 of them, the one changed last first, and how many there are."),
+         400: error("The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).")},
+        params=(_filter("q", "The text of a search with its bangs, as for ``/api/search``. The notes hold the words of "
+                             "``!n``, else those of the text. The other parts limit the files, and leave the free "
+                             "Notes out."),))),
     route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, outcome=Outcome.UNPROTECTED, contract=Operation(
         "queuePdfTextRebuild", "Queue the rebuild of the PDF text index", "works",
         {200: ok(TextRebuildQueued, "Queued, or one already was; the counters are zero.")},

@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
+import type { FoundNotes } from '../../api/generated/openapi'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksState from '../../components/PrksState.vue'
+import { useConnected } from '../../components/use-connected'
+import { formatters, t } from '../../i18n'
+import { noteName } from '../notes/view'
+import { textToFindIn } from './bangs'
+import { textsToFind, type FoundPlace } from './found-place'
+import { foundExcerpt, matchParts } from './found-text'
+
+/** The free Notes and the notes of files that hold the words of a search. `search` can have bangs. */
+const props = defineProps<{ search: string }>()
+/** How many the search finds; null while that is not known. */
+const count = defineModel<number | null>('count', { required: true })
+
+const STEP = 50
+const root = ref<HTMLElement | null>(null)
+const phase = ref<'loading' | 'ready' | 'unavailable' | 'failed'>('loading')
+const found = shallowRef<FoundNotes>({ notes: [], total: 0 })
+const drawn = ref(STEP)
+let reading: AbortController | null = null
+
+async function read(): Promise<void> {
+  reading?.abort()
+  const mine = (reading = new AbortController())
+  try {
+    const answer = await prksApiRequest('/api/search/notes', { query: { q: props.search }, signal: mine.signal }) as FoundNotes | null
+    if (reading !== mine) return
+    if (!Array.isArray(answer?.notes)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
+    found.value = answer
+    count.value = answer.total
+    phase.value = 'ready'
+  } catch (error) {
+    if (reading !== mine || isAbortError(error)) return
+    const answered = error instanceof PrksApiError
+    if (!answered) noteFinalPrksTransportFailure(error)
+    count.value = null
+    phase.value = answered ? 'failed' : 'unavailable'
+  }
+}
+
+watch(() => props.search, () => {
+  phase.value = 'loading'
+  count.value = null
+  drawn.value = STEP
+  void read()
+}, { immediate: true })
+useConnected(() => void read())
+let stop: (() => void) | undefined
+onMounted(() => { stop = window.prksNoteRecords?.onChange(() => void read()) })
+onBeforeUnmount(() => {
+  stop?.()
+  reading?.abort()
+  reading = null
+})
+
+const words = computed(() => textToFindIn(props.search, 'notes'))
+const rows = computed(() => found.value.notes.slice(0, drawn.value).map((row) => {
+  const free = row.kind === 'note'
+  const text = window.prksPlainNoteText?.(row.text || row.excerpt) ?? (row.text || row.excerpt)
+  return {
+    key: `${row.kind}-${row.id}`,
+    href: `#/${free ? 'notes' : 'works'}/${encodeURIComponent(row.id)}`,
+    icon: free ? 'notebook-pen' : 'file-text',
+    kind: t(free ? 'search.notes.free' : 'search.notes.file'),
+    title: matchParts((free ? noteName(row) : row.title) || t('common.untitled'), words.value),
+    text: foundExcerpt(text, words.value, 280),
+    place: row.text ? JSON.stringify({ ownerId: row.id, field: 'notes', texts: textsToFind(words.value) } satisfies FoundPlace) : undefined,
+  }
+}))
+
+async function onMore(): Promise<void> {
+  const next = rows.value.length
+  drawn.value += STEP
+  await nextTick()
+  root.value?.querySelectorAll<HTMLElement>('.search-note__open')[next]?.focus()
+}
+</script>
+
+<template>
+  <section ref="root" data-search-notes :aria-label="t('search.tabs.notes')">
+    <PrksState v-if="phase === 'loading'" kind="loading" :message="t('common.status.loading')" />
+    <PrksState v-else-if="phase === 'unavailable'" kind="empty" :message="t('search.notes.unavailable')" />
+    <PrksState v-else-if="phase === 'failed'" kind="error" :message="t('search.notes.loadFailed')">
+      <PrksButton size="sm" @click="read">{{ t('common.action.retry') }}</PrksButton>
+    </PrksState>
+    <PrksState v-else-if="!rows.length" kind="empty" :message="t('search.notes.none')" />
+    <template v-else>
+      <ul class="search-notes">
+        <li v-for="each in rows" :key="each.key" class="search-note" :data-prks-found="each.place">
+          <a class="search-note__open" :href="each.href">
+            <PrksIcon class="search-note__icon" :name="each.icon" />
+            <span class="search-note__body">
+              <span class="search-note__title"><template v-for="(part, at) in each.title" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
+              <span class="search-note__kind">{{ each.kind }}</span>
+              <span v-if="each.text.length" class="search-note__text"><template v-for="(part, at) in each.text" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
+            </span>
+          </a>
+        </li>
+      </ul>
+      <PrksButton v-if="found.notes.length > rows.length" size="sm" data-search-notes-more @click="onMore">{{ t('search.notes.more') }}</PrksButton>
+      <PrksInlineMessage v-else-if="found.total > rows.length">{{ t('search.notes.first', { shown: formatters().number(rows.length), total: formatters().number(found.total) }) }}</PrksInlineMessage>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.search-notes { margin: 0; padding: 0; list-style: none; }
+.search-note { border-bottom: 1px solid var(--border); }
+.search-note:first-child { border-top: 1px solid var(--border); }
+.search-note__open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-md);
+  padding: var(--space-md) 0;
+  color: var(--text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.search-note__icon { width: 18px; height: 18px; margin-top: 2px; color: var(--text-secondary); }
+.search-note__body { display: grid; gap: var(--space-xs); }
+.search-note__title { font-weight: 600; }
+.search-note__open:hover .search-note__title { text-decoration: underline; }
+.search-note__kind { color: var(--text-secondary); font-size: var(--text-sm); }
+.search-note__text { max-width: 75ch; }
+.search-note mark { color: inherit; background: var(--search-mark); }
+</style>

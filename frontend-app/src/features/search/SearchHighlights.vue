@@ -6,6 +6,7 @@ import PrksState from '../../components/PrksState.vue'
 import { useConnected } from '../../components/use-connected'
 import { t } from '../../i18n'
 import { foundExcerpt } from './found-text'
+import { parseBangs, textToFindIn } from './bangs'
 import { citation, type Highlight } from '../highlights/model'
 import type { HighlightQuery } from '../highlights/records'
 import { useHighlights } from '../highlights/use-highlights'
@@ -13,20 +14,28 @@ import HighlightChip from '../work/HighlightChip.vue'
 import { highlightMeanings, meaningById } from '../work/highlight-meanings'
 
 /** The highlights and the saved Passages of the Library that hold the words of a search. */
-const props = defineProps<{ words: string; open: (row: Highlight, event: MouseEvent) => void }>()
+/** `search` can have bangs. */
+const props = defineProps<{ search: string; open: (row: Highlight, event: MouseEvent) => void }>()
 /** How many the search finds with any meaning; null while that is not known. */
 const count = defineModel<number | null>('count', { required: true })
 
 const root = ref<HTMLElement | null>(null)
 const meaning = ref('')
+const words = computed(() => textToFindIn(props.search, 'highlights'))
+/** Whether another part of the search says in which files. */
+const limited = computed(() => {
+  const { text, clauses } = parseBangs(props.search)
+  const own = clauses.filter(({ kind }) => kind === 'highlights')
+  return own.length < clauses.length || (own.length > 0 && !!text)
+})
 const query = shallowRef<HighlightQuery | null>(null)
-watch(() => props.words, () => { meaning.value = '' }, { flush: 'sync' })
-watch([() => props.words, meaning], ([words, meaning]) => {
-  query.value = { scope: { kind: 'library' }, words, meaning, passages: true }
+watch(() => props.search, () => { meaning.value = '' }, { flush: 'sync' })
+watch([() => props.search, meaning], ([search, meaning]) => {
+  query.value = { scope: { kind: 'library' }, words: words.value, meaning, passages: true, ...(limited.value ? { search } : {}) }
 }, { immediate: true })
 const { phase, visible, works, count: found, stored, hasMore, more, showMore, read } = useHighlights(query, ref(true))
 useConnected(() => void read())
-watch(() => props.words, () => { count.value = null }, { flush: 'sync' })
+watch(() => props.search, () => { count.value = null }, { flush: 'sync' })
 watchEffect(() => {
   if (!meaning.value) count.value = phase.value === 'ready' ? found.value : null
 })
@@ -39,8 +48,8 @@ const rows = computed(() => visible.value.map((row) => {
     href: `#/works/${encodeURIComponent(row.work_id)}`,
     icon: row.type === 'passage' ? 'quote' : kind?.icon,
     kind: row.type === 'passage' || row.passage_id ? t('search.highlights.passage') : kind?.name,
-    text: foundExcerpt(row.text, props.words, 400),
-    comment: foundExcerpt(row.comment, props.words, 280),
+    text: foundExcerpt(row.text, words.value, 400),
+    comment: foundExcerpt(row.comment, words.value, 280),
     source: citation(row, works.value.get(row.work_id)),
     title: works.value.get(row.work_id)?.title ?? '',
     state: row.text_state === 'unread' ? t('highlights.panel.unread')

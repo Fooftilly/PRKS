@@ -9,6 +9,8 @@ export interface HighlightQuery {
   scope: HighlightScope
   words: string
   meaning: string
+  /** The search with bangs that `words` come from, when it also says in which files. Only the server can read that. */
+  search?: string
   /** Also the saved Passages. */
   passages?: boolean
 }
@@ -26,9 +28,10 @@ function invalid(): PrksApiError {
   return new PrksApiError('The highlights could not be read.', 200, 'invalid_response')
 }
 
-async function fromServer({ scope, words, meaning, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+async function fromServer({ scope, words, meaning, search, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
   const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
-  if (words) query.q = words
+  if (search) query.search = search
+  else if (words) query.q = words
   if (meaning) query.meaning = meaning
   if (passages) query.passages = '1'
   const value = await prksApiRequest('/api/highlights', { query, signal })
@@ -72,12 +75,12 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     return read.source === 'server' ? { list, source: 'server', partial: false } : fromDevice(list)
   }
   try {
-    const [list, held] = await Promise.all([fromServer(query, 0, signal), kept(scope)])
+    const [list, held] = await Promise.all([fromServer(query, 0, signal), query.search ? null : kept(scope)])
     return { list, kept: held, source: 'server', partial: false }
   } catch (error) {
     if (isAbortError(error) || error instanceof PrksApiError) throw error
     noteFinalPrksTransportFailure(error)
-    const list = await kept(scope)
+    const list = query.search ? null : await kept(scope)
     if (!list) return null
     return fromDevice(list, query.passages)
   }

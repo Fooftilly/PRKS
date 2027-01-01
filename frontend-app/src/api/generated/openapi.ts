@@ -2817,6 +2817,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search the free Notes and the notes of files */
+        get: operations["searchNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session": {
         parameters: {
             query?: never;
@@ -5792,6 +5809,42 @@ export interface components {
              * @constant
              */
             status: "updated";
+        };
+        /** @description A note that holds the words of a search. */
+        FoundNote: {
+            /**
+             * Excerpt
+             * @description The start of the text, as written.
+             */
+            excerpt: string;
+            /**
+             * Id
+             * @description The Note, or the Work whose notes they are.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description ``note``: a free Note. ``work``: the notes of a file.
+             * @enum {string}
+             */
+            kind: "note" | "work";
+            /**
+             * Text
+             * @description The first line of the text that holds the most of the words, as written.
+             */
+            text: string;
+            /**
+             * Title
+             * @description Empty for a Note or a Work without a title.
+             */
+            title: string;
+        };
+        /** @description ``GET /api/search/notes``. */
+        FoundNotes: {
+            /** Notes */
+            notes: components["schemas"]["FoundNote"][];
+            /** Total */
+            total: number;
         };
         GraphEdge: {
             /**
@@ -10688,10 +10741,10 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "copy_place";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "highlights" | "copy_place";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``highlights``.
              */
             text: string | null;
         };
@@ -12833,6 +12886,8 @@ export type FolderPatch = components['schemas']['FolderPatch'];
 export type FolderState = components['schemas']['FolderState'];
 export type FolderTagOptions = components['schemas']['FolderTagOptions'];
 export type FolderUpdated = components['schemas']['FolderUpdated'];
+export type FoundNote = components['schemas']['FoundNote'];
+export type FoundNotes = components['schemas']['FoundNotes'];
 export type GraphEdge = components['schemas']['GraphEdge'];
 export type GraphMeta = components['schemas']['GraphMeta'];
 export type GraphNode = components['schemas']['GraphNode'];
@@ -17440,6 +17495,8 @@ export interface operations {
                 project_id?: string;
                 /** @description Words that the marked text or the comment has, each anywhere in it. */
                 q?: string;
+                /** @description In place of ``q``: the text of a search with its bangs, as for ``/api/search``. The highlights hold the words of ``!h``, else those of the text. The other parts limit the Works. */
+                search?: string;
                 /** @description Only this Work. */
                 work_id?: string;
             };
@@ -17458,7 +17515,7 @@ export interface operations {
                     "application/json": components["schemas"]["HighlightList"];
                 };
             };
-            /** @description Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
+            /** @description Two scopes, both ``q`` and ``search``, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23206,7 +23263,7 @@ export interface operations {
                 copy_place?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!h`` highlights and their comments, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -23227,6 +23284,41 @@ export interface operations {
                 };
             };
             /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    searchNotes: {
+        parameters: {
+            query?: {
+                /** @description The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The first 200 of them, the one changed last first, and how many there are. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundNotes"];
+                };
+            };
+            /** @description The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -29,15 +29,17 @@ def highlight_list(req: Request) -> Response:
     from backend.domain.search.queries import QueryRefused
 
     scopes = [(name, req.query_value(name)) for name in _SCOPES if req.query_value(name)]
-    values = [value for _name, value in scopes] + [req.query_value("q"), req.query_value("meaning")]
+    values = [value for _name, value in scopes] + [req.query_value(name) for name in ("q", "search", "meaning")]
     try:
         if len(scopes) > 1:
             raise ValueError("Name one of work_id, folder_id and project_id.")
+        if req.query_value("q") and req.query_value("search"):
+            raise ValueError("Name one of q and search.")
         if any("\x00" in value for value in values):
             raise ValueError("A filter is not valid.")
         found = highlights.highlights(
             *req.actor, where=scopes[0] if scopes else None, q=req.query_value("q"),
-            meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
+            search=req.query_value("search"), meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
             limit=_whole(req, "limit", highlights.DEFAULT_LIMIT, 1, highlights.MAX_LIMIT),
             offset=_whole(req, "offset", 0, 0))
     except QueryRefused as refused:
@@ -51,13 +53,16 @@ ROUTES = (
     route("GET", "/api/highlights", highlight_list, cost=Cost.SEARCH, contract=Operation(
         "listHighlights", "The highlights of a file, a Folder, a Research Project or the Library", "annotations",
         {200: ok(HighlightList, "One part of them. An unknown record has none."),
-         400: error("Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit "
+         400: error("Two scopes, both ``q`` and ``search``, a number out of its range (INVALID_FILTER), or a search past a limit "
                     "(QUERY_TOO_LONG, QUERY_TOO_COMPLEX).")},
         params=(Param("work_id", description="Only this Work."),
                 Param("folder_id", description="Only the Works in this Folder, without the Folders inside it."),
                 Param("project_id", description="Only the Works this Research Project refers to, itself or by a "
                                                 "Passage."),
                 Param("q", description="Words that the marked text or the comment has, each anywhere in it."),
+                Param("search", description="In place of ``q``: the text of a search with its bangs, as for ``/api/search``. "
+                                            "The highlights hold the words of ``!h``, else those of the text. The other "
+                                            "parts limit the Works."),
                 Param("meaning", description="The id of a meaning."),
                 Param("passages", description="1 adds the saved Passages. The Passage of a found highlight goes with its "
                                                 "highlight, and each other one is an entry of the type passage. "

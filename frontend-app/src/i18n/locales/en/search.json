@@ -75,13 +75,24 @@
     "summary": "In My summary",
     "notes": "In the file notes",
     "pdf": "In the text of the PDF",
-    "transcript": "In the transcript"
+    "transcript": "In the transcript",
+    "highlights": "In the highlights"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "tabs": {
     "label": "Results",
     "files": "Files",
-    "highlights": "Highlights"
+    "highlights": "Highlights",
+    "notes": "Notes"
+  },
+  "notes": {
+    "free": "Note",
+    "file": "File notes",
+    "none": "No note has these words.",
+    "unavailable": "The search in notes needs a connection to PRKS.",
+    "loadFailed": "The notes could not be searched.",
+    "more": "Show more notes",
+    "first": "These are the first {{shown}} of {{total}} notes. Add a word to find fewer."
   },
   "highlights": {
     "none": "No highlight has these words in its text or its comment.",
@@ -102,7 +113,8 @@
       "year": "Year",
       "journal": "Journal",
       "tag": "Tag",
-      "notes": "File notes",
+      "notes": "Notes",
+      "highlights": "Highlights",
       "pdf": "Text of the PDF",
       "status": "Status",
       "type": "Document type"
@@ -112,7 +124,8 @@
       "year": "Year or span, for example !y 1970-1980",
       "journal": "Journal or book title, for example !j mind",
       "tag": "Tag, for example !t qualia",
-      "notes": "Only the file notes",
+      "notes": "Only notes: your own and those of files",
+      "highlights": "Only highlights and their comments",
       "pdf": "Only the text of PDFs",
       "status": "Progress, for example !s planned",
       "type": "Document type, for example !type book"
