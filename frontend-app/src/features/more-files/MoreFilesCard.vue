@@ -165,8 +165,10 @@ async function remove(file: MoreFile): Promise<void> {
     message: made ? t('moreFiles.deleteWith', { what: made }) : t('moreFiles.deleteMessage'),
     confirmLabel: t('moreFiles.delete'),
   })
-  // Its Passages went with it.
-  if (confirmed && await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))) window.prksPassageSourceChanged?.(props.workId, seen.asset_id)
+  if (!confirmed || !await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))) return
+  // Its Passages went with it, and no Argument quotes them now.
+  window.prksPassageSourceChanged?.(props.workId, seen.asset_id)
+  if (seen.passages) window.prksMarkArgumentsDomainChanged?.()
 }
 
 /** The same page again, which reads the source anew; it asks about what is typed there. */

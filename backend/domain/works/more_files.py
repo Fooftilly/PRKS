@@ -2,7 +2,7 @@
 
 Each is an Asset of the Work's primary Manifestation with the role
 ``attachment`` and a name in ``prks.more_files``. It is never an entry of its
-own, and nothing cites it. The upload that brings one names the Work
+own. The upload that brings one names the Work
 (:func:`backend.domain.processing.commands.upload`), so the file is in the
 Work, or nowhere.
 
@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
+from backend.domain.passages import passages
 from backend.domain.search import text as search_text
 from backend.domain.works import metadata, recordings, revisions, source_rules
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
@@ -228,6 +229,7 @@ def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, chang
             return now
         if now["changed"] != changed or next(one["made"] for one in now["files"] if one["asset_id"] == asset_id) != made:
             raise FilesChanged(now)
+        passages.remove_of_asset(scope, asset_id)
         annotation_store.release_asset(scope, asset_id)
         scope.execute(_DELETE_SQL, {"asset_id": asset_id})
         search_text.drop_assets(scope, [asset_id])

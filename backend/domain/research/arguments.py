@@ -58,7 +58,7 @@ What moves:
   each Passage once. In the legacy shape the server pins the Version of the
   Passage's file; in the Version-aware one another Version than that is
   ``argument_source_version_mismatch``. The Passages are held like the
-  Versions. A Passage delete keeps the citation (:func:`release_passage`).
+  Versions. A Passage delete keeps the citation (:func:`release_passages`).
 - **A Work delete removes its citations** (:func:`release_work`) and
   advances ``argument-sources`` of each Argument that cited it. SQLite's
   cascade removes them without advancing, so a client holding the list
@@ -271,7 +271,7 @@ DELETE FROM prks.argument_sources WHERE library_id = %(library_id)s AND work_id 
 RETURNING argument_id
 """
 _QUOTING_SQL: LiteralString = """
-SELECT argument_id FROM prks.argument_sources WHERE library_id = %(library_id)s AND passage_id = %(passage_id)s
+SELECT argument_id FROM prks.argument_sources WHERE library_id = %(library_id)s AND passage_id = ANY(%(passage_ids)s)
 """
 # Without its Passage, a citation can equal another one of the same list.
 _DROP_REPEATS_SQL: LiteralString = """
@@ -923,18 +923,19 @@ def release_work(scope: LibraryScope, work_id: str) -> None:
     advance_sources(scope, sorted(changed))
 
 
-def release_passage(scope: LibraryScope, passage_id: str) -> None:
+def release_passages(scope: LibraryScope, passage_ids: Sequence[str]) -> None:
     """Keep the Work and the pages of every citation that quotes a Passage being deleted.
 
-    Called by the Passage delete after it holds the Passage ``FOR UPDATE``. A
+    Called by the Passage delete after it holds the Passages ``FOR UPDATE``. A
     citation that then repeats another one of its list goes.
     """
-    quoting = sorted({str(row["argument_id"]) for row in scope.execute(_QUOTING_SQL, {"passage_id": passage_id})})
+    quoting = sorted({str(row["argument_id"]) for row in scope.execute(_QUOTING_SQL, {"passage_ids": list(passage_ids)})})
     if not quoting:
         return
     scope.execute(_LOCK_MANY_SQL, {"ids": quoting}).fetchall()
-    scope.execute(_DROP_REPEATS_SQL, {"passage_id": passage_id})
-    scope.execute(_CLEAR_PASSAGE_SQL, {"passage_id": passage_id})
+    for passage_id in passage_ids:
+        scope.execute(_DROP_REPEATS_SQL, {"passage_id": passage_id})
+        scope.execute(_CLEAR_PASSAGE_SQL, {"passage_id": passage_id})
     advance_sources(scope, quoting)
 
 
