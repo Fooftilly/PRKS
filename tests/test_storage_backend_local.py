@@ -159,6 +159,20 @@ class TestLocalSpecifics(LocalStorageTestCase):
             backend.put_new(self.key, _writer(b"x"))
         self.assertIsNone(backend.stat(self.key))
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such modes")
+    def test_only_the_owner_reads_a_partial_write_and_its_object(self):
+        backend, part, key = self.make_backend(), "a" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        before = os.umask(0)
+        try:
+            backend.append_partial(part, 0, b"one", _MINE)
+            modes = {os.stat(backend._partial_path(part, name)).st_mode & 0o777 for name in ("data", "state")}
+            backend.put_partial(key, part, 3, _MINE, lambda _handle: None)
+        finally:
+            os.umask(before)
+        self.assertEqual(modes, {0o600})
+        with backend.local_path(key) as path:
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
     def test_a_partial_write_goes_on_after_its_durable_bytes_and_becomes_an_object(self):
         backend, part = self.make_backend(), "a" * 64
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
