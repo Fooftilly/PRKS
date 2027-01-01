@@ -20,6 +20,8 @@ export type NoteTextEvent = 'change' | 'focus' | 'cursorActivity'
 /** What the text around the caret is, by the names of the tools. */
 export type NoteFormat = 'bold' | 'italic' | 'heading' | 'quote' | 'code' | 'link' | 'image' | 'unordered-list' | 'ordered-list'
 
+export type MarkedFormat = 'bold' | 'italic' | 'code' | 'link' | 'image'
+
 /** `fences`: where the opening and the closing fence begin. None in a block that is indented. */
 export interface CodeBlock {
   readonly first: number
@@ -64,6 +66,8 @@ export interface NoteText {
   inCodeSpan(position: Position): boolean
   /** The code block that holds the line. */
   codeBlockAt(line: number): CodeBlock | null
+  /** Where the marks of a format stand: of the text around `from`, or of all such text between two places. */
+  marksOf(format: MarkedFormat, from: Position, to?: Position): readonly { from: number; to: number }[]
   inLink(position: Position): boolean
   formatsAt(position: Position): ReadonlySet<NoteFormat>
 

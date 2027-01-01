@@ -3,9 +3,9 @@ import {
   ChangeSet, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension,
 } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
-import { codeBlockAt, codeSpanAt, formatsAt, isHeadingAt, isLinkAt } from './syntax'
+import { codeBlockAt, codeSpanAt, formatsAt, isHeadingAt, isLinkAt, marksOf } from './syntax'
 import type {
-  CodeBlock, LineWidget, Mark, NoteFormat, NoteText, NoteTextEvent, Position, TopLine,
+  CodeBlock, LineWidget, Mark, MarkedFormat, NoteFormat, NoteText, NoteTextEvent, Position, TopLine,
 } from './types'
 
 /** An element that its owner fills and keeps. */
@@ -295,6 +295,10 @@ export class EditorText implements NoteText {
       last: this.place(block.to).line,
       fences: block.name === 'FencedCode' ? block.getChildren('CodeMark').map((fence) => this.place(fence.from)) : [],
     }
+  }
+
+  marksOf(format: MarkedFormat, from: Position, to?: Position): { from: number; to: number }[] {
+    return marksOf(this.state, format, this.offset(from), to && this.offset(to))
   }
 
   inLink(position: Position): boolean {

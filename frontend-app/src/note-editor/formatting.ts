@@ -1,4 +1,4 @@
-import type { CodeBlock, NoteFormat, NoteText, Position } from './types'
+import type { CodeBlock, NoteFormat, NoteText } from './types'
 
 const LIST = /^(\s*)(?:\*|-|\+|\d*\.)(\s+)/
 
@@ -15,32 +15,34 @@ function eachLine(text: NoteText, change: (source: string, at: number) => string
   text.focus()
 }
 
-/** Moves a place by letters of its line. */
-function moved({ line, ch }: Position, by: number): Position {
-  return { line, ch: Math.max(0, ch + by) }
+type Range = Readonly<{ from: number; to: number }>
+
+/** Takes the marks away and keeps the selection on its words. */
+function takeMarks(text: NoteText, marks: readonly Range[]): void {
+  const [from, to] = (['from', 'to'] as const).map((side) => {
+    const place = text.indexFromPos(text.getCursor(side))
+    return marks.reduce((left, mark) => left - Math.max(0, Math.min(mark.to, place) - mark.from), place)
+  })
+  for (const mark of [...marks].reverse()) text.replaceRange('', text.posFromIndex(mark.from), text.posFromIndex(mark.to))
+  text.setSelection(text.posFromIndex(from!), text.posFromIndex(to!))
 }
 
-const MARKS = {
-  bold: { mark: '**', before: /(\*\*|__)(?![\s\S]*(\*\*|__))/, after: /(\*\*|__)/, inside: /\*\*|__/g },
-  italic: { mark: '*', before: /(\*|_)(?![\s\S]*(\*|_))/, after: /(\*|_)/, inside: /[*_]/g },
+/** Puts marks around the selection, which stays on its words. */
+function wrap(text: NoteText, before: string, after: string): void {
+  const start = text.indexFromPos(text.getCursor('from')) + before.length
+  const words = text.getSelection()
+  text.replaceSelection(before + words + after)
+  text.setSelection(text.posFromIndex(start), text.posFromIndex(start + words.length))
 }
 
 /** Makes the selection bold or italic, or takes that away from the text around the caret. */
 export function toggleMark(text: NoteText, format: 'bold' | 'italic'): void {
-  const { mark, before, after, inside } = MARKS[format]
+  const mark = format === 'bold' ? '**' : '*'
   const from = text.getCursor('from')
-  const to = text.getCursor('to')
+  const around = text.formatsAt(from).has(format)
   text.operation(() => {
-    if (text.formatsAt(from).has(format)) {
-      const line = text.getLine(from.line)
-      replaceLine(text, from.line, line.slice(0, from.ch).replace(before, '') + line.slice(from.ch).replace(after, ''))
-      text.setSelection(moved(from, -mark.length), to.line === from.line ? moved(to, -mark.length) : to)
-      return
-    }
-    const selected = text.getSelection().replace(inside, '')
-    text.replaceSelection(mark + selected + mark)
-    const start = text.indexFromPos(from) + mark.length
-    text.setSelection(text.posFromIndex(start), text.posFromIndex(start + selected.length))
+    takeMarks(text, text.marksOf(format, from, around ? undefined : text.getCursor('to')))
+    if (!around) wrap(text, mark, mark)
   })
   text.focus()
 }
@@ -94,30 +96,16 @@ export function toggleLines(text: NoteText, format: 'quote' | 'unordered-list' |
 /** Puts an empty address behind the selection, or takes the link around the caret away. */
 export function toggleLink(text: NoteText, format: 'link' | 'image'): void {
   const from = text.getCursor('from')
-  const to = text.getCursor('to')
-  const open = format === 'image' ? '![' : '['
   text.operation(() => {
-    if (text.formatsAt(from).has(format)) {
-      const line = text.getLine(from.line)
-      const before = line.slice(0, from.ch)
-      const start = before.lastIndexOf(open)
-      const rest = line.slice(from.ch).replace(/\]\(.*?\)/, '')
-      if (start < 0) return
-      replaceLine(text, from.line, before.slice(0, start) + before.slice(start + open.length) + rest)
-      text.setSelection(moved(from, -open.length), to.line === from.line ? moved(to, -open.length) : to)
-      return
-    }
-    const selected = text.getSelection()
-    const start = text.indexFromPos(from) + open.length
-    text.replaceSelection(`${open}${selected}](https://)`)
-    text.setSelection(text.posFromIndex(start), text.posFromIndex(start + selected.length))
+    if (text.formatsAt(from).has(format)) takeMarks(text, text.marksOf(format, from))
+    else wrap(text, format === 'image' ? '![' : '[', '](https://)')
   })
   text.focus()
 }
 
 /** Takes the marks of headings, lists and quotes off the selected lines. */
 export function clearLines(text: NoteText): void {
-  eachLine(text, (line) => line.replace(/^ *(?:[# ]+|\*|-|[> ]+|\d+[.)]) */, ''))
+  eachLine(text, (line) => line.replace(/^ *(?:#{1,6}(?: +|$)|[*+-] +|(?:> *)+|\d+[.)] +)/, ''))
 }
 
 /** Makes the selection code, or takes that away from the text around the caret. */
@@ -127,11 +115,7 @@ export function toggleCode(text: NoteText): void {
   const block = text.codeBlockAt(from.line)
   text.operation(() => {
     if (text.inCodeSpan(from)) {
-      const line = text.getLine(from.line)
-      const before = line.slice(0, from.ch)
-      const start = before.lastIndexOf('`')
-      replaceLine(text, from.line, before.slice(0, start) + before.slice(start + 1) + line.slice(from.ch).replace('`', ''))
-      text.setSelection(moved(from, -1), to.line === from.line ? moved(to, -1) : to)
+      takeMarks(text, text.marksOf('code', from))
     } else if (block) {
       takeBlock(text, block)
     } else if (from.line !== to.line || (from.ch === to.ch && from.ch === 0)) {
@@ -139,12 +123,7 @@ export function toggleCode(text: NoteText): void {
       text.replaceRange('\n```', { line: last, ch: Infinity })
       text.replaceRange('```\n', { line: from.line, ch: 0 })
       text.setSelection({ line: from.line + 1, ch: 0 }, { line: last + 1, ch: Infinity })
-    } else {
-      const start = text.indexFromPos(from) + 1
-      const selected = text.getSelection()
-      text.replaceSelection(`\`${selected}\``)
-      text.setSelection(text.posFromIndex(start), text.posFromIndex(start + selected.length))
-    }
+    } else wrap(text, '`', '`')
   })
   text.focus()
 }

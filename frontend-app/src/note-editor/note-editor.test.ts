@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { toggleLink } from './formatting'
 import { openNoteEditor } from './test-support/open-note-editor'
 import type { NoteEditor, NoteEditorOptions, NoteSuggestions } from './types'
 
@@ -196,6 +197,49 @@ describe('keys', () => {
     expect(editor.isPreviewActive()).toBe(false)
     press('Backspace')
     expect(editor.value()).toBe('word')
+  })
+
+  it.each([
+    ['i', 'see file_name now', 4, 13, 'see *file_name* now', 'file_name'],
+    ['i', '*a file_name b*', 12, 12, 'a file_name b', ''],
+    ['i', '_a_ and _b_', 0, 11, '*a and b*', 'a and b'],
+    ['b', '2 ** 3 and **b**', 0, 16, '**2 ** 3 and b**', '2 ** 3 and b'],
+    ['b', '***both***', 5, 5, '*both*', ''],
+    ['i', '***both***', 5, 5, '**both**', ''],
+    ['b', '**a\nb**', 5, 5, 'a\nb', ''],
+    ['b', '', 0, 0, '****', ''],
+    ['e', '*a* b', 5, 5, '*a* b', ''],
+    ['e', '-5 and', 6, 6, '-5 and', ''],
+    ['e', '## a # b', 8, 8, 'a # b', ''],
+  ])('keeps the letters of the text when Mod+%s formats %j', (key, text, from, to, next, selected) => {
+    const { codemirror, value } = start(text)
+    codemirror.setSelection(codemirror.posFromIndex(from), codemirror.posFromIndex(to))
+    press(key, { ctrlKey: true })
+    expect(value()).toBe(next)
+    expect(codemirror.getSelection()).toBe(selected)
+    codemirror.undo()
+    expect(value()).toBe(text)
+  })
+
+  it.each([
+    ['a [b \\[c d](x "y") e', 9, 9, 'a b \\[c d e', ''],
+    ['[a](x) and [b](y)', 12, 13, '[a](x) and b', 'b'],
+    ['<https://a.b>', 5, 5, 'https://a.b', ''],
+    ['a b', 2, 3, 'a [b](https://)', 'b'],
+  ] as const)('keeps the words of the link %j', (text, from, to, next, selected) => {
+    const { codemirror, value } = start(text)
+    codemirror.setSelection(codemirror.posFromIndex(from), codemirror.posFromIndex(to))
+    toggleLink(codemirror, 'link')
+    expect(value()).toBe(next)
+    expect(codemirror.getSelection()).toBe(selected)
+  })
+
+  it('takes the marks of a code span away, and no other backtick', () => {
+    const { codemirror, value } = start('a ``b ` c`` d')
+    codemirror.setCursor({ line: 0, ch: 8 })
+    press('c', { ctrlKey: true, altKey: true })
+    expect(value()).toBe('a b ` c d')
+    expect(codemirror.getCursor()).toEqual({ line: 0, ch: 6 })
   })
 
   it.each([

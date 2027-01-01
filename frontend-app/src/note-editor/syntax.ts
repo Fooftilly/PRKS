@@ -2,7 +2,7 @@ import { Language, defineLanguageFacet, ensureSyntaxTree, languageDataProp, synt
 import type { EditorState, Extension, Range } from '@codemirror/state'
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view'
 import { GFM, parser as commonmark, type MarkdownConfig } from '@lezer/markdown'
-import type { NoteFormat } from './types'
+import type { MarkedFormat, NoteFormat } from './types'
 
 /** `[[…]]` names a record. Without this, Markdown reads its inner brackets as a link of its own. */
 const wikiLink: MarkdownConfig = {
@@ -73,11 +73,37 @@ const FORMATS: Readonly<Record<string, NoteFormat>> = {
 export function formatsAt(state: EditorState, at: number): ReadonlySet<NoteFormat> {
   const found = new Set<NoteFormat>()
   for (const node of around(state, at, -1)) {
-    const format = /^(?:ATX|Setext)Heading\d$/.test(node.name) ? 'heading' : isLink(node, state) ? 'link' : FORMATS[node.name]
+    const format = /^(?:ATX|Setext)Heading\d$/.test(node.name) ? 'heading' : formatOf(node, state)
     // Only the innermost list counts.
     if (format && !(format.endsWith('-list') && (found.has('unordered-list') || found.has('ordered-list')))) found.add(format)
   }
   return found
+}
+
+function formatOf(node: Node, state: EditorState): NoteFormat | undefined {
+  return isLink(node, state) ? 'link' : FORMATS[node.name]
+}
+
+/** The marks of the innermost such text around `from`, or of all such text between the places. */
+export function marksOf(state: EditorState, format: MarkedFormat, from: number, to?: number): { from: number; to: number }[] {
+  const found: Node[] = []
+  if (to === undefined) {
+    for (const node of around(state, from, -1)) if (!found.length && formatOf(node, state) === format) found.push(node)
+  } else {
+    (ensureSyntaxTree(state, to, PATIENCE) ?? syntaxTree(state)).iterate({
+      from, to, enter: ({ node }) => { if (node.from >= from && node.to <= to && formatOf(node, state) === format) found.push(node) },
+    })
+  }
+  return found.flatMap((node) => {
+    const marks = node.getChildren(MARKS[format])
+    // The address of a link goes with the mark behind its words.
+    return [marks[0], marks[1]].filter((mark) => !!mark).map((mark, second) =>
+      ({ from: mark.from, to: second && MARKS[format] === 'LinkMark' ? node.to : mark.to }))
+  }).sort((one, other) => one.from - other.from)
+}
+
+const MARKS: Readonly<Record<MarkedFormat, string>> = {
+  bold: 'EmphasisMark', italic: 'EmphasisMark', code: 'CodeMark', link: 'LinkMark', image: 'LinkMark',
 }
 
 const LOOKS: Readonly<Record<string, string>> = {
