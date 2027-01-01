@@ -33,6 +33,7 @@ import os
 import re
 import time
 import unittest
+import uuid
 from datetime import datetime, timezone
 
 import psycopg
@@ -1757,7 +1758,7 @@ _EDITING = """() => {
         const names = field ? !el.readOnly && !search.test(name) : change.test(name);
         const workspace = el.closest('.prks-workspace-tabs, .prks-workspace-tabbar');
         // It saves a file on the device of the reader, nothing in PRKS.
-        const file = el.closest('.prks-notes-export');
+        const file = el.closest(".prks-notes-export, [data-prks-role='project-document']");
         if (names && !workspace && !file) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
     }
     return found;
@@ -1791,10 +1792,10 @@ class ReaderRoleTests(_AccountPages):
         wait_for_async(page, "async (role) => { await prksBrowserScope.verify(); return prksBrowserScope.role() === role; }",
                        arg=role, message="the page never learned the role %s" % role)
 
-    def create(self, path, body):
+    def create(self, path, body, **headers):
         response = self.context.request.post(
             self.server.origin + path, data=json.dumps(body),
-            headers={"Content-Type": "application/json", "Origin": self.server.origin})
+            headers={"Content-Type": "application/json", "Origin": self.server.origin, **headers})
         self.assertIn(response.status, (200, 201), response.text())
         return response.json()
 
@@ -1860,6 +1861,25 @@ class ReaderRoleTests(_AccountPages):
                 panel.get_by_role("button", name="Save", exact=True).wait_for()
                 page.keyboard.press("Escape")
                 panel.wait_for(state="hidden")
+
+    def test_a_reader_saves_a_project_as_a_document(self):
+        page = self.open_as("editor")
+        epoch = page.evaluate("() => prksBrowserScope.pageEpoch()")
+
+        def made(path, body):
+            return self.create(path, body, **{"PRKS-Library-Epoch": epoch, "PRKS-Request-Key": str(uuid.uuid4())})
+
+        project = made("/api/projects", {"title": "Coast"})["id"]
+        made("/api/projects/%s/questions" % project, {"statement": "How fast?"})
+        page.close()
+        page = self.open_as("reader", route="#/projects/%s" % project)
+        tool = page.locator("[data-prks-role='project-document']")
+        tool.wait_for()
+        self.assertEqual(page.evaluate(_EDITING), [])
+        tool.click()
+        with page.expect_download() as download:
+            page.locator("[data-notes-export]").get_by_role("button", name="Save", exact=True).click()
+        self.assertEqual(download.value.suggested_filename, "Coast.docx")
 
     def test_a_readers_selection_and_palette_offer_no_change(self):
         page = self.open_as("reader")
