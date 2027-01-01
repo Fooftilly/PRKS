@@ -264,8 +264,11 @@ else
   refused=2
 fi
 # A changed or removed schema file asks to recreate the instance; removing the
-# newest one asks for the release that migrated it.
-if [[ "$status" != "$refused" || ( "$log" != *"recreate this instance"* && "$log" != *"Run the PRKS release that migrated it"* ) ]]; then
+# newest one asks for the version that migrated it.
+is_schema_refusal() {
+  [[ "$1" == *"recreate this instance"* || "$1" == *"Run the PRKS version that migrated it"* ]]
+}
+if [[ "$status" != "$refused" ]] || ! is_schema_refusal "$log"; then
   echo "::error::$new exited with status $status, not a schema refusal."
   exit 1
 fi
