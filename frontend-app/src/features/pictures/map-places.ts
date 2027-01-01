@@ -2,6 +2,7 @@ import type { MapPlace, PicturePage, PlaceLink } from '../../api/pictures'
 import { projectHref } from '../../routing/route-model'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { forgetLinked } from './pages'
 import type { PagePlace } from '../places/open'
 import { placeFragment } from '../places/place'
 import { foundOn } from '../search/found-place'
@@ -11,13 +12,19 @@ export function mapPlacesChanged(): void {
   void prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.mapPlaces.all() })
 }
 
-/** A deleted map takes its places with it. */
+const DELETED: Readonly<Record<string, PlaceLink['kind']>> = {
+  DELETE_WORK: 'work', DELETE_PERSON: 'person', DELETE_CONCEPT: 'concept', DELETE_PROJECT: 'project',
+}
+
+/** A deleted map takes its places with it, and a deleted record the links to it. */
 export function registerMapPlaces(target: Window): void {
   target.prksSync?.subscribe?.((event) => {
     // The tab that sent the change gets the answer itself, the others get it relayed.
     const heard = event as { relayed?: unknown } | undefined
-    const { acknowledged, operation } = (heard?.relayed ?? heard ?? {}) as { acknowledged?: unknown; operation?: unknown }
-    if (acknowledged && operation === 'DELETE_WORK') mapPlacesChanged()
+    const { acknowledged, operation, op } = (heard?.relayed ?? heard ?? {}) as { acknowledged?: unknown; operation?: unknown; op?: { entity_id?: unknown } }
+    const kind = acknowledged ? DELETED[String(operation)] : undefined
+    if (kind && typeof op?.entity_id === 'string') forgetLinked(kind, op.entity_id)
+    if (kind === 'work') mapPlacesChanged()
   })
 }
 
