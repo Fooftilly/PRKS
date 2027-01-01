@@ -1,7 +1,7 @@
 """The highlights of one file, a Project, a Folder or the Library: ``GET /api/highlights`` (#2333).
 
-A highlight here is a text markup (``prks.marked_rects``) on the file its Work shows, the primary managed PDF. Highlights come by the title of
-their Work, then in page order.
+A highlight here is a text markup (``prks.marked_rects``) on the file its Work shows, the primary managed PDF, or
+the marked words of a book. Highlights come by the title of their Work, then in the order of the text.
 
 The search compares each word, folded as everywhere in Search, with the marked
 text and the comment (``prks.search_norm``). A word of punctuation alone is
@@ -59,15 +59,18 @@ _MATCHING: LiteralString = """
      prks.search_phrase(line.text) LIKE ANY (phrased.patterns) OR prks.search_phrase(line.comment) LIKE ANY (phrased.patterns)))
    ELSE false END
 """
+_CHAPTER: LiteralString = "CASE WHEN p.capture_method = 'reader_text' THEN COALESCE(p.capture_detail->>'chapter', '') END"
 _FOUND: LiteralString = """
 SELECT n.id, kept.id AS passage_id, n.work_id, n.asset_id, a.document_sha256, n.type, n.page_index, n.color, n.content AS comment, n.marked_text AS text,
-       CASE WHEN """ + marked_text.UNREAD + """ THEN 'unread'
+       CASE WHEN a.kind <> 'managed_file' THEN 'read'
+            WHEN """ + marked_text.UNREAD + """ THEN 'unread'
             WHEN n.marked_failed THEN 'failed'
             WHEN n.marked_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier'
             ELSE 'read' END AS text_state,
        COALESCE(n.geometry->'custom'->>'prksMeaning', '') AS meaning,
        COALESCE(m.title, w.title) AS work_title,
-       marked.rects#>'{0,origin,y}' AS y, marked.rects#>'{0,origin,x}' AS x,
+       CASE WHEN a.kind <> 'managed_file' THEN COALESCE(n.geometry->'custom'->>'chapter', '') END AS chapter,
+       COALESCE(marked.rects#>'{0,origin,y}', n.geometry#>'{custom,place,start}') AS y, marked.rects#>'{0,origin,x}' AS x,
        """ + search_words.ANNOTATION_WORDS + """ AS words, NULL::text AS own_label, kept.shown AS passage
 FROM prks.works w
 JOIN prks.manifestations m
@@ -79,21 +82,22 @@ JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 CROSS JOIN LATERAL (SELECT prks.marked_rects(n.type, n.geometry) AS rects) marked
 LEFT JOIN LATERAL (
   SELECT p.id, jsonb_build_object('title', p.title, 'text', p.quote, 'page_index', p.page_index_start, 'page_label', p.page_label_start,
+           'chapter', """ + _CHAPTER + """,
            'text_state', CASE WHEN p.source_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier' ELSE 'read' END) AS shown
   FROM prks.passages p
   WHERE %(passages)s AND p.library_id = n.library_id AND p.asset_id = n.asset_id AND p.annotation_id = n.id
   ORDER BY p.created_at DESC, p.id COLLATE "C"
   LIMIT 1
 ) kept ON true
-WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND a.state = 'active'
-  AND n.page_index IS NOT NULL AND marked.rects IS NOT NULL
+WHERE w.library_id = %(library_id)s AND a.state = 'active' AND n.page_index IS NOT NULL
+  AND CASE WHEN a.kind = 'managed_file' THEN marked.rects IS NOT NULL ELSE n.marked_text <> '' END
 """
 # The Passages whose highlight is not found: it does not hold the words that the
 # Passage kept, it was deleted, there was none, or the Work shows another file.
 _PASSAGES: LiteralString = """
 SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.document_sha256, 'passage', p.page_index_start, '', p.title AS comment, p.quote AS text,
        CASE WHEN p.source_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier' ELSE 'read' END,
-       '', COALESCE(m.title, w.title), NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start, NULL::jsonb
+       '', COALESCE(m.title, w.title), """ + _CHAPTER + """, NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start, NULL::jsonb
 FROM prks.passages p""" + search_words.PASSAGE_ROW + """
 JOIN prks.works w ON w.library_id = p.library_id AND w.id = p.work_id
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
@@ -102,7 +106,7 @@ WHERE p.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM marked h WHERE h.asset_id = p.asset_id AND h.id = p.annotation_id)
 """
 _PAGE_END: LiteralString = """
-SELECT f.id, f.work_id, f.asset_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
+SELECT f.id, f.work_id, f.asset_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning, f.chapter,
        f.passage_id, f.passage, f.own_label, CASE WHEN l.native_sha256 = f.document_sha256 AND f.page_index < l.page_count
             THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
 FROM (SELECT count(*) AS total FROM found) t
@@ -158,7 +162,7 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional
         "total": int(rows[0]["total"]),
         "highlights": [{
             "id": row["id"], "passage_id": row["passage_id"] or "", "passage": row["passage"], "work_id": row["work_id"], "type": row["type"], "page_index": row["page_index"],
-            "page_label": _page_label(row), "color": row["color"], "meaning": row["meaning"],
+            "page_label": _page_label(row), "chapter": row["chapter"], "color": row["color"], "meaning": row["meaning"],
             "comment": row["comment"], "text": row["text"], "text_state": row["text_state"],
             "revision": held[keys[row["asset_id"], row["id"]]],
         } for row in found],

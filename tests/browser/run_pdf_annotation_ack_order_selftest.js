@@ -181,6 +181,12 @@ async function main() {
         assert.equal(typeof globalThis.prksHighlightFields, 'function');
         const mark = (id, x, more) => ({ id, type: 9, pageIndex: 0, color: '#1', contents: '',
             segmentRects: [{ origin: { x, y: 1 }, size: { width: 5, height: 5 } }], ...more });
+        /* The words of a book have no rectangles. */
+        const inBook = start => globalThis.prksHighlightFields({ id: 'A', type: 9, pageIndex: 2, color: '#1', contents: 'why',
+            custom: { place: { start, end: 9, cfi: '' }, quote: 'snow' } });
+        assert.equal(inBook(4).comment, 'why');
+        assert.equal(inBook(4).place, inBook(4).place);
+        assert.notEqual(inBook(4).place, inBook(5).place);
         const row = (id, more) => ({ id, work_id: 'W', text: 'text of ' + id, text_state: 'read', comment: '',
             meaning: '', color: '#1', page_index: 0, revision: 1, ...more });
         const list = async cache => {

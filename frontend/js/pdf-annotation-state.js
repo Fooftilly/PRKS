@@ -146,6 +146,8 @@
         let marked = null;
         if (Array.isArray(segmentRects) && segmentRects.length) marked = segmentRects;
         else if (rect && MARKUP_TYPES.includes(n.type.toLowerCase())) marked = [rect];
+        // A book has no rectangles: its words stand between two signs of a section.
+        else if (custom && custom.place && typeof custom.place === 'object') marked = [custom.place.start, custom.place.end];
         if (!marked || n.page_index === null) return null;
         return {
             id: n.id, comment: n.content, color: n.color,
