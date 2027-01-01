@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import worksSource from '../../../frontend/js/components/works.js?raw'
 import workspaceTabsSource from '../../../frontend/js/workspace-tabs.js?raw'
@@ -153,9 +153,92 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant('adopt' as const), text: fc.constantFrom('a', 'b', '') }),
 )
 
+describe('what a wrong call may do to a note', () => {
+  const changes: Array<[string, (save: NoteSave) => unknown]> = [
+    ['editNote', (save) => editNote(save, 'new')],
+    ['restoreNote', (save) => restoreNote(save, 'new', 1, 'drafting')],
+    ['continueEdits', (save) => continueEdits(save, 9)],
+    ['beginSave', (save) => beginSave(save, 'new')],
+    ['settleSave', (save) => settleSave(save, save.latestSaveToken, 'saved')],
+    ['handOffNoteSave', handOffNoteSave],
+    ['adoptConfirmed', (save) => adoptConfirmed(save, 'typed')],
+    ['abandonBlocked', abandonBlocked],
+    ['saveInFlight', saveInFlight],
+    ['noteSaveView', noteSaveView],
+  ]
+  const damage: Array<[string, Partial<Record<keyof NoteSave, unknown>>]> = [
+    ['no text', { text: undefined }],
+    ['an unknown state', { state: 'queued' }],
+    ['an edit number that is not whole', { editGeneration: 1.5 }],
+    ['a negative edit number', { editGeneration: -1, latestSaveEditGeneration: -1 }],
+    ['a save number that is not whole', { latestSaveToken: 1.5 }],
+    ['a settled save that never started', { settledSaveToken: 3 }],
+    ['a settled save below zero', { settledSaveToken: -1 }],
+    ['a save of an edit not typed yet', { latestSaveEditGeneration: 5 }],
+    ['a save of an edit below zero', { latestSaveEditGeneration: -1 }],
+  ]
+
+  it.each(changes)('%s refuses a damaged session and leaves its text', (_name, change) => {
+    for (const [, broken] of damage) {
+      for (const state of ['committed', 'blocked', 'drafting']) {
+        const save = { ...createNoteSave('typed'), state, ...broken } as NoteSave
+        const before = { ...save }
+        expect(() => change(save)).toThrow(TypeError)
+        expect(save).toEqual(before)
+      }
+    }
+  })
+
+  it('an answer of an unknown kind leaves the save in flight', () => {
+    const save = createNoteSave('')
+    const token = beginSave(save, 'typed')
+    expect(() => settleSave(save, token, 'lost' as NoteSaveOutcome)).toThrow(TypeError)
+    expect(noteSaveView(save)).toMatchObject({ saving: true, tab: 'saving' })
+    expect(settleSave(save, token, 'saved')).toBe(true)
+  })
+
+  it('a session with a save in flight never hands its text over as saved', () => {
+    const save = createNoteSave('')
+    settleSave(save, beginSave(save, 'kept'), 'saved')
+    save.latestSaveToken += 1
+    expect(save.state).toBe('committed')
+    expect(() => handOffNoteSave(save)).toThrow(TypeError)
+  })
+
+  it('a wrong edit number never restores a text', () => {
+    const save = createNoteSave('typed')
+    expect(() => restoreNote(save, 'older', -1, 'drafting')).toThrow(TypeError)
+    expect(() => continueEdits(save, Number.NaN)).toThrow(TypeError)
+    expect(save).toEqual(createNoteSave('typed'))
+  })
+})
+
+describe('what the editor may say', () => {
+  it('a note that waits behind an earlier save is not saved', () => {
+    const save = createNoteSave('')
+    settleSave(save, beginSave(save, 'n'), 'scope_busy')
+    expect(noteSaveView(save)).toEqual({ state: 'blocked', saving: false, drafting: true, error: false, tab: 'drafting' })
+  })
+
+  it('a saved note and an editor without a note claim nothing', () => {
+    const clean = { state: 'committed', saving: false, drafting: false, error: false, tab: '' }
+    const save = createNoteSave('')
+    expect(noteSaveView(null)).toEqual(clean)
+    settleSave(save, beginSave(save, 'n'), 'saved')
+    expect(noteSaveView(save)).toEqual(clean)
+  })
+
+  it('holds a lone surrogate as the queues will store it', () => {
+    const save = createNoteSave('')
+    editNote(save, 'a\ud800b')
+    expect(save.text).toBe('a\ufffdb')
+    expect(adoptConfirmed(save, 'a\ufffdb')).toBe(true)
+  })
+})
+
 describe('generated note save orders', () => {
-  it('never claims saved for text no settled save holds, and never lets an old answer win', () => {
-    fc.assert(
+  it('never claims saved for text no settled save holds, and never lets an old answer win', async () => {
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
         const save: NoteSave = createNoteSave('')
         const sent = new Map<number, { text: string; generation: number }>()

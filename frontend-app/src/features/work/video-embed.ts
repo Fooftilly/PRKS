@@ -5,7 +5,10 @@
  * `source_url`). A present `provider_id` short-circuits the URL: an identifier
  * that is not well-formed does not fall through to a different video.
  */
-import { isPlayerAddress, isVideoId, readVideo, videoPage, videoPlayer, videoSiteHost, videoSiteName, type Video, type VideoProvider } from '../../domain/video-sites'
+import {
+  isPlayerAddress, isVideoId, readVideo, videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoSiteName, videoTakesStart,
+  type Video, type VideoProvider,
+} from '../../domain/video-sites'
 import { siteFrame, siteVideo } from '../../domain/player-sites'
 import type { PlayerSites } from '../../api/player-sites'
 import { t } from '../../i18n'
@@ -34,8 +37,15 @@ export interface WorkVideoSource {
 export interface WorkPlayer {
   /** What `allowPlayer` knows the site by. For an added site, another host of its player is another choice. */
   readonly site: string
+  /** Inside a sentence. */
   readonly name: string
   readonly host: string
+  /** The page of the video, '' for an added site. */
+  readonly page: string
+  /** What the site shows can be a book, which a person opens. */
+  readonly opens: boolean
+  /** The player can start at a time. */
+  readonly takesStart: boolean
   /** Names this video among all others. */
   readonly key: string
   /** `start`: the second to play from, where the site can. */
@@ -93,7 +103,7 @@ export function addedPlayer(address: string, sites: PlayerSites | null): WorkPla
   const found = sites && siteVideo(address, sites.added)
   if (!found) return null
   const { site, video } = found
-  return { site: `${site.id} ${site.playerHost}`, name: site.playerHost, host: site.playerHost, key: `${site.id} ${site.playerHost} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
+  return { site: `${site.id} ${site.playerHost}`, name: site.playerHost, host: site.playerHost, page: '', opens: false, takesStart: false, key: `${site.id} ${site.playerHost} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
 }
 
 /** A file without a PDF plays when its address is a video of a site that the Owner added. */
@@ -108,7 +118,8 @@ export function resolveWorkVideoEmbed(source: WorkVideoSource, sites: PlayerSite
   }
   if (video) {
     return { state: 'embed', player: {
-      site: video.provider, name: videoSiteName(video.provider), host: videoSiteHost(video.provider),
+      site: video.provider, name: videoSiteInText(video.provider), host: videoSiteHost(video.provider), page: videoPage(video),
+      opens: videoKeepsDocType(video.provider), takesStart: videoTakesStart(video.provider),
       key: `${video.provider} ${video.id}`, src: (autoplay, start) => videoPlayer(video, autoplay, start),
     } }
   }

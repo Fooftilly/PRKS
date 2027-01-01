@@ -10,6 +10,7 @@ import LibraryAddress from '../../pictures/LibraryAddress.vue'
 import { triedManifests } from '../../pictures/tried-manifests'
 import QueuedPdfPicker from './QueuedPdfPicker.vue'
 import { managedPdfChanged } from '../managed-pdf-changed'
+import SaveCopy from './SaveCopy.vue'
 import { pickedFile, usePdfFile } from './use-pdf-file'
 
 /** The reading area of a Work without a file: add its PDF here. */
@@ -24,6 +25,7 @@ const root = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
 const queueButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const queue = ref<InstanceType<typeof QueuedPdfPicker> | null>(null)
+const copy = ref<InstanceType<typeof SaveCopy> | null>(null)
 const choosing = ref(false)
 const fromLibrary = ref(triedManifests.has(props.workId))
 const dragging = ref(false)
@@ -65,7 +67,8 @@ function dragLeave(): void {
 function dropped(event: DragEvent): void {
   dragDepth = 0
   dragging.value = false
-  void add(event.dataTransfer?.files?.[0] ?? null)
+  const file = event.dataTransfer?.files?.[0] ?? null
+  if (!copy.value?.take(file)) void add(file)
 }
 </script>
 
@@ -94,6 +97,7 @@ function dropped(event: DragEvent): void {
       </template>
       <a v-if="webPage" class="prks-btn prks-btn--secondary" :href="webPage" target="_blank" rel="noopener noreferrer" data-prks-web-page>{{ t('work.pdfFile.openWebPage') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     </PrksPictureState>
+    <SaveCopy v-if="webPage" ref="copy" :work-id="workId" :address="webPage" />
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
     <LibraryAddress v-if="fromLibrary" v-show="!blocked" class="work-pdf-state__below" :work-id="workId" :added="added" />
     <QueuedPdfPicker

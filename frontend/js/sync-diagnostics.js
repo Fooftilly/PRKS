@@ -344,6 +344,7 @@
         ARGUMENT_SOURCE_VERSION_REQUIRED: 'sync.refusal.argumentSourceVersionRequired',
         ARGUMENT_SOURCE_VERSION_NOT_FOUND: 'sync.refusal.argumentSourceVersionNotFound',
         ARGUMENT_SOURCE_VERSION_MISMATCH: 'sync.refusal.argumentSourceVersionMismatch',
+        ARGUMENT_SOURCE_PASSAGE_NOT_FOUND: 'sync.refusal.argumentSourcePassageNotFound',
         CONCEPT_EXISTS: 'sync.refusal.conceptExists',
         AMBIGUOUS_CONCEPT: 'sync.refusal.ambiguousConcept',
         ALIAS_CONFLICT: 'sync.refusal.aliasConflict',
@@ -495,6 +496,7 @@
         scope.subscribe(event => {
             if (!event || event.type !== 'retired') return;
             for (const section of document.querySelectorAll('[data-sync-diagnostics]')) section.replaceChildren();
+            forgetCopies([]);
         });
     }
 
@@ -562,6 +564,9 @@
         return parts;
     }
 
+    /** Pins wait beside the queue. */
+    const waitingPins = () => (root.prksPins ? root.prksPins.unsentText() : []);
+
     /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
     root.prksUnsentText = async () => {
         const parts = [];
@@ -575,6 +580,7 @@
             const label = reviewLabel(op);
             parts.push(label ? label + '\n' + text : text);
         }
+        parts.push(...waitingPins());
         // Text in a form that is still open was never queued.
         const listed = new Set(parts.flatMap(part => [part.trim(), part.slice(part.indexOf('\n') + 1).trim()]));
         document.querySelectorAll(TYPED_FIELDS).forEach(field => {
@@ -695,11 +701,16 @@
         return el;
     }
 
+    /* A new reading of the list draws the rows again, also while a text is being copied. */
+    const copiedOperations = new Set();
+    const copyButtons = new Map();
+
     function copyButton(op, row) {
         const copy = document.createElement('button');
         copy.type = 'button';
         copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-        copy.textContent = root.prksI18n.t('sync.copyText');
+        copy.textContent = root.prksI18n.t(copiedOperations.has(op.op_id) ? 'common.status.copied' : 'sync.copyText');
+        copyButtons.set(op.op_id, copy);
         copy.onclick = async () => {
             if (scopeRetired()) {
                 row.remove();
@@ -707,12 +718,23 @@
             }
             try {
                 await root.prksCopyTextToClipboard(copyableText(op));
-                copy.textContent = root.prksI18n.t('common.status.copied');
+                if (!copyButtons.has(op.op_id)) return;
+                copiedOperations.add(op.op_id);
+                copyButtons.get(op.op_id).textContent = root.prksI18n.t('common.status.copied');
             } catch (_) {
-                copy.textContent = root.prksI18n.t('sync.copyRetry');
+                const shown = copyButtons.get(op.op_id);
+                if (shown) shown.textContent = root.prksI18n.t('sync.copyRetry');
             }
         };
         return copy;
+    }
+
+    function forgetCopies(operations) {
+        const listed = new Set(operations.map(op => op.op_id));
+        for (const id of [...copyButtons.keys()].filter(id => !listed.has(id))) {
+            copyButtons.delete(id);
+            copiedOperations.delete(id);
+        }
     }
 
     // A preview can hide the only difference. Decisions here require two
@@ -896,6 +918,7 @@
             .filter(op => op.status !== 'acknowledged');
         if (scopeRetired() || !current()) return;
         section.replaceChildren();
+        forgetCopies(operations);
         // Decisions stay ahead of routine queue traffic, in their original relative order.
         operations.sort((a, b) => Number(b.status === 'conflict') - Number(a.status === 'conflict'));
         for (const op of operations) {
@@ -961,6 +984,12 @@
                 };
                 row.appendChild(discard);
             }
+            section.appendChild(row);
+        }
+        for (const text of waitingPins()) {
+            const row = document.createElement('p');
+            row.dataset.prksRole = 'waiting-pin';
+            row.textContent = text;
             section.appendChild(row);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons();

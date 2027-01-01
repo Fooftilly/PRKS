@@ -7,9 +7,9 @@ import type { PlayerSiteCheck } from '../../api/generated/openapi'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
-import { VIDEO_PROVIDERS, videoPlayerHost, videoSiteName } from '../../domain/video-sites'
+import { VIDEO_PROVIDERS, videoKeepsDocType, videoPlayerHost, videoSiteName } from '../../domain/video-sites'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { playerSites, readChangedPlayerSites, readPlayerSites, takePlayerSites } from '../player-sites/sites'
+import { playerSites, readPlayerSites, takePlayerSites } from '../player-sites/sites'
 import { allowEveryPlayer, everyPlayerAllowed } from '../work/allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_REFERRER_POLICY } from '../work/video-embed'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
@@ -34,7 +34,7 @@ const rows = computed<Row[]>(() => {
       const host = videoPlayerHost(id)
       return {
         id, name: videoSiteName(id), on: !sites.off.includes(id), added: false,
-        detail: id === 'archive' ? t('settings.players.alsoSound', { host }) : host,
+        detail: videoKeepsDocType(id) ? t('settings.players.alsoSound', { host }) : host,
       }
     }),
     ...sites.added.map((site) => ({
@@ -66,6 +66,7 @@ const REFUSALS: Readonly<Record<string, LiveText>> = {
   PLAYER_SITE_KNOWN: () => t('settings.players.refused.known'),
   PLAYER_SITE_UNREACHABLE: () => t('settings.players.refused.silent'),
   PLAYER_SITE_NO_PLAYER: () => t('settings.players.refused.noPlayer'),
+  PLAYER_SITE_SHORT_LINK: () => t('settings.players.refused.shortLink'),
   PLAYER_SITE_FORBIDS: () => t('settings.players.refused.forbids'),
   PLAYER_SITE_CHANGED: () => t('settings.players.refused.changed'),
   PLAYER_SITE_LIMIT: () => t('settings.players.refused.limit'),
@@ -74,14 +75,12 @@ const codeOf = (caught: unknown): string => (caught instanceof PrksApiError ? ca
 const reason = (caught: unknown): LiveText =>
   REFUSALS[codeOf(caught)] ?? requestFailureText(caught, () => t('settings.players.unreachable'))
 
-async function change(id: string, send: () => Promise<PlayerSites | void>): Promise<boolean> {
+async function change(id: string, send: () => Promise<PlayerSites>): Promise<boolean> {
   if (working.value) return false
   working.value = id
   failure.value = NO_TEXT
   try {
-    const next = await send()
-    if (next) takePlayerSites(next)
-    else await readChangedPlayerSites()
+    takePlayerSites(await send())
     return true
   } catch (caught) {
     failure.value = reason(caught)
@@ -99,10 +98,14 @@ async function remove(row: Row): Promise<void> {
     message: t('settings.players.removeMessage', { site: row.name }),
     confirmLabel: t('settings.players.removeConfirm'),
   })) return
-  // Somebody else removed it: what this wanted.
-  const gone = await change(row.id, () => removePlayerSite(row.id).catch((caught: unknown) => {
-    if (!(caught instanceof PrksApiError && caught.status === 404)) throw caught
-  }))
+  const gone = await change(row.id, async () => {
+    await removePlayerSite(row.id).catch((caught: unknown) => {
+      // Somebody else removed it: what this wanted.
+      if (!(caught instanceof PrksApiError && caught.status === 404)) throw caught
+    })
+    const sites = playerSites.value!
+    return { ...sites, added: sites.added.filter(({ id }) => id !== row.id) }
+  })
   if (!gone) return
   await nextTick()
   addressInput.value?.focus()
@@ -229,7 +232,7 @@ const askFirst = computed(() => !everyPlayerAllowed())
 
     <section v-else class="prks-settings-section" aria-labelledby="prks-settings-player-add-heading">
       <PrksSectionHeader id="prks-settings-player-add-heading">{{ t('settings.players.add') }}</PrksSectionHeader>
-      <form class="prks-players__add" @submit.prevent="check">
+      <form class="prks-players__add" novalidate @submit.prevent="check">
         <label for="prks-player-address" class="prks-setting-row__label">{{ t('settings.players.address') }}</label>
         <div class="prks-players__line">
           <input

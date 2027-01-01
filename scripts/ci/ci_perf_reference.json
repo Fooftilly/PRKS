@@ -1,155 +1,432 @@
 {
- "accepted": "2026-12-10",
+ "accepted": "2026-12-31",
  "cohorts": {
-  "e2e-classic-distribution-gate.yml": "2026-12-09T16:36:38Z",
-  "e2e-gate.yml": "2026-12-09T16:36:38Z",
-  "sonarcloud.yml": "2026-12-09T16:36:38Z",
-  "static-analysis.yml": "2026-12-09T16:36:38Z",
-  "test-gate.yml": "2026-12-09T16:36:38Z"
+  "deployment-validation.yml": "2026-12-27T00:00:00Z",
+  "e2e-classic-distribution-gate.yml": "2026-12-27T00:00:00Z",
+  "e2e-gate.yml": "2026-12-27T00:00:00Z",
+  "sonarcloud.yml": "2026-12-27T00:00:00Z",
+  "static-analysis.yml": "2026-12-27T00:00:00Z",
+  "test-gate.yml": "2026-12-27T00:00:00Z"
  },
  "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); GitHub-hosted ubuntu runners as each workflow names them",
  "metrics": {
   "deployment-validation.yml:control": {
-   "mad": 0.5,
-   "median": 31.0,
-   "n": 4
+   "mad": 1.0,
+   "median": 24.0,
+   "n": 5
   },
   "deployment-validation.yml:install": {
    "mad": 0.0,
    "median": 0.0,
-   "n": 4
+   "n": 5
   },
   "deployment-validation.yml:queue": {
-   "mad": 9.0,
-   "median": 23.0,
-   "n": 4
+   "mad": 60.0,
+   "median": 184.0,
+   "n": 5
   },
   "deployment-validation.yml:runner": {
-   "mad": 2.0,
-   "median": 186.0,
-   "n": 4
+   "mad": 17.0,
+   "median": 373.0,
+   "n": 5
   },
   "deployment-validation.yml:setup": {
-   "mad": 0.5,
-   "median": 31.0,
-   "n": 4
+   "mad": 1.0,
+   "median": 24.0,
+   "n": 5
   },
   "deployment-validation.yml:teardown": {
-   "mad": 0.5,
-   "median": 0.5,
-   "n": 4
+   "mad": 0.0,
+   "median": 1.0,
+   "n": 5
   },
   "deployment-validation.yml:wall": {
-   "mad": 7.5,
-   "median": 147.5,
-   "n": 4
+   "mad": 49.0,
+   "median": 272.0,
+   "n": 5
   },
   "deployment-validation.yml:work": {
-   "mad": 7.0,
-   "median": 159.0,
+   "mad": 17.0,
+   "median": 350.0,
+   "n": 5
+  },
+  "e2e-classic-distribution-gate.yml:control": {
+   "mad": 20.0,
+   "median": 427.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:install": {
+   "mad": 11.0,
+   "median": 223.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:queue": {
+   "mad": 522.5,
+   "median": 1926.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:runner": {
+   "mad": 334.5,
+   "median": 3943.5,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:setup": {
+   "mad": 14.0,
+   "median": 208.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:shards:Packaged classic bundles": {
+   "mad": 0.0081,
+   "median": 1.1999,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:suite:e2e-w3:control": {
+   "mad": 20.0,
+   "median": 427.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:suite:e2e-w3:ms_per_test": {
+   "mad": 67.5912,
+   "median": 2408.7632,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:suite:e2e-w3:tests": {
+   "mad": 92.0,
+   "median": 1351.5,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:teardown": {
+   "mad": 1.0,
+   "median": 35.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:wall": {
+   "mad": 60.5,
+   "median": 432.0,
+   "n": 4
+  },
+  "e2e-classic-distribution-gate.yml:work": {
+   "mad": 297.0,
+   "median": 3488.5,
    "n": 4
   },
   "e2e-gate.yml:control": {
-   "mad": 1.0,
-   "median": 388.0,
+   "mad": 20.0,
+   "median": 511.0,
    "n": 3
   },
   "e2e-gate.yml:install": {
-   "mad": 1.0,
-   "median": 165.0,
+   "mad": 25.0,
+   "median": 286.0,
    "n": 3
   },
   "e2e-gate.yml:queue": {
-   "mad": 2.0,
-   "median": 22.0,
+   "mad": 104.0,
+   "median": 272.0,
    "n": 3
   },
   "e2e-gate.yml:runner": {
-   "mad": 30.0,
-   "median": 2677.0,
+   "mad": 380.0,
+   "median": 4125.0,
    "n": 3
   },
   "e2e-gate.yml:setup": {
    "mad": 2.0,
-   "median": 224.0,
+   "median": 222.0,
    "n": 3
   },
   "e2e-gate.yml:shards:E2E": {
-   "mad": 0.0173,
-   "median": 1.1134,
+   "mad": 0.0677,
+   "median": 1.194,
    "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:control": {
-   "mad": 1.0,
-   "median": 388.0,
+   "mad": 20.0,
+   "median": 511.0,
    "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:ms_per_test": {
-   "mad": 34.3836,
-   "median": 2331.6754,
+   "mad": 26.7035,
+   "median": 2506.8642,
    "n": 3
   },
   "e2e-gate.yml:suite:e2e-w3:tests": {
-   "mad": 0.0,
-   "median": 949.0,
+   "mad": 87.0,
+   "median": 1333.0,
    "n": 3
   },
   "e2e-gate.yml:teardown": {
-   "mad": 0.0,
-   "median": 29.0,
+   "mad": 6.0,
+   "median": 105.0,
    "n": 3
   },
   "e2e-gate.yml:wall": {
-   "mad": 2.0,
-   "median": 435.0,
+   "mad": 88.0,
+   "median": 359.0,
    "n": 3
   },
   "e2e-gate.yml:work": {
-   "mad": 46.0,
-   "median": 2259.0,
+   "mad": 406.0,
+   "median": 3509.0,
    "n": 3
+  },
+  "sonarcloud.yml:control": {
+   "mad": 4.0,
+   "median": 38.0,
+   "n": 5
+  },
+  "sonarcloud.yml:install": {
+   "mad": 1.0,
+   "median": 7.0,
+   "n": 5
+  },
+  "sonarcloud.yml:queue": {
+   "mad": 31.0,
+   "median": 46.0,
+   "n": 5
+  },
+  "sonarcloud.yml:runner": {
+   "mad": 21.0,
+   "median": 462.0,
+   "n": 5
+  },
+  "sonarcloud.yml:setup": {
+   "mad": 1.0,
+   "median": 27.0,
+   "n": 5
+  },
+  "sonarcloud.yml:teardown": {
+   "mad": 1.0,
+   "median": 2.0,
+   "n": 5
+  },
+  "sonarcloud.yml:wall": {
+   "mad": 35.0,
+   "median": 528.0,
+   "n": 5
+  },
+  "sonarcloud.yml:work": {
+   "mad": 21.0,
+   "median": 420.0,
+   "n": 5
+  },
+  "static-analysis.yml:control": {
+   "mad": 1.0,
+   "median": 87.0,
+   "n": 5
+  },
+  "static-analysis.yml:install": {
+   "mad": 2.0,
+   "median": 23.0,
+   "n": 5
+  },
+  "static-analysis.yml:queue": {
+   "mad": 11.0,
+   "median": 49.0,
+   "n": 5
+  },
+  "static-analysis.yml:runner": {
+   "mad": 3.0,
+   "median": 285.0,
+   "n": 5
+  },
+  "static-analysis.yml:setup": {
+   "mad": 5.0,
+   "median": 61.0,
+   "n": 5
+  },
+  "static-analysis.yml:teardown": {
+   "mad": 1.0,
+   "median": 6.0,
+   "n": 5
+  },
+  "static-analysis.yml:wall": {
+   "mad": 6.0,
+   "median": 143.0,
+   "n": 5
+  },
+  "static-analysis.yml:work": {
+   "mad": 13.0,
+   "median": 207.0,
+   "n": 5
+  },
+  "test-gate.yml:control": {
+   "mad": 11.0,
+   "median": 165.0,
+   "n": 5
+  },
+  "test-gate.yml:install": {
+   "mad": 3.0,
+   "median": 114.0,
+   "n": 5
+  },
+  "test-gate.yml:queue": {
+   "mad": 19.0,
+   "median": 70.0,
+   "n": 5
+  },
+  "test-gate.yml:runner": {
+   "mad": 94.0,
+   "median": 997.0,
+   "n": 5
+  },
+  "test-gate.yml:setup": {
+   "mad": 7.0,
+   "median": 51.0,
+   "n": 5
+  },
+  "test-gate.yml:shards:PostgreSQL helpers": {
+   "mad": 0.0942,
+   "median": 1.2192,
+   "n": 5
+  },
+  "test-gate.yml:suite:pg-w4:control": {
+   "mad": 11.0,
+   "median": 165.0,
+   "n": 5
+  },
+  "test-gate.yml:suite:pg-w4:ms_per_test": {
+   "mad": 3.148,
+   "median": 148.7901,
+   "n": 5
+  },
+  "test-gate.yml:suite:pg-w4:tests": {
+   "mad": 69.0,
+   "median": 3573.0,
+   "n": 5
+  },
+  "test-gate.yml:suite:unit-w4:control": {
+   "mad": 11.0,
+   "median": 165.0,
+   "n": 5
+  },
+  "test-gate.yml:suite:unit-w4:ms_per_test": {
+   "mad": 2.8792,
+   "median": 37.8044,
+   "n": 5
+  },
+  "test-gate.yml:suite:unit-w4:tests": {
+   "mad": 29.0,
+   "median": 4307.0,
+   "n": 5
+  },
+  "test-gate.yml:teardown": {
+   "mad": 1.0,
+   "median": 22.0,
+   "n": 5
+  },
+  "test-gate.yml:wall": {
+   "mad": 33.0,
+   "median": 237.0,
+   "n": 5
+  },
+  "test-gate.yml:work": {
+   "mad": 119.0,
+   "median": 821.0,
+   "n": 5
   }
  },
- "note": "Master runs 2026-12-08..2026-12-10. Workflows that #1759 (frontend build job, 2026-12-09 16:36 UTC) changed count only runs after it; a workflow with fewer than 3 such runs is left out until the next refresh. Test Gate has no proven workers in this window (unit tests wrote stray timing records).",
+ "note": "Master runs 2026-12-27..2026-12-31, the first after the gates got more shards and runners, the Docker check became two parallel jobs that test more (both 2026-12-26) and the label full-e2e (#2174, #2300). E2E: 1,333 tests against 949 on 2026-12-10, at 2.5 s a test against 2.3 s, inside the band; no single test explains the longer time.",
  "runs": {
   "deployment-validation.yml": [
-   48088778002,
-   48098076086,
-   48293388784,
-   48569574396
+   52065660579,
+   52243073700,
+   52471812837,
+   52696993856,
+   52917761359
+  ],
+  "e2e-classic-distribution-gate.yml": [
+   52065639316,
+   52243041695,
+   52471780298,
+   52917732747
   ],
   "e2e-gate.yml": [
-   48494321097,
-   48495695697,
-   48497540857
+   52065525190,
+   52242886203,
+   52696805255
+  ],
+  "sonarcloud.yml": [
+   52065963266,
+   52243524339,
+   52472444057,
+   52698137735,
+   52918174557
+  ],
+  "static-analysis.yml": [
+   52065573349,
+   52242951557,
+   52471682680,
+   52696866334,
+   52917648303
+  ],
+  "test-gate.yml": [
+   52065550173,
+   52242917527,
+   52471649167,
+   52696835828,
+   52917617542
   ]
  },
  "schema": "prks-ci-perf-reference/v1",
  "shards": {
   "deployment-validation.yml": [],
+  "e2e-classic-distribution-gate.yml": [
+   [
+    "Packaged classic bundles",
+    20
+   ]
+  ],
   "e2e-gate.yml": [
    [
     "E2E",
-    8
+    20
+   ]
+  ],
+  "sonarcloud.yml": [],
+  "static-analysis.yml": [],
+  "test-gate.yml": [
+   [
+    "PostgreSQL helpers",
+    5
    ]
   ]
  },
  "shas": [
-  "04c63f58ca78",
-  "d8695261ef8f",
-  "e1b48bdf595b",
-  "e44fa93e3274"
+  "2291120108a2",
+  "3289ea42ddc4",
+  "a1af32261351",
+  "bacb92567255",
+  "d989402067e1"
  ],
  "window": {
-  "since": "2026-12-08",
-  "until": "2026-12-10"
+  "since": "2026-12-27",
+  "until": "2026-12-31"
  },
  "workers": {
   "deployment-validation.yml": [],
+  "e2e-classic-distribution-gate.yml": [
+   [
+    "Packaged classic bundles",
+    3
+   ]
+  ],
   "e2e-gate.yml": [
    [
     "E2E",
     3
+   ]
+  ],
+  "sonarcloud.yml": [],
+  "static-analysis.yml": [],
+  "test-gate.yml": [
+   [
+    "pg",
+    4
+   ],
+   [
+    "unit",
+    4
    ]
   ]
  }

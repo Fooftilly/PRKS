@@ -1,7 +1,7 @@
 import { t, type LiveText } from '../../i18n'
 
 type Word = 'title' | 'discard' | 'none' | 'add' | 'choose' | 'find' | 'noHit' | 'loading' | 'notRead' | 'saving' | 'notSaved' | 'notDeleted'
-  | 'changed' | 'gone' | 'empty' | 'tooLong'
+  | 'notAllRead' | 'addApart' | 'changed' | 'gone' | 'empty' | 'tooLong'
 
 export const TRANSCRIPT_WORDS: Readonly<Record<Word, LiveText>> = {
   title: () => t('sound.transcript.title'),
@@ -16,6 +16,8 @@ export const TRANSCRIPT_WORDS: Readonly<Record<Word, LiveText>> = {
   saving: () => t('sound.transcript.saving'),
   notSaved: () => t('sound.transcript.notSaved'),
   notDeleted: () => t('sound.transcript.notDeleted'),
+  notAllRead: () => t('sound.transcript.notAllRead'),
+  addApart: () => t('sound.transcript.addApart'),
   changed: () => t('sound.transcript.changed'),
   gone: () => t('sound.transcript.gone'),
   empty: () => t('sound.transcript.empty'),
@@ -36,6 +38,8 @@ export const SUBTITLE_WORDS: Readonly<Record<Word, LiveText>> = {
   saving: () => t('sound.subtitles.saving'),
   notSaved: () => t('sound.subtitles.notSaved'),
   notDeleted: () => t('sound.subtitles.notDeleted'),
+  notAllRead: () => t('sound.subtitles.notAllRead'),
+  addApart: () => t('sound.subtitles.addApart'),
   changed: () => t('sound.subtitles.changed'),
   gone: () => t('sound.subtitles.gone'),
   empty: () => t('sound.subtitles.empty'),

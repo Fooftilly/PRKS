@@ -1,9 +1,10 @@
 import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
-import type { ArchiveItem, ArchivePdf } from '../../../api/archive-item'
+import type { SourceItem, SourcePdf } from '../../../api/sources'
 import type { LibrarySource } from '../../../api/pictures'
 import type { VideoDetailsResult } from '../../../api/video-details'
+import type { SourceAddress } from '../../../domain/sources'
 import type { FolderRow, PersonRow, RoleLink } from './runtime'
 
 export interface UploadRole extends RoleLink {
@@ -16,8 +17,8 @@ export interface UploadRole extends RoleLink {
   found?: boolean
 }
 
-/** What somebody keeps of an item of the Internet Archive. */
-export type ArchiveKeep = 'pdf' | 'player' | 'entry'
+/** What somebody keeps of an item of an outside source. `file`: a PDF they downloaded themselves. */
+export type ItemKeep = 'pdf' | 'file' | 'player' | 'entry'
 
 export interface UploadTag {
   id: string
@@ -26,6 +27,7 @@ export interface UploadTag {
 
 export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   file: 'upload-drop-zone',
+  itemFile: 'new-file-item-file',
   videoUrl: 'work-video-url',
   title: 'work-title',
   folder: 'work-folder-search',
@@ -60,6 +62,7 @@ export function createNewFileState() {
   const tags = ref<UploadTag[]>([])
   const errors = reactive<Record<NewFileField, string>>({
     file: '',
+    itemFile: '',
     videoUrl: '',
     title: '',
     folder: '',
@@ -76,14 +79,19 @@ export function createNewFileState() {
   const playlistId = ref('')
   /** What the site says about the video, `asking` while it is asked, `silent` when it says nothing. */
   const videoMeta = shallowRef<VideoDetailsResult | 'asking' | 'silent' | null>(null)
-  /** The item of the Internet Archive, `asking` while it is asked, or why there is none. */
-  const archive = shallowRef<ArchiveItem | 'asking' | 'missing' | 'silent' | null>(null)
+  /** The item of an outside source that the address names. */
+  const itemAddress = shallowRef<SourceAddress | null>(null)
+  /** What the source says about it, `asking` while it is asked, or why it says nothing. */
+  const item = shallowRef<SourceItem | 'asking' | 'missing' | 'silent' | 'busy' | null>(null)
+  const keep = ref<ItemKeep>('entry')
+  /** The PDF that PRKS downloads. */
+  const sourcePdf = shallowRef<SourcePdf | null>(null)
+  /** The PDF that somebody downloaded. */
+  const itemFile = shallowRef<File | null>(null)
+  /** The identifier of one part of the item, or '' for all of it. */
+  const part = ref('')
   /** A source at a library, `asking` while the library is asked, or why there is none. */
   const library = shallowRef<LibrarySource | 'asking' | 'missing' | 'several' | 'silent' | null>(null)
-  const keep = ref<ArchiveKeep>('entry')
-  const archivePdf = shallowRef<ArchivePdf | null>(null)
-  /** The address of one recording of the item, or '' for all of it. */
-  const recording = ref('')
   /** Whether the browser still tries the chosen video. */
   const triesFilm = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
@@ -181,7 +189,12 @@ export function createNewFileState() {
     counts.more = 0
     personLocked.value = false
     videoMeta.value = null
-    archive.value = null
+    itemAddress.value = null
+    item.value = null
+    keep.value = 'entry'
+    sourcePdf.value = null
+    itemFile.value = null
+    part.value = ''
     library.value = null
     triesFilm.value = false
     lastPreviewUrl = ''
@@ -206,12 +219,14 @@ export function createNewFileState() {
     folderDefault,
     playlistId,
     videoMeta,
-    archive,
+    itemAddress,
+    item,
     library,
     triesFilm,
     keep,
-    archivePdf,
-    recording,
+    sourcePdf,
+    itemFile,
+    part,
     counts,
     creditIdx,
     personLocked,

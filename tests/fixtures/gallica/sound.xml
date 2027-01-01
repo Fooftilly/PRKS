@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<results ResultsGenerationSearchTime="0:00:00.136" countResults="1" resultType="CVOAIRecordSearchService" searchTime="">
+    <visibility_rights>all</visibility_rights>
+    <notice>
+        <record>
+            <header>
+                <identifier>oai:bnf.fr:gallica/ark:/12148/bpt6k127780h</identifier>
+                <datestamp>2018-04-26</datestamp>
+                <setSpec>gallica:typedoc:audio</setSpec>
+            </header>
+            <metadata>
+                <oai_dc:dc xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+                    
+                    <dc:identifier>https://gallica.bnf.fr/ark:/12148/bpt6k127780h</dc:identifier>
+                    
+                    <dc:title>[Archives de la Parole]. , Bidil / David Ipoâtov, chant. Savti Čala / Kori Nadž Midin, chant ; s akk. dejrâ</dc:title>
+                    
+                    <dc:relation>Notice d'ensemble : http://catalogue.bnf.fr/ark:/12148/cb42535309c</dc:relation>
+                    
+                    <dc:relation>Titre d'ensemble : [Archives de la Parole]. [Don Pathé aux Archives de la Parole, Musée de la Parole et du Geste] : [1911-1937?]</dc:relation>
+                    
+                    <dc:description>[Traditions. Asie centrale. Russie. Uzbekhistan]</dc:description>
+                    
+                    <dc:date>191.</dc:date>
+                    
+                    <dc:identifier>19080 BC, 56850 G.RPaté</dc:identifier>
+                    
+                    <dc:identifier>Numéro commercial : Paté  25222 (n °de face). 25994 (n °de face)</dc:identifier>
+                    
+                    <dc:subject>musique traditionnelle étrangère</dc:subject>
+                    
+                    <dc:format>1 disque : 88 t ; 29 cm</dc:format>
+                    
+                    <dc:language>uzb</dc:language>
+                    
+                    <dc:language>ouszbek </dc:language>
+                    
+                    <dc:relation>Notice du catalogue : http://catalogue.bnf.fr/ark:/12148/cb37956852t</dc:relation>
+                    
+                    <dc:type xml:lang="eng">sound</dc:type>
+                    
+                    <dc:type xml:lang="fre">document sonore</dc:type>
+                    
+                    <dc:format xml:lang="eng">disc</dc:format>
+                    
+                    <dc:format xml:lang="fre">disque pré-lp</dc:format>
+                    
+                    <dc:source>Bibliothèque nationale de France, département Audiovisuel, AP-553</dc:source>
+                    
+                    <dc:rights xml:lang="fre">domaine public</dc:rights>
+                    
+                    <dc:rights xml:lang="eng">public domain</dc:rights>
+                    
+                    <dc:format>multipart/mixed</dc:format>
+                    
+                </oai_dc:dc>
+            </metadata>
+        </record>
+    </notice>
+    <provenance>bnf.fr</provenance>
+    <source>Bibliothèque nationale de France, département Audiovisuel, AP-553</source>
+    <typedoc>sonore</typedoc>
+    <nqamoyen>0.0</nqamoyen>
+    <title>[Archives de la Parole]. , Bidil / David Ipoâtov, chant. Savti Čala / Kori Nadž Midin, chant ; s akk. dejrâ</title>
+    <date nbIssue="1">191.</date>
+    <sounds>
+        <page num="0">
+            <media>
+                <title>Plage 1</title>
+                <file>https://gallica.bnf.fr/ark:/12148/bpt6k127780h/f1.audio</file>
+            </media>
+        </page>
+        <page num="1">
+            <media>
+                <title>Plage 1</title>
+                <file>https://gallica.bnf.fr/ark:/12148/bpt6k127780h/f2.audio</file>
+            </media>
+        </page>
+    </sounds>
+    <first_indexation_date>10/03/2009</first_indexation_date>
+    <streamable>false</streamable>
+    <listBibVirt>
+        <label>gallica</label>
+    </listBibVirt>
+</results>

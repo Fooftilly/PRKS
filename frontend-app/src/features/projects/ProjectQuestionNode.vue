@@ -4,6 +4,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
+import HighlightInsert from '../highlights/HighlightInsert.vue'
+import { LinkedText } from '../passages/linked-text'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
@@ -264,10 +266,10 @@ async function save(): Promise<void> {
     </div>
 
     <template v-if="!open">
-      <p v-if="question.notes" class="prks-project-text prks-project-question__notes">{{ question.notes }}</p>
+      <p v-if="question.notes" class="prks-project-text prks-project-question__notes"><LinkedText :text="question.notes" /></p>
       <div v-if="question.resolution" class="prks-project-question__resolution">
         <p class="prks-project-question__label">{{ t('projects.question.resolution') }}</p>
-        <p class="prks-project-text">{{ question.resolution }}</p>
+        <p class="prks-project-text"><LinkedText :text="question.resolution" /></p>
       </div>
     </template>
 
@@ -332,6 +334,7 @@ async function save(): Promise<void> {
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         ></textarea>
+        <HighlightInsert :text="draft.notes" :name="t('projects.question.notes')" plain :disabled="busy" />
       </PrksField>
       <ProjectSavedElsewhere
         v-model="editor.keepSaved.notes"
@@ -357,6 +360,7 @@ async function save(): Promise<void> {
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         ></textarea>
+        <HighlightInsert :text="draft.resolution" :name="t('projects.question.resolution')" plain :disabled="busy" />
       </PrksField>
       <ProjectSavedElsewhere
         v-model="editor.keepSaved.resolution"

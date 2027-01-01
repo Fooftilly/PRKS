@@ -1377,7 +1377,7 @@ function docTypeMembershipAndGraph() {
         assert.equal(JSON.stringify(snapshot), snapFrozen, 'the cached snapshot is never mutated');
     }
     assert.deepEqual(globalThis.PRKS_WORK_REFERENCE_KINDS,
-        ['research-graph-core', 'research-graph-people', 'concept', 'argument']);
+        ['research-graph-core', 'research-graph-people', 'concept', 'argument', 'highlights']);
     // A field no reference shape carries touches none of them.
     assert.deepEqual(globalThis.prksWorkReferencePatches('research-graph-core', 'doi', 'x'), []);
     assert.deepEqual(globalThis.prksWorkReferencePatches('concept', 'doc_type', 'book'), [],
@@ -2325,7 +2325,7 @@ async function abstracts() {
     // (Abstract adds the Research Notes redirect; Author does not).
     assert.match(
         globalThis.prksWorkFieldLimitError('abstract', 'x'.repeat(limit + 1)),
-        /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/);
+        /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in the file notes\.$/);
     const multibyte = '\u65e5'.repeat(Math.floor(limit / 3) + 10);
     assert(multibyte.length < limit, 'under the limit by character count');
     assert(globalThis.prksWorkFieldUtf8Bytes(multibyte) > limit, '...but over it in bytes');
@@ -2353,7 +2353,7 @@ async function abstracts() {
         assert.deepEqual(await refuseStore.listOperations(), [],
             'nothing durable was enqueued');
         assert.match(harness.status.textContent,
-            /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/,
+            /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in the file notes\.$/,
             'the refusal is painted into the bib sync status');
         assert.equal(harness.inputs.abstract.value, oversize, 'the draft stays on screen');
         assert.equal(harness.inputs.abstract.value.length, limit + 1);

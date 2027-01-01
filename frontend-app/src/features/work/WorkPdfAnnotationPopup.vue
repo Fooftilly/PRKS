@@ -11,6 +11,7 @@ import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-
 import {
   annotationPopupEscapeYields,
   focusAfterAnnotationPopupClose,
+  focusStaysOnFocusedTile,
   rememberAnnotationPopupOpener,
 } from './pdf-annotation-popup-focus'
 
@@ -156,7 +157,8 @@ watch(
     if (wasOpen && !next.open) restoreOpener()
     if (identityChanged && next.open) {
       void nextTick(() => {
-        textRef.value?.focus({ preventScroll: !!docked.value })
+        // A highlight that opened beside a note leaves the note its focus.
+        if (textRef.value && focusStaysOnFocusedTile(textRef.value)) textRef.value.focus({ preventScroll: !!docked.value })
       })
     }
   },
