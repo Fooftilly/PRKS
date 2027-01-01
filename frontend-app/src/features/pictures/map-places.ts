@@ -2,7 +2,7 @@ import type { MapPlace, PicturePage, PlaceLink } from '../../api/pictures'
 import { projectHref } from '../../routing/route-model'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { forgetLinked } from './pages'
+import { forgetLinked, refreshOpenLinks } from './pages'
 import type { PagePlace } from '../places/open'
 import { placeFragment } from '../places/place'
 import { foundOn } from '../search/found-place'
@@ -12,12 +12,19 @@ export function mapPlacesChanged(): void {
   void prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.mapPlaces.all() })
 }
 
+/** Two Works or two People became one: the places that led to the one lead to the other. */
+export function mapPlacesMerged(): void {
+  mapPlacesChanged()
+  refreshOpenLinks()
+}
+
 const DELETED: Readonly<Record<string, PlaceLink['kind']>> = {
   DELETE_WORK: 'work', DELETE_PERSON: 'person', DELETE_CONCEPT: 'concept', DELETE_PROJECT: 'project',
 }
 
 /** A deleted map takes its places with it, and a deleted record the links to it. */
 export function registerMapPlaces(target: Window): void {
+  target.prksOfflineOnMergeLearned?.(mapPlacesMerged)
   target.prksSync?.subscribe?.((event) => {
     // The tab that sent the change gets the answer itself, the others get it relayed.
     const heard = event as { relayed?: unknown } | undefined
