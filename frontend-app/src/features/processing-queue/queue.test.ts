@@ -183,6 +183,19 @@ describe('Processing queue', () => {
     expect(queue.state.items.map((one) => one.id)).toEqual(['left0'])
   })
 
+  it('shows what was in the queue when its own uploads overtake every attempt of the first read', async () => {
+    let uploads = 3
+    const list = vi.fn(async () => {
+      if (uploads) await queue.upload([new File(['%PDF-'], `${uploads--}.pdf`, { type: 'application/pdf' })])
+      return { items: [item('old')], nextCursor: null }
+    })
+    const upload = vi.fn(async (file: File) => ({ item: item(file.name), created: true, duplicates: NO_DUPLICATES }))
+    const queue: ProcessingQueue = new ProcessingQueue(fakeApi({ list, upload }))
+    await queue.load()
+    await vi.waitFor(() => expect(queue.state.loaded).toBe(true))
+    expect(queue.state.items.map(({ id }) => id)).toEqual(['old'])
+  })
+
   it.each([false, true])('shows an upload that arrived while the queue was being read (next page: %s)', async (more) => {
     let answer!: () => void
     const list = vi.fn(async () => ({ items: [item('a')], nextCursor: 'next' as string | null }))
