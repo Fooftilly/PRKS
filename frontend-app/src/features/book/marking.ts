@@ -112,7 +112,8 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
     try {
       const id = newRequestId()
       await highlights.write(id, storedHighlight(id, { ...place, color: meaning.color, meaning: meaning.id }))
-      dropSelection()
+      // The user can have marked other words meanwhile, also in another pane.
+      if (selected.value === words) dropSelection()
     } catch {
       notKept()
     } finally {
@@ -314,6 +315,7 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
   const popupWords = computed(() => (popup.open ? highlightsHere.value.find(({ mark }) => mark.id === popup.annId) ?? null : null))
 
   onBeforeUnmount(() => {
+    selected.value = null
     document.removeEventListener('selectionchange', readSelection)
     document.removeEventListener('pointerdown', onDown, true)
     document.removeEventListener('pointerup', onUp, true)
