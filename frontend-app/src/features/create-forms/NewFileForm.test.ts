@@ -95,6 +95,24 @@ describe('New File form', () => {
     load.mockRestore()
   })
 
+  it('sends no video when the form was closed while the browser tried it', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    URL.revokeObjectURL = () => {}
+    let film: HTMLVideoElement | null = null
+    const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) { film = this as HTMLVideoElement })
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    startNewFileWithFiles([new File([Uint8Array.of(0, 0, 0, 24), 'ftypisom', new Uint8Array(12)], 'walk.mp4', { type: 'video/mp4' })], '')
+    open()
+    await vi.waitFor(() => expect(film).not.toBeNull())
+    hideDialogs()
+    dialogsClosed()
+    film!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(uploadProcessingItem).not.toHaveBeenCalled()
+    src.mockRestore()
+    load.mockRestore()
+  })
+
   it.each([
     ['work-date', 'work-date-error'],
     ['work-video-published-date', 'work-video-published-date-error'],

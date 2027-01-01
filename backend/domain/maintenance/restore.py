@@ -74,10 +74,11 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection, release_locks
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
-from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage, still_absent, with_absent
+from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, holds, stage, still_absent, with_absent
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import left_out, remote_images
 from backend.domain.objects.left_out import LeftOut
+from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild
@@ -740,12 +741,27 @@ def _expire_restore(conn: psycopg.Connection[Any], run_id: uuid.UUID, library_id
         return True, cleared
 
 
-def recover(conn: psycopg.Connection[Any]) -> Recovered:
+def _forget_stored(conn: psycopg.Connection[Any], storage: StorageBackend, library_id: str) -> None:
+    """A run that stopped after it stored a file left the row that calls the file absent."""
+    with _across_libraries(conn):
+        recorded = left_out.recorded(conn.execute, library_id)
+    for key, file in recorded.items():
+        if storage.stat(key) is None or not holds(storage, key, file):
+            continue
+        with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+            conn.execute(OBJECT_LOCK_SQL, (str(key),))
+            if storage.stat(key) is not None and left_out.recorded(conn.execute, library_id, [key]).get(key) == file:
+                left_out.forget(conn.execute, library_id, [key])
+
+
+def recover(conn: psycopg.Connection[Any], storage: Optional[StorageBackend] = None) -> Recovered:
     """Startup and maintenance-reaper recovery on an autocommit connection; idempotent."""
     failed = cleared = 0
     with _across_libraries(conn):
         expired = conn.execute(_EXPIRED_RESTORES_SQL).fetchall()
     for run_id, library_id in expired:
+        if storage is not None:
+            _forget_stored(conn, storage, library_id)
         did_fail, did_clear = _expire_restore(conn, run_id, library_id)
         failed += did_fail
         cleared += did_clear
