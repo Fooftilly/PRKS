@@ -95,7 +95,7 @@ function dropped(event: DragEvent): void {
       <a v-if="webPage" class="prks-btn prks-btn--secondary" :href="webPage" target="_blank" rel="noopener noreferrer" data-prks-web-page>{{ t('work.pdfFile.openWebPage') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     </PrksPictureState>
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
-    <LibraryAddress v-if="fromLibrary && !blocked" class="work-pdf-state__below" :work-id="workId" :added="added" />
+    <LibraryAddress v-if="fromLibrary" v-show="!blocked" class="work-pdf-state__below" :work-id="workId" :added="added" />
     <QueuedPdfPicker
       v-if="choosing && !blocked" ref="queue" class="work-pdf-state__below" :disabled="!!working"
       @choose="addQueued" @close="closeQueue"
