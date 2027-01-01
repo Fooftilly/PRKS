@@ -11,6 +11,12 @@ from tests.pg.test_search_text import pdf_bytes
 ROWS = 10_000
 TABLE = "No.;Ship;Tons\n" + "".join(f"{at};{'Đurđa' if at == 7_000 else 'Neptun'} {at};{at % 500},5\n" for at in range(1, ROWS + 1))
 
+_MAIN_FILES = """(() => {
+    const held = [];
+    prksForEachLiveTabContext((pane) => { const work = pane.mounted && pane.getEntity('work'); if (work) held.push(work.primary_asset_id); });
+    return held;
+})()"""
+
 
 def load_tests(loader, standard_tests, pattern):
     return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
@@ -86,13 +92,20 @@ class MoreFilesTests(unittest.TestCase):
         expect(shown).to_have_count(0)
         expect(page.locator("[data-prks-role='pdf-viewer']")).to_be_visible()
 
+        old = page.evaluate("() => prksFocusedEntity('work').primary_asset_id")
+        page.set_viewport_size({"width": 1920, "height": 1000})
+        page.evaluate("(work) => prksWorkspaceNavigate(`#/works/${work}`, { target: 'tile' })", work)
+        page.wait_for_function(f"() => {_MAIN_FILES}.length === 2")
+        page.get_by_role("button", name="Everything").click()
         card.get_by_role("button", name="More for better scan.pdf").click()
         page.get_by_role("menuitem", name="Use as main file").click()
         page.get_by_role("alertdialog").get_by_role("button", name="Use as main file").click()
         expect(card.locator("[data-file]", has_text="Harbour_books.pdf")).to_be_visible()
         expect(card.locator("[data-file]", has_text="better scan.pdf")).to_have_count(0)
         page.wait_for_function("() => prksPdfPageNow(prksGetFocusedTabContext())?.page === 1")
+        page.wait_for_function(f"(old) => {{ const held = {_MAIN_FILES}; return held.length === 2 && held[0] === held[1] && held[0] !== old; }}", arg=old)
 
+        page.get_by_role("button", name="Everything").click()
         card.get_by_role("button", name="More for slides.html").click()
         page.get_by_role("menuitem", name="Delete").click()
         page.get_by_role("alertdialog").get_by_role("button", name="Delete").click()

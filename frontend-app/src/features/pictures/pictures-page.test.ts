@@ -88,6 +88,12 @@ describe('the page of a source of pictures', () => {
     const stage = pane.get('[data-picture-view]')
     await stage.trigger('keydown', { key: 'PageUp' })
     expect([now(pane), stage.attributes('aria-label')]).toEqual(['B', 'Page 2, B.jpg'])
+    const canvas = stage.element.appendChild(document.createElement('div'))
+    for (const [key, shown] of [['PageUp', 'A'], ['PageDown', 'B']] as const) {
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flushPromises()
+      expect(now(pane)).toBe(shown)
+    }
     for (const key of ['+', '-', '0', '1', 'ArrowDown']) await stage.trigger('keydown', { key })
     expect([view.zoomBy.mock.calls.length, view.fit.mock.calls.length, view.fullSize.mock.calls.length, view.move.mock.calls]).toEqual([2, 1, 1, [[0, 0.2]]])
     await pane.get('[data-page="B"]').trigger('keydown', { key: 'Home' })
