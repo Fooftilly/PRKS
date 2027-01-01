@@ -245,7 +245,8 @@ class AnswerTests(unittest.TestCase):
         other.other.update({picture: jpeg, thumbnail: jpeg, HOST + "/image/1/full/400,600/0/default.jpg": (400, "text/plain", b"no")})
         plain = iiif_images.Picture(picture, 0, *SIDE)
         for asked, original in ((plain, True), (replace(plain, small=picture), True), (replace(plain, small=thumbnail), False),
-                                (_picture(), True), (_picture(small=thumbnail), False)):
+                                (_picture(), True), (_picture(small=thumbnail), False),
+                                (iiif_images.Picture(HOST + "/image/3", 3, 200, 300), True)):
             with self.subTest(asked=asked), library(other):
                 self.assertEqual(iiif_images.small(asked, 0).original, original)
 
