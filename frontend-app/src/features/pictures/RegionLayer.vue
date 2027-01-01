@@ -94,5 +94,5 @@ const draftPin = computed(() => {
 .region-layer__pin--many path { fill: #334155; }
 .region-layer__pin--selected path { stroke-width: 3px; }
 .region-layer__pin circle { fill: #fff; }
-.region-layer text { fill: #fff; font-size: 12px; font-weight: var(--weight-semibold); text-anchor: middle; }
+.region-layer text { fill: #fff; font-size: var(--text-xs); font-weight: var(--weight-semibold); text-anchor: middle; }
 </style>

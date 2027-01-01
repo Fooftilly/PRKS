@@ -85,8 +85,9 @@ async function cancel(): Promise<void> {
   void ((await props.regions.cancel()) ? focusRegion(id) : focusForm())
 }
 async function remove(region: PictureRegion): Promise<void> {
+  const { asset_id: assetId } = props.page
   const at = props.page.regions.findIndex(({ id }) => id === region.id)
-  if (!(await props.regions.remove(region))) return
+  if (!(await props.regions.remove(region)) || props.page.asset_id !== assetId) return
   const next = props.page.regions[Math.min(at, props.page.regions.length - 1)]
   void (next ? focusRegion(next.id) : focus('[data-regions-heading]'))
 }
@@ -241,8 +242,8 @@ defineExpose({ focusForm, focusRetry })
   min-width: 22px;
   height: 22px;
   padding-inline: 5px;
-  border-radius: 11px;
-  color: #fff;
+  border-radius: var(--radius-round);
+  color: var(--text-inverse);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
 }
