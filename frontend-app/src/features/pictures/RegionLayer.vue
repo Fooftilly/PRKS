@@ -58,5 +58,5 @@ const numbers = computed(() => props.regions.map((region) => {
 .region-layer__shape--draft { stroke-dasharray: 6 4; }
 .region-layer--marking > g:not([data-region-draft]) { opacity: 0.5; }
 .region-layer circle { stroke: #fff; stroke-width: 1px; }
-.region-layer text { fill: #fff; font-size: 12px; font-weight: var(--weight-semibold); text-anchor: middle; }
+.region-layer text { fill: #fff; font-size: var(--text-xs); font-weight: var(--weight-semibold); text-anchor: middle; }
 </style>

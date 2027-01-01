@@ -2,6 +2,7 @@ import { t, type PlainMessageKey } from '../../i18n'
 import type { SearchMatch } from '../../api/generated/openapi'
 import { keyHas, keyStarts, nameFilterKey } from '../name-filter'
 import { parseBangs } from './bangs'
+import { BROKEN_WORD, joined } from './broken-words'
 import type { SearchResultRow } from './types'
 
 type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription'>
@@ -37,14 +38,20 @@ export interface MatchFact {
   readonly parts: readonly MatchPart[]
 }
 
+const WORD_BREAK = /([^\p{L}\p{N}\p{M}]+)/u
+const PIECES = new RegExp(`${BROKEN_WORD.source}|[\\p{L}\\p{N}\\p{M}]+|[^\\p{L}\\p{N}\\p{M}]+`, 'gu')
+
 /** `text` in parts: each run of words that hold a word of the search is one hit. `starts`: only words that start with one, as the server finds long texts. */
 export function matchParts(text: string, query: string, starts = false): MatchPart[] {
   const wanted = query.split(/[\s\-_\p{P}\p{S}]+/u).map(nameFilterKey).filter(Boolean)
+  const holds = (word: string) => {
+    const key = nameFilterKey(word)
+    return wanted.some((needle) => (starts ? keyStarts : keyHas)(key, needle))
+  }
   const parts: { text: string, hit: boolean }[] = []
-  for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
-    const word = /[\p{L}\p{N}]/u.test(piece)
-    const key = word ? nameFilterKey(piece) : ''
-    const hit = word && wanted.some((needle) => (starts ? keyStarts : keyHas)(key, needle))
+  const pieces = [...text.matchAll(PIECES)].flatMap(([piece]) => (piece.includes('\n') && !holds(joined(piece)) ? piece.split(WORD_BREAK) : piece))
+  for (const piece of pieces.filter(Boolean)) {
+    const hit = /[\p{L}\p{N}]/u.test(piece) && holds(joined(piece))
     const last = parts.at(-1)
     const gap = parts.at(-2)
     if (hit && last && !last.hit && gap?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {
