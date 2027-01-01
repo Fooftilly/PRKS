@@ -478,7 +478,12 @@ describe('the choice of the other picture', () => {
       return went
     }
     const second = views.find(({ open: opened }) => opened.mock.lastCall?.[0] === 'Z')!
+    const workspace = pane.element.parentElement!
+    workspace.classList.add('work-workspace')
+    const revealed = vi.fn()
+    workspace.addEventListener('prks:work-pdf-reveal', revealed)
     expect(await follow('W-Z', `page=3&region=${region.id}`)).toBe('shown')
+    expect(revealed).toHaveBeenCalledOnce()
     expect(second.open.mock.lastCall![0]).toBe('X')
     second.on.placed(at(1))
     expect(second.show.mock.calls).toEqual([[{ left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 }]])
