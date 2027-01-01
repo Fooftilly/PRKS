@@ -11,7 +11,7 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 
 enableAutoUnmount(afterEach)
 
-const view = { open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), fill: vi.fn(), destroy: vi.fn() }
+const view = { open: vi.fn(), clear: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), fill: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
