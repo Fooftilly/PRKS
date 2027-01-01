@@ -14,14 +14,15 @@ import FilePdf from './FilePdf.vue'
 import FilePicture from './FilePicture.vue'
 import FileProblem from './FileProblem.vue'
 import FileTable from './FileTable.vue'
-import { askBeforeLeaving } from './files'
+import { askBeforeLeaving, waits } from './files'
 import { iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; file: MoreFile; title: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const edits = useEditsBelow()
-onBeforeUnmount(askBeforeLeaving(String(inject(detailEditOwnerKey, null)?.tabId ?? ''), edits))
+const tabId = String(inject(detailEditOwnerKey, null)?.tabId ?? '')
+onBeforeUnmount(askBeforeLeaving(tabId, edits))
 
 const view = computed(() => viewOf(props.file))
 const sound = computed(() => soundOfFile(props.workId, props.file))
@@ -42,7 +43,7 @@ async function close(): Promise<void> {
 </script>
 
 <template>
-  <section class="work-pdf-pane work-file-pane" :aria-label="file.name" :data-further-file="file.asset_id">
+  <section class="work-pdf-pane work-file-pane" :aria-label="file.name" :data-further-file="file.asset_id" :inert="waits(tabId, file.asset_id) || undefined">
     <header class="file-pane__head">
       <button ref="back" type="button" class="prks-btn prks-btn--ghost prks-btn--sm file-pane__back" data-file-back @click="close">
         <PrksIcon name="arrow-left" size="nav" /><span dir="auto">{{ title }}</span>
