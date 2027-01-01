@@ -97,8 +97,7 @@ export function workMetaGroupFields(group: string, formKind: string): readonly W
   if (group === 'identity') return ['title', 'doc_type']
   if (group === 'status') return ['status']
   if (group === 'bib') {
-    if (formKind === 'video') return ['author_text', 'citation_style', 'my_summary']
-    return formKind === 'reader' ? PDF_BIB_FIELDS.filter((field) => !NOT_WITH_PLAYER.includes(field)) : PDF_BIB_FIELDS
+    return formKind === 'video' || formKind === 'reader' ? PDF_BIB_FIELDS.filter((field) => !NOT_WITH_PLAYER.includes(field)) : PDF_BIB_FIELDS
   }
   return []
 }

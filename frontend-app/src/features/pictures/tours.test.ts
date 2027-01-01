@@ -6,6 +6,8 @@ import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { picturesOfWork, putPages } from './pages'
 import { takeTours } from './tours'
+import LibrarySearch from './LibrarySearch.vue'
+import PageRegions from './PageRegions.vue'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
 
@@ -62,10 +64,11 @@ const placed = async () => {
   tell.placed({ a: 100, b: 0, c: 0, d: 200, e: -10, f: -40 })
   await flushPromises()
 }
-async function open(tours: PictureTour[] = [], place: SourcePlace | null = null) {
+const library = { manifest_url: 'https://library.example/m', holder: '', rights_url: '', rights_note: '', homepage: '', may_search: true, left_out: 0 }
+async function open(tours: PictureTour[] = [], place: SourcePlace | null = null, atLibrary = false) {
   const workId = `W-T${++number}`
   kept = { tours, changes: 1 }
-  const pictures = picturesOfWork({ id: workId, pictures: ['A', 'B'].map(page), picture_tours: kept })!
+  const pictures = picturesOfWork({ id: workId, pictures: ['A', 'B'].map(page), picture_tours: kept, ...(atLibrary ? { pictures_from: library } : {}) })!
   const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures, place } })
   Object.defineProperties(pane.get('[data-picture-view]').element, { clientWidth: { value: 50 }, clientHeight: { value: 100 } })
   await flushPromises()
@@ -167,6 +170,19 @@ describe('a tour through pictures', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect([current(pane), pane.find('[data-tour-card]').exists(), view.fill.mock.calls]).toEqual(['A', false, []])
+  })
+
+  it.each(['a region', 'a hit of the search at the library'])('ends when the user opens %s on the page of its step', async (what) => {
+    const pane = await open([tour([step('A', 'One'), step('A', 'Two')])], null, true)
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    expect(now(pane)).toBe('Step 1 of 2')
+    view.show.mockClear()
+    if (what === 'a region') pane.getComponent(PageRegions).vm.$emit('show', { id: 'RG-1', shape: 'rect', points: [0.6, 0.6, 0.8, 0.8] })
+    else pane.getComponent(LibrarySearch).vm.$emit('show', { asset_id: 'A', box: [0.6, 0.6, 0.8, 0.8] })
+    await flushPromises()
+    expect(pane.find('[data-tour-card]').exists()).toBe(false)
+    expect(view.show).toHaveBeenCalledWith({ left: 0.6, top: 0.6, right: 0.8, bottom: 0.8 })
   })
 
   it('gives the focus to the card at each start', async () => {
@@ -556,7 +572,7 @@ describe('a tour through pictures', () => {
     await press(pane, '[data-region]')
     await press(pane, '[data-region-insert]')
     expect(places).toMatchObject([{ place: { kind: 'page', page: 2, region: region.id } }])
-    expect(now(pane)).toBe('Step 1 of 1')
+    expect(pane.find('[data-tour-card]').exists()).toBe(false)
     link.dataset.prksPlace = `tour=PT-${'B'.repeat(32)}`
     followPlaceLink(link, 't')
     await flushPromises()
