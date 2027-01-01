@@ -357,10 +357,10 @@ def prune_archives(conninfo: str, directory: str) -> int:
     return removed
 
 
-def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
+def recover_now(conninfo: str, root: Optional[str] = None, storage: Optional[StorageBackend] = None) -> restore.Recovered:
     """One recovery pass (startup and the idle task)."""
     with maintenance_connection(conninfo) as conn:
-        recovered = restore.recover(conn)
+        recovered = restore.recover(conn, storage)
     if root is not None:
         _sweep("restore_copies", lambda: prune_restore_copies(root))
         _sweep("staged", lambda: staged.prune_staged(root))
@@ -434,7 +434,7 @@ class BackupMaintenance:
                 return
             self._last_recover = now
         try:
-            recovered = recover_now(db.config.conninfo, self.root)
+            recovered = recover_now(db.config.conninfo, self.root, self.storage)
         except psycopg.Error as exc:
             # The worker reports a DatabaseError and keeps running; the next
             # interval retries. A raw driver error would end its loop.
