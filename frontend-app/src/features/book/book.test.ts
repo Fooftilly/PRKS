@@ -8,7 +8,7 @@ import { openBook } from './package'
 import BookPanel from './BookPanel.vue'
 import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages, startsOf } from './place'
 import { defineComponent, effectScope, h, shallowRef } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { shownText } from '../places/open'
 import { useMarking } from './marking'
@@ -20,6 +20,11 @@ import { bookOf, page } from './test-files'
 import WorkBookPane from './WorkBookPane.vue'
 
 vi.mock('../places/open', async (original) => ({ ...await original<typeof import('../places/open')>(), shownText: vi.fn() }))
+
+vi.mock('./section', async (original) => {
+  const own = await original<typeof import('./section')>()
+  return { ...own, readSection: vi.fn(own.readSection) }
+})
 
 const made: string[] = []
 const dropped: string[] = []
@@ -406,6 +411,39 @@ it('goes to a place that was asked for while the book was still coming', async (
   text.show({ kind: 'text', section: 2, at: 0 })
   arrive({ blob: bookOf({ one: ONE, two: TWO }) })
   await vi.waitFor(() => expect(text.place()?.place).toEqual({ kind: 'text', section: 2, at: 0 }))
+  box.unmount()
+  vi.unstubAllGlobals()
+})
+
+it.each([
+  ['chose a later hit', (box: VueWrapper) => box.findAll('[data-book-hit]')[1]!.trigger('click'), 1],
+  ['did nothing', () => undefined, 0],
+  ['touched the text', (box: VueWrapper) => box.get('[data-book-text]').trigger('pointerdown'), -1],
+])('opens the first hit of a search in the Library unless the reader went on: %s', async (_name, act, chosen) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  Element.prototype.scrollTo = () => {}
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1_000)
+  Range.prototype.getBoundingClientRect = () => new DOMRect()
+  vi.spyOn(http, 'prksApiDownload').mockResolvedValue({ blob: bookOf({ one: ONE, two: TWO }) } as never)
+  let goOn!: () => void
+  const held = new Promise<void>((resolve) => { goOn = resolve })
+  const read = vi.mocked(readSection).getMockImplementation()!
+  vi.mocked(readSection).mockImplementation(async (book, section) => {
+    if (section) await held
+    return read(book, section)
+  })
+  const box = mount(WorkBookPane, {
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null }, found: ['the'] }, attachTo: document.body,
+    global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T', generation: 1, setResource() {}, getResource: () => null } } },
+  })
+  const hits = () => box.findAll('[data-book-hit]').length
+  await vi.waitFor(() => expect(hits()).toBe(2))
+  await act(box)
+  goOn()
+  await vi.waitFor(() => expect(hits()).toBe(3))
+  await flushPromises()
+  expect(box.findAll('[data-book-hit]').findIndex((one) => one.attributes('aria-current') === 'true')).toBe(chosen)
+  vi.mocked(readSection).mockImplementation(read)
   box.unmount()
   vi.unstubAllGlobals()
 })
