@@ -522,6 +522,29 @@ describe('Research Project editor drafts', () => {
     expect(el.querySelector('[data-prks-recovered-draft]')).toBeNull()
   })
 
+  it('leaves the timeline of the linked records for the editor of a link', async () => {
+    const linked = () => ({ ...detail(4), links: detail(4).links.map((link) => ({ ...link, question_id: null })) })
+    const first = await openDetail(linked)
+    ;(first.el.querySelector('[data-prks-project-link="RL-1"] button') as HTMLButtonElement).click()
+    await flush()
+    type(first.el.querySelector('[data-prks-project-link="RL-1"] textarea[id$="-note"]'), 'Check the autograph')
+    await flush()
+    expect(await stored()).toHaveLength(1)
+    endPage()
+
+    startPage()
+    const { el } = await openDetail(linked)
+    const draft = await recoveredDraft(el)
+    ;(el.querySelector('[data-prks-role=timeline-switch] button:last-child') as HTMLButtonElement).click()
+    await flush()
+    expect(el.querySelector('[data-prks-project-link="RL-1"]')).toBeNull()
+    ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
+    await flush()
+    await settle()
+    await flush()
+    expect(el.querySelector<HTMLTextAreaElement>('[data-prks-project-link="RL-1"] textarea[id$="-note"]')?.value).toBe('Check the autograph')
+  })
+
   it('keeps a draft that Continue editing opened on a cached copy with the same text', async () => {
     const first = await openDetail()
     await typePurpose(first.el, 'Same as the copy')

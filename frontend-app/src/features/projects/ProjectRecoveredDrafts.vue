@@ -6,10 +6,11 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { t } from '../../i18n'
 import type { RecoveredDraft } from './drafts'
-import { projectEditingKey } from './editing'
+import { projectEditingKey, type EditedRecord } from './editing'
 import type { ProjectIntents } from './intents'
 
 const props = defineProps<{ intents: ProjectIntents }>()
+const emit = defineEmits<{ resume: [record: EditedRecord] }>()
 
 const editing = inject(projectEditingKey)
 const drafts = computed(() => editing?.recoveredDrafts() ?? [])
@@ -25,6 +26,11 @@ function note(draft: RecoveredDraft): string {
   if (draft.tailMissing) return t('projects.recovered.tailMissing')
   if (draft.reviewOnly) return t('projects.recovered.earlierLibrary')
   return editing?.canResume(draft) ? t('projects.recovered.note') : t('projects.recovered.noEditor')
+}
+
+function resume(draft: RecoveredDraft): void {
+  emit('resume', draft.record)
+  void editing?.resumeDraft(draft)
 }
 
 async function copy(draft: RecoveredDraft): Promise<void> {
@@ -72,7 +78,7 @@ async function discard(draft: RecoveredDraft): Promise<void> {
             variant="primary"
             size="sm"
             data-prks-role="project-recovered-resume"
-            @click="editing?.resumeDraft(draft)"
+            @click="resume(draft)"
           >
             {{ t('projects.recovered.resume') }}
           </PrksButton>

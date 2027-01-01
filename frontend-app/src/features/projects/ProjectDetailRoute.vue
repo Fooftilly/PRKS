@@ -16,7 +16,7 @@ import { t } from '../../i18n'
 import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import ProjectMatchBar from './ProjectMatchBar.vue'
-import { projectEditing, projectEditingKey } from './editing'
+import { projectEditing, projectEditingKey, type EditedRecord } from './editing'
 import { highlightsRecordKey } from '../highlights/session'
 import { LinkedText } from '../passages/linked-text'
 import type { ProjectIntents } from './intents'
@@ -166,6 +166,10 @@ const matchingLinks = computed(() => {
   }
   return ids
 })
+/** The editor of a link of the project itself is in the list only. */
+function showEditorOf({ kind, id }: EditedRecord): void {
+  if (kind === 'link' && project.value?.links.some((link) => link.id === id && !link.question_id)) timelineChosen.value = false
+}
 /** Clear the Linked records filter only when it hides this link. */
 function revealLink(id: string): void {
   timelineChosen.value = false
@@ -416,7 +420,7 @@ watch(project, refreshIcons, { flush: 'post' })
       </nav>
       <div class="research-entity prks-project">
         <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
-        <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
+        <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" @resume="showEditorOf" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <ProjectMatchBar kind="overview" :id="project.id" />
