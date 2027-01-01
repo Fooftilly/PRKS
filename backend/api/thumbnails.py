@@ -19,7 +19,7 @@ import threading
 from collections import OrderedDict
 from typing import Any, Callable, Optional
 
-from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, ok, plain
+from backend.api_contract.operation import ATTACHMENT, BINARY, Header, Operation, Param, Reply, ok, plain
 from backend.media.derived_cache_publish import publish_derived_cache_bytes
 from backend.media.derived_caches import (
     prks_delete_pdf_thumbnails_for_work_id,
@@ -217,7 +217,7 @@ def _cover(req: Request, work_id: str) -> Response:
     if name is None:
         from backend.api import iiif
 
-        found = iiif.small_page(req, asset_id, turn)
+        found = iiif.cover(req, asset_id, turn)
     else:
         found = small_picture(req, StorageKey(NAMESPACE_ASSET_OBJECTS, name), turn) if name else None
     return found or error_response(404, "Thumbnail unavailable")
@@ -281,6 +281,8 @@ ROUTES = (
         "getWorkThumbnail", "A card-sized render of a page of the Work's PDF or pictures, or the cover of an e-book", "works",
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
                  media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),
+         307: Reply("The cover is a page that stays at a library, and has no small copy yet: the address that fetches it.",
+                    headers={"Location": Header("`/api/assets/{asset_id}/iiif-picture/small?turn=…`", required=True)}),
          404: plain("No such Work, no stored PDF or pictures, or the page cannot be rendered.")},
         params=(Param("page", schema={"type": "string"},
                       description="1-based page; else the Work's thumbnail page, else 1. "
