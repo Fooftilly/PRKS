@@ -923,7 +923,7 @@ useDialogLifecycle({
       class="prks-btn prks-btn--primary"
       :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      :disabled="state.busy.value || state.item.value === 'asking' || state.triesFilm.value"
+      :disabled="state.busy.value || state.item.value === 'asking' || state.library.value === 'asking' || state.triesFilm.value"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"

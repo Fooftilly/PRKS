@@ -310,7 +310,7 @@ class CitedPassageTests(PassageTestCase):
         self.assertEqual(argument_commands.catalog(self.db, other), [])
         self.assertIsNone(argument_commands.detail(self.db, other, argument))
 
-        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: arguments.release_passage(scope, passage))
+        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: arguments.release_passages(scope, [passage]))
         with facade_context.acting_as(other):
             source, target = (works_fixtures.add_work(self.db, other, self.storage, title) for title in ("A", "B"))
             theirs = argument_commands.create(self.db, other, name="Theirs", kind="argument",

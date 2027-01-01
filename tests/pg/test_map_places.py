@@ -153,7 +153,7 @@ class MapPlaceTests(RegionsTestCase):
         rest = self.ok(self.get(f"/api/map-places?kind=place&id={here['id']}&limit=3&offset=2"))
         self.assertEqual((rest["total"], len(rest["places"])), (4, 2))
         whole = self.ok(self.get(f"/api/map-places?kind=place&id={here['id']}"))["places"]
-        self.assertEqual({one["region_id"] for one in whole}, set(others))
+        self.assertEqual({(one["region_id"], one["number"]) for one in whole}, set(zip(others, range(1, 5), strict=True)))
         alone = self.place(self.first, "Alone")
         self.assertEqual((alone["same"], alone["same_total"]), ([], 0))
 
