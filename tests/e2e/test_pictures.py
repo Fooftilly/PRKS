@@ -312,6 +312,8 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-mark]").click()
         self.drag((.45, .45), (.55, .55))
         page.locator("[data-region-comment]").fill("A seal")
+        page.locator(".page-regions__form").get_by_role("button", name="Save").click()
+        page.locator("[data-region]", has_text="A seal").wait_for()
         page.locator("[data-write]").click()
         page.locator(".page-text textarea").fill("Dear Sir")
         page.locator(".page-text").get_by_role("button", name="Save").click()
@@ -319,7 +321,7 @@ class PictureTests(unittest.TestCase):
         library_for(self.server).execute("UPDATE prks.library_memberships SET role = 'reader'")
         page.reload()
         page.locator("[data-transcription]", has_text="Dear Sir").wait_for()
-        page.locator("[data-region]").click()
+        page.locator("[data-region]", has_text="A seal").click()
         self.assertEqual(page.locator(".work-pictures [data-prks-edit]:visible").count(), 0)
 
 
