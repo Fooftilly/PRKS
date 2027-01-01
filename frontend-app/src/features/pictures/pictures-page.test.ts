@@ -489,6 +489,20 @@ describe('marked regions', () => {
     expect([pane.text().includes('Map 1'), pane.text().includes('Map 2')]).toEqual([kind !== 'work', true])
   })
 
+  it('reads the links of the open maps again after another page merged two records', async () => {
+    const again = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    let merged = () => {}
+    registerMapPlaces({ prksOfflineOnMergeLearned: (listener: () => void) => { merged = listener } } as unknown as Window)
+    const linked = (id: string) => page('A', { regions: [region('A', { links: [{ kind: 'person', id, title: `Person ${id}` }] })] })
+    const pane = await open([linked('1')])
+    answer = ({ method, path }) => (method === 'GET' && path.startsWith('/api/works/') ? json({ id: 'W-1', pictures: [linked('2')] }) : null)
+    merged()
+    await flushPromises()
+    expect([pane.text().includes('Person 1'), pane.text().includes('Person 2')]).toEqual([false, true])
+    expect(again).toHaveBeenCalledExactlyOnceWith({ queryKey: prksQueryKeys.mapPlaces.all() })
+    again.mockRestore()
+  })
+
   it('sends the old comment again when a save got no answer, because PRKS may have the new one', async () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
     const comment = () => pane.get('[data-region-comment]').element as HTMLTextAreaElement
