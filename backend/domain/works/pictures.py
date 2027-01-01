@@ -109,10 +109,10 @@ def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Ite
     values = {"manifestation_id": manifestation_id, "shown": shown}
     # Before the regions: a change between the two reads then has a later time than these pages say.
     pages = scope.execute(_PAGES_SQL, values).fetchall()
-    links, same = map_places.of_manifestation(scope, manifestation_id)
+    places = map_places.of_manifestation(scope, manifestation_id, shown)
     regions: dict[str, list[dict[str, Any]]] = {}
     for row in scope.execute(_REGIONS_SQL, values):
-        region = {**row, "links": links.get(row["id"], []), "same": same.get(row["id"], [])}
+        region = {**row, **(places.get(row["id"]) or {"links": [], "same": [], "same_total": 0})}
         regions.setdefault(region.pop("asset_id"), []).append(region)
     texts = {row["asset_id"]: row["revision"] for row in scope.execute(_TEXTS_SQL, values)}
     return [{

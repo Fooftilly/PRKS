@@ -26,7 +26,7 @@ const left = computed(() => {
 })
 const facts = computed(() => joinFacts([
   t('addSource.large.sent', { sent: formatByteSize(props.upload.sent), size: formatByteSize(props.upload.file.size) }),
-  left.value,
+  props.upload.finishing ? t('addSource.large.finishing') : left.value,
   props.upload.after && !props.upload.after.low ? t('addSource.large.freeAfter', { free: formatByteSize(props.upload.after.free) }) : '',
 ]))
 </script>
@@ -36,7 +36,7 @@ const facts = computed(() => joinFacts([
     <strong v-if="!unnamed" class="large-upload__name">{{ upload.file.name }}</strong>
     <div class="large-upload__line">
       <progress max="100" :value="percent" :aria-label="t('processing.queue.uploadingFile', { file: upload.file.name })">{{ percent }}%</progress>
-      <PrksButton size="sm" :aria-label="t('addSource.large.stopFile', { file: upload.file.name })" @click="upload.stop()">{{ t('addSource.large.stop') }}</PrksButton>
+      <PrksButton v-if="!upload.finishing" size="sm" :aria-label="t('addSource.large.stopFile', { file: upload.file.name })" @click="upload.stop()">{{ t('addSource.large.stop') }}</PrksButton>
     </div>
     <p class="large-upload__facts">{{ facts }}</p>
     <PrksInlineMessage v-if="upload.waiting" status data-large-upload-waiting>{{ t('addSource.large.waiting') }}</PrksInlineMessage>

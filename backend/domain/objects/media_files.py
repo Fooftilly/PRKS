@@ -57,7 +57,7 @@ OTHER_KIND: Final = "other_file"
 FORMATS: Final[dict[str, str]] = {content_type: name for name, content_type in CONTENT_TYPES.items()}
 
 #: As many first bytes as :func:`holds` needs.
-HEAD_BYTES: Final = 12
+HEAD_BYTES: Final = 128
 
 # The brands of an MP4 file; a picture (HEIC, AVIF) and QuickTime name others.
 _PICTURE_BRANDS: Final = {
@@ -71,7 +71,9 @@ _PICTURE_STARTS: Final = {
     "bmp": (b"BM",),
     "tif": (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"),
 }
-_MP4_BRAND = re.compile(rb"M4[ABV] |mp4[12]|iso[m2-9]|MSNV|dash|3g[p2].")
+_MP4_BRAND = re.compile(rb"M4[ABV] |M4V[HP]|mp4[12]|iso[a-z2-9]|avc1|hvc1|av01|f4v |mmp4|MSNV|XAVC|dash|cmfc|3g[p2].")
+#: Pictures, QuickTime and raw photos can name an MP4 brand as one that fits too.
+_NOT_MP4 = re.compile(rb"hei.|hev[cmsx]|mi[af].|msf1|avi[fos]|jp.{2}|jxl |qt  |crx ")
 
 
 def kind_of(media_format: str) -> str:
@@ -113,6 +115,15 @@ def _text(head: bytes) -> bool:
     return len(zeros) < 2 and not _controls(head)
 
 
+def _mp4(head: bytes) -> bool:
+    """Whether the file type box names MP4, as the main brand or as one of those that fit."""
+    if head[4:8] != b"ftyp" or _NOT_MP4.fullmatch(head[8:12]):
+        return False
+    others = head[16:min(int.from_bytes(head[:4]), HEAD_BYTES)]
+    return any(_MP4_BRAND.fullmatch(brand) for brand in
+               (head[8:12], *(others[at:at + 4] for at in range(0, len(others), 4))))
+
+
 def holds(media_format: str, head: bytes) -> bool:
     """Whether ``head``, the first :data:`HEAD_BYTES` bytes, starts a file of this format."""
     if media_format in OTHERS:
@@ -137,7 +148,7 @@ def holds(media_format: str, head: bytes) -> bool:
         return head.startswith(b"\x1a\x45\xdf\xa3")
     # An MP4 file with sound only has the brands of one with a picture: the client says which.
     if media_format in ("m4a", "mp4"):
-        return head[4:8] == b"ftyp" and _MP4_BRAND.fullmatch(head[8:12]) is not None
+        return _mp4(head)
     if media_format == "wav":
         return head[:4] == b"RIFF" and head[8:12] == b"WAVE"
     return (media_format == "ogg" and head.startswith(b"OggS")) or (media_format == "flac" and head.startswith(b"fLaC"))

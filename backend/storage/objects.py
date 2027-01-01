@@ -62,9 +62,11 @@ RESERVED_NAME_PREFIXES = (".prks-", ".linearized_")
 # A write's temporary, beside the object it publishes (``fs_durability`` uses the same form).
 _WRITE_TEMPORARY_PREFIX = ".prks-write-"
 _WRITE_TEMPORARY_SUFFIX = ".tmp"
-# A partial write is ``.prks-write-part-<id>-<durable bytes>.tmp``; the lock of ``-lock.tmp`` is held by the request that works on it.
+# A partial write has its bytes in ``.prks-write-part-<id>-data.tmp``, how many of them are durable and whose they are
+# in ``-state.tmp``, and its lock in ``-lock.tmp``, which the request that works on it holds.
 _PARTIAL_PREFIX = _WRITE_TEMPORARY_PREFIX + "part-"
 _PARTIAL_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+_PARTIAL_STATE_RE = re.compile(r"([0-9]{1,18}) ([0-9a-f]{32})")
 # How long a drop waits for a request that adds a part.
 _PARTIAL_DROP_SECONDS = 5.0
 SPACE_RESERVE_BYTES = 1024 * 1024 * 1024
@@ -115,7 +117,7 @@ class StorageFull(StorageObjectError):
 
 
 class PartialGone(StorageObjectError):
-    """No partial write of this name holds exactly this many bytes, or another request works on it."""
+    """No partial write of this name and generation holds exactly this many bytes, or another request works on it."""
 
 
 _FULL_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
@@ -322,24 +324,27 @@ class PartialWrites(Protocol):
     """Local-only extension: an object that arrives in parts, over several requests.
 
     A partial is a write temporary, so the stale sweep removes one that nobody
-    continues. Its name holds the number of its bytes that are durable, and a
-    request that works on it holds its lock, so two never write at once. The
-    kernel frees the lock of a killed process, and the durable bytes stay.
+    continues. A request that works on it holds its lock, so two never write at
+    once. The kernel frees the lock of a killed process, and the durable bytes
+    stay. Two files can have one partial name, so the bytes also belong to a
+    *generation*, which the writer of the first of them names: nothing is added
+    to or published from another generation than the one that the caller knows.
     """
 
     def space(self) -> Space: ...
 
-    def partial_size(self, partial: str) -> int: ...
+    def partial_state(self, partial: str) -> tuple[int, str]: ...
 
-    def partial_sum(self, partial: str) -> tuple[int, int]: ...
+    def partial_sum(self, partial: str) -> tuple[int, str, int]: ...
 
     def partial_busy(self, partial: str) -> bool: ...
 
-    def append_partial(self, partial: str, offset: int, data: bytes) -> int: ...
+    def append_partial(self, partial: str, offset: int, data: bytes, generation: str, takes: str = "") -> int: ...
 
-    def put_partial(self, key: StorageKey, partial: str, size: int, check: Callable[[BinaryIO], None]) -> ObjectInfo: ...
+    def put_partial(self, key: StorageKey, partial: str, size: int, generation: str,
+                    check: Callable[[BinaryIO], None]) -> ObjectInfo: ...
 
-    def drop_partial(self, partial: str) -> None: ...
+    def drop_partial(self, partial: str, generation: str) -> None: ...
 
 
 def mint_name(namespace: str, hint: str, ending: str = ".pdf") -> str:
@@ -589,48 +594,62 @@ class LocalFilesystemStorage:
         usage = shutil.disk_usage(self._root_real)
         return Space(usage.free, usage.total)
 
-    def _partials(self, partial: str) -> tuple[str, dict[int, str]]:
-        """The namespace directory, and the path of a partial by its durable bytes."""
+    def _partial_path(self, partial: str, part: str) -> str:
         if not _PARTIAL_ID_RE.fullmatch(partial):
             raise ValueError("not the id of a partial write")
         directory = self._namespace_dir(NAMESPACE_ASSET_OBJECTS, create=True)
         assert directory is not None
-        prefix = f"{_PARTIAL_PREFIX}{partial}-"
-        sizes: dict[int, str] = {}
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                state = entry.name[len(prefix):-len(_WRITE_TEMPORARY_SUFFIX)]
-                if entry.name.startswith(prefix) and state.isdigit() and entry.is_file(follow_symlinks=False):
-                    sizes[int(state)] = entry.path
-        return directory, sizes
+        return os.path.join(directory, f"{_PARTIAL_PREFIX}{partial}-{part}{_WRITE_TEMPORARY_SUFFIX}")
 
-    @staticmethod
-    def _partial_path(directory: str, partial: str, state: object) -> str:
-        return os.path.join(directory, f"{_PARTIAL_PREFIX}{partial}-{state}{_WRITE_TEMPORARY_SUFFIX}")
+    def partial_state(self, partial: str) -> tuple[int, str]:
+        """How many bytes of ``partial`` are durable, and their generation; 0 and "" without one."""
+        try:
+            with open(self._partial_path(partial, "state"), encoding="ascii", errors="replace") as handle:
+                state = _PARTIAL_STATE_RE.fullmatch(handle.read(64))
+            data = os.lstat(self._partial_path(partial, "data"))
+        except FileNotFoundError:
+            return 0, ""
+        if state is None or not stat.S_ISREG(data.st_mode) or data.st_size < int(state[1]):
+            return 0, ""
+        return int(state[1]), state[2]
 
-    def partial_size(self, partial: str) -> int:
-        """How many bytes of ``partial`` are durable."""
-        return max(self._partials(partial)[1], default=0)
+    def _write_partial_state(self, partial: str, size: int, generation: str) -> None:
+        path, new = self._partial_path(partial, "state"), self._partial_path(partial, "next")
+        try:
+            with open(new, "w", encoding="ascii") as handle:
+                handle.write(f"{size} {generation}")
+                handle.flush()
+                fsync_open_file(handle.fileno())
+            os.replace(new, path)
+        except BaseException:
+            _remove_quietly(new)
+            raise
 
-    def partial_sum(self, partial: str) -> tuple[int, int]:
-        """How many bytes of ``partial`` are durable, and their CRC-32."""
-        sizes = self._partials(partial)[1]
-        size, total = max(sizes, default=0), 0
+    def _forget_partial(self, partial: str) -> None:
+        # The bytes can have a second name by now, that of their object, so they are never written again under this one.
+        for part in ("state", "data"):
+            _remove_quietly(self._partial_path(partial, part))
+
+    def partial_sum(self, partial: str) -> tuple[int, str, int]:
+        """:meth:`partial_state` with the CRC-32 of these bytes."""
+        size, generation = self.partial_state(partial)
+        total = 0
         if size:
             try:
-                with open(sizes[size], "rb") as handle:
+                with open(self._partial_path(partial, "data"), "rb") as handle:
                     left = size
                     while left and (chunk := handle.read(min(IO_CHUNK_SIZE, left))):
                         left, total = left - len(chunk), zlib.crc32(chunk, total)
             except FileNotFoundError:
                 raise PartialGone("another request works on it") from None
-        return size, total
+            if self.partial_state(partial)[1] != generation:
+                raise PartialGone("it started again")
+        return size, generation, total
 
     def partial_busy(self, partial: str) -> bool:
         """Whether another request adds to ``partial`` or publishes it now."""
-        directory, _ = self._partials(partial)
         try:
-            ExclusiveFileLock.acquire(self._partial_path(directory, partial, "lock"), create=False).release()
+            ExclusiveFileLock.acquire(self._partial_path(partial, "lock"), create=False).release()
         except LockBusy:
             return True
         except LockUnavailable:
@@ -638,10 +657,9 @@ class LocalFilesystemStorage:
         return False
 
     @contextmanager
-    def _alone(self, partial: str, *, timeout: float = 0.0) -> Generator[tuple[str, dict[int, str]]]:
-        """:meth:`_partials`, while no other request works on ``partial``; ``PartialGone`` when one does."""
-        directory, _ = self._partials(partial)
-        path = self._partial_path(directory, partial, "lock")
+    def _alone(self, partial: str, *, timeout: float = 0.0) -> Generator[tuple[int, str]]:
+        """:meth:`partial_state`, while no other request works on ``partial``; ``PartialGone`` when one does."""
+        path = self._partial_path(partial, "lock")
         try:
             lock = ExclusiveFileLock.acquire(path, timeout=timeout)
         except LockBusy:
@@ -650,76 +668,86 @@ class LocalFilesystemStorage:
             with _room():
                 raise exc.__cause__ if isinstance(exc.__cause__, OSError) else PartialGone("its lock changes") from exc
         try:
-            yield self._partials(partial)
+            yield self.partial_state(partial)
         finally:
             _remove_quietly(path)
             lock.release()
 
-    def append_partial(self, partial: str, offset: int, data: bytes) -> int:
-        """Add ``data`` after the first ``offset`` bytes; how many are durable now. ``offset`` 0 starts again."""
-        with self._alone(partial) as (directory, sizes):
-            path = self._partial_path(directory, partial, offset)
+    def append_partial(self, partial: str, offset: int, data: bytes, generation: str, takes: str = "") -> int:
+        """Add ``data`` after the first ``offset`` bytes; how many are durable now.
+
+        ``offset`` 0 starts again. The bytes before another one are of ``generation``, or of ``takes``, which the
+        caller has compared with its file; all of them are of ``generation`` then.
+        """
+        path = self._partial_path(partial, "data")
+        with self._alone(partial) as (size, held):
             if not offset:
-                for old in sizes.values():
-                    _remove_quietly(old)
-            elif max(sizes, default=0) != offset:
-                raise PartialGone("it holds another number of bytes")
+                self._forget_partial(partial)
+            elif size != offset or held not in (generation, takes):
+                raise PartialGone("it holds other bytes")
+            end = offset + len(data)
             try:
-                with _room(), open(path, "r+b" if offset else "wb") as handle:
-                    # A killed request can leave bytes that its name does not count.
-                    handle.truncate(offset)
-                    handle.seek(offset)
-                    handle.write(data)
-                    handle.flush()
-                    fsync_open_file(handle.fileno())
+                with _room():
+                    with open(path, "r+b" if offset else "xb") as handle:
+                        # A killed request can leave bytes that the state does not count.
+                        handle.truncate(offset)
+                        handle.seek(offset)
+                        handle.write(data)
+                        handle.flush()
+                        fsync_open_file(handle.fileno())
+                    self._write_partial_state(partial, end, generation)
             except BaseException:
                 if offset:
                     with suppress(OSError):
                         os.truncate(path, offset)
                 else:
-                    _remove_quietly(path)
+                    self._forget_partial(partial)
                 raise
-            end = offset + len(data)
-            with _room():
-                os.replace(path, self._partial_path(directory, partial, end))
-        if not fsync_directory(directory):
+        if not fsync_directory(os.path.dirname(path)):
             LOGGER.warning("storage_dir_sync_failed op=append_partial")
         return end
 
-    def put_partial(self, key: StorageKey, partial: str, size: int, check: Callable[[BinaryIO], None]) -> ObjectInfo:
+    def put_partial(self, key: StorageKey, partial: str, size: int, generation: str,
+                    check: Callable[[BinaryIO], None]) -> ObjectInfo:
         """Publish the partial of ``size`` bytes as ``key``, without a second copy of them.
 
-        ``check`` reads the first bytes and raises to refuse the file; a refused partial is gone.
+        ``check`` reads the first bytes and raises to refuse the file; a refused partial is gone. It stays when the
+        disk cannot take the name of the object, so that the same call can succeed later.
         """
         key = _check_key(key)
-        with self._alone(partial) as (directory, sizes):
-            if max(sizes, default=0) != size:
-                raise PartialGone("it holds another number of bytes")
-            path = sizes[size]
+        path = self._partial_path(partial, "data")
+        directory = os.path.dirname(path)
+        with self._alone(partial) as held:
+            if held != (size, generation):
+                raise PartialGone("it holds other bytes")
             final = self._object_path(directory, key)
             digest = hashlib.sha256()
-            try:
-                with open(path, "rb") as handle:
+            with open(path, "rb") as handle:
+                try:
                     check(handle)
-                    handle.seek(0)
-                    while chunk := handle.read(IO_CHUNK_SIZE):
-                        digest.update(chunk)
-                    if handle.tell() != size:
-                        raise ObjectIntegrityError("the partial write lost bytes")
-                with _room():
-                    self._publish_exclusive(path, final)
-            finally:
-                _remove_quietly(path)
+                except Exception:
+                    self._forget_partial(partial)
+                    raise
+                handle.seek(0)
+                while chunk := handle.read(IO_CHUNK_SIZE):
+                    digest.update(chunk)
+                whole = handle.tell() == size
+            if not whole:
+                self._forget_partial(partial)
+                raise ObjectIntegrityError("the partial write lost bytes")
+            with _room():
+                self._publish_exclusive(path, final)
+            self._forget_partial(partial)
         if not fsync_directory(directory):
             LOGGER.warning("storage_dir_sync_failed op=put_partial")
         st = os.lstat(final)
         return ObjectInfo(key=key, size=size, version=_version_token(st), sha256=digest.hexdigest())
 
-    def drop_partial(self, partial: str) -> None:
-        """Forget ``partial``; one that is published now stays."""
-        with suppress(PartialGone), self._alone(partial, timeout=_PARTIAL_DROP_SECONDS) as (_directory, sizes):
-            for path in sizes.values():
-                _remove_quietly(path)
+    def drop_partial(self, partial: str, generation: str) -> None:
+        """Forget ``partial`` if its bytes are of ``generation``; one that is published now stays."""
+        with suppress(PartialGone), self._alone(partial, timeout=_PARTIAL_DROP_SECONDS) as (_size, held):
+            if held == generation:
+                self._forget_partial(partial)
 
     def replace(self, key: StorageKey, write: Writer, *, hash: bool = True) -> ObjectInfo:
         key = _check_key(key)

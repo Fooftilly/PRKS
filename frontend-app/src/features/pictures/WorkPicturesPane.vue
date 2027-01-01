@@ -322,11 +322,11 @@ function turn(by: 90 | 270): void {
 function move(from: number, to: number): void {
   if (to >= 0 && to < pages.length) void arrange(moved(pages, from, to))
 }
-async function remove(): Promise<void> {
-  const { asset_id: id, name } = page.value
+async function remove(nth: number): Promise<void> {
+  const { asset_id: id, name } = pages[nth]!
   const shown = [...pages]
   const confirmed = await window.prksConfirmDestructive?.({
-    title: t('pictures.deleteTitle', { page: at.value + 1 }), message: t('pictures.deleteMessage', { name }), confirmLabel: t('pictures.deletePage'),
+    title: t('pictures.deleteTitle', { page: nth + 1 }), message: t('pictures.deleteMessage', { name }), confirmLabel: t('pictures.deletePage'),
   })
   if (confirmed) await arrange(shown.filter((one) => one.asset_id !== id), shown)
 }
@@ -378,7 +378,8 @@ function onDrop(event: DragEvent): void {
 type Action = 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
-let chosen: Action | null = null
+/** With the page that the menu was open for: another pane can delete it before the menu has closed. */
+let chosen: { readonly action: Action; readonly page: PicturePage } | null = null
 /** Whether the original holds the place where it was taken. A download waits until this is known, or known to stay open. */
 const holds = computed(() => size.value?.place ?? (opening.value ? 'checking' : 'unknown'))
 const several = computed(() => (size.value?.frames ?? 1) > 1)
@@ -400,13 +401,16 @@ const entries = computed(() => [
 function runChosen(event: Event): void {
   event.preventDefault()
   menuButton.value?.$el.focus()
-  const action = chosen
+  if (!chosen) return
+  const { action, page: { asset_id: id, url, name } } = chosen
   chosen = null
-  if (action === 'earlier') move(at.value, at.value - 1)
-  else if (action === 'later') move(at.value, at.value + 1)
-  else if (action === 'delete') void remove()
-  else if (action === 'copy') download(pictureCopyUrl(page.value.asset_id), page.value.name.replace(/(\.[^.]*)?$/, '.jpg'))
-  else if (action === 'download') download(page.value.url, page.value.name)
+  if (action === 'copy') return download(pictureCopyUrl(id), name.replace(/(\.[^.]*)?$/, '.jpg'))
+  if (action === 'download') return download(url, name)
+  const from = pages.findIndex((one) => one.asset_id === id)
+  if (from < 0) return
+  if (action === 'earlier') move(from, from - 1)
+  else if (action === 'later') move(from, from + 1)
+  else void remove(from)
 }
 function download(href: string, name: string): void {
   const link = document.createElement('a')
@@ -469,7 +473,7 @@ onBeforeUnmount(() => {
               <DropdownMenuLabel v-if="placeNote" class="work-pictures__place" data-place>{{ placeNote }}</DropdownMenuLabel>
               <DropdownMenuItem
                 v-for="entry in entries" :key="entry.id" as="button" type="button" class="prks-workspace-menu__item"
-                :disabled="waits(entry.id)" :data-page-action="entry.id" @select="chosen = entry.id"
+                :disabled="waits(entry.id)" :data-page-action="entry.id" @select="chosen = { action: entry.id, page }"
               >
                 <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="entry.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" /></span>
                 <span class="prks-workspace-menu__label">{{ entry.label }}</span>

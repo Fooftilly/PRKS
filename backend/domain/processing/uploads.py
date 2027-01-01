@@ -157,14 +157,14 @@ def check_kind(media_format: Optional[str], head: bytes) -> None:
         raise UploadRefused(_not_the_kind(media_format))
 
 
-def store_parts(storage: PartialWrites, partial: str, filename: str, size: int,
+def store_parts(storage: PartialWrites, partial: str, generation: str, filename: str, size: int,
                 media_format: Optional[str] = None) -> StoredObject:
     """The complete partial write ``partial`` under a fresh key, as :func:`store` leaves a body.
 
     Raises :class:`~backend.storage.objects.PartialGone` when it does not hold
-    ``size`` bytes or another request works on it.
+    ``size`` bytes of ``generation`` or another request works on it.
     """
-    info = storage.put_partial(_fresh_key(filename, media_format), partial, size,
+    info = storage.put_partial(_fresh_key(filename, media_format), partial, size, generation,
                                lambda handle: check_kind(media_format, handle.read(media_files.HEAD_BYTES)))
     return _screened(cast(StorageBackend, storage), info)
 

@@ -239,6 +239,32 @@ describe('the page of a source of pictures', () => {
     clicked.mockRestore()
   })
 
+  it.each([['download', '/api/assets/A/content?v=1', 'A.jpg'], ['copy', '/api/assets/A/picture/copy', 'A.jpg']])(
+    'keeps to the page of the menu for %s when that page goes before the menu has closed', async (action, href, name) => {
+      photo = { place: 'held', has_copy: true }
+      const pane = await show(['A', 'B'])
+      const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+      await openMenu(pane)
+      document.querySelector<HTMLElement>(`[data-page-action="${action}"]`)!.click()
+      putPages(pane.props('workId'), [page('B')])
+      await vi.waitFor(() => { expect(clicked).toHaveBeenCalledOnce() })
+      const link = clicked.mock.contexts[0] as HTMLAnchorElement
+      expect([now(pane), link.getAttribute('href'), link.download]).toEqual(['B', href, name])
+      clicked.mockRestore()
+    })
+
+  it('deletes no other page when that of the menu goes before the menu has closed', async () => {
+    const ask = vi.fn(async () => true)
+    vi.stubGlobal('prksConfirmDestructive', ask)
+    const pane = await show(['A', 'B', 'C'])
+    await openMenu(pane)
+    document.querySelector<HTMLElement>('[data-page-action="delete"]')!.click()
+    putPages(pane.props('workId'), [page('B'), page('C')])
+    await vi.waitFor(() => { if (document.querySelector('[data-page-action]')) throw new Error('open') })
+    await flushPromises()
+    expect([ask.mock.calls.length, arranged()]).toEqual([0, []])
+  })
+
   it('says that a file holds more pictures, and that a picture did not come', async () => {
     frames = 3
     const pane = await show(['F'])
@@ -286,7 +312,7 @@ describe('the page of a source of pictures', () => {
 
 const ID = (letter: string) => `RG-${letter.repeat(32)}`
 const region = (letter: string, over: Partial<PictureRegion> = {}): PictureRegion => ({
-  id: ID(letter), number: 1, shape: 'rect', points: [0.1, 0.1, 0.5, 0.3], color: '#ffcd45', name: '', comment: '', revision: 1, links: [], same: [], ...over,
+  id: ID(letter), number: 1, shape: 'rect', points: [0.1, 0.1, 0.5, 0.3], color: '#ffcd45', name: '', comment: '', revision: 1, links: [], same: [], same_total: over.same?.length ?? 0, ...over,
 })
 /** The picture is 100 pixels wide and 200 high, from the corner of the pane. */
 const placed = async () => {
@@ -307,7 +333,7 @@ describe('marked regions', () => {
   const keeps = (pages: () => PicturePage[]) => {
     answer = ({ method, path, body }) => {
       if (method !== 'PUT' || !path.includes('/regions/')) return null
-      const kept = { links: [], same: [], ...body, id: path.split('/').at(-1)!, number: 1, revision: Number(body.revision ?? 0) + 1 } as unknown as PictureRegion
+      const kept = { links: [], same: [], same_total: 0, ...body, id: path.split('/').at(-1)!, number: 1, revision: Number(body.revision ?? 0) + 1 } as unknown as PictureRegion
       return json({ pages: pages().map((one, at) => (at ? one : { ...one, regions: [kept] })) })
     }
   }
@@ -767,6 +793,21 @@ describe('places on a map', () => {
     expect(written('/regions/')[0]!.body.shape).toBe('rect')
   })
 
+  it('names the first of the same places, and the rest when the user asks', async () => {
+    const other = (at: number) => ({ region_id: `RG-${at}`, name: `Quay ${at}`, work_id: `W-${at}`, title: 'The Bay', page: 1 })
+    answer = ({ path, query }) => (path === '/api/map-places' ? (new URLSearchParams(query).get('offset') === '2'
+      ? json({ places: [{ ...other(3), comment: '' }], total: 4 }) : json({ places: [{ ...other(4), comment: '' }], total: 4 })) : null)
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2, { same: [other(1), other(2)], same_total: 4 })] })])
+    const names = () => pane.findAll('[data-place-other]').map((one) => one.text())
+    expect([names().length, pane.get('[data-places-more]').text()]).toEqual([2, 'Show 2 more maps'])
+    await press(pane, '[data-places-more]')
+    expect(new URLSearchParams(asked.at(-1)!.query).get('kind')).toBe('place')
+    expect(pane.get('[data-places-more]').text()).toBe('Show 1 more map')
+    await press(pane, '[data-places-more]')
+    expect(names()).toEqual([1, 2, 3, 4].map((at) => `Also on The Bay: Quay ${at}`))
+    expect(pane.find('[data-places-more]').exists()).toBe(false)
+  })
+
   it('shows the links that a join brought when its answer got lost', async () => {
     const other = { region_id: ID('B'), name: 'Place B', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
     const marked = vi.fn()
@@ -1026,6 +1067,13 @@ describe('places on a map', () => {
   })
 })
 
+it('keeps a page that an answer without its regions brought, when an older answer comes late', () => {
+  const [first, second] = [page('A', { changed: 100 }), page('B', { changed: 90 })]
+  putPages('W-late', [first, second])
+  putPages('W-late', [first, second, { ...page('C', { changed: 200 }), regions: null }])
+  expect(putPages('W-late', [first, second]).map((one) => one.asset_id)).toEqual(['A', 'B', 'C'])
+})
+
 describe('the transcription', () => {
   const texts = (...rows: [string, string, number][]) => json({ transcriptions: rows.map(([asset_id, text, revision]) => ({ asset_id, text, revision })) })
   const field = (pane: Pane) => pane.get('.page-text textarea')
@@ -1204,6 +1252,34 @@ describe('the transcription', () => {
     there = [page('B', left)]
     await press(pane, '.page-text [role="alert"] button')
     expect([order(pane), pane.get('[data-transcription]').text()]).toEqual([['B'], 'Second page'])
+  })
+
+  it('reads only the text of the page that is shown', async () => {
+    const left = { transcription_revision: 1 }
+    answer = ({ path, query }) => (path.endsWith('/transcriptions') ? texts([query.slice('pages='.length), `Text ${query}`, 9]) : null)
+    const pages = ['A', 'B', 'C'].map((id) => page(id, left))
+    const pane = await open(pages)
+    putPages(pane.props('workId'), [pages[0]!, page('B', { transcription_revision: 2 }), pages[2]!])
+    await flushPromises()
+    await press(pane, '[data-page="C"]')
+    await press(pane, '[data-page="A"]')
+    expect(asked.filter(({ path }) => path.endsWith('/transcriptions')).map(({ query }) => query)).toEqual(['pages=A', 'pages=C'])
+  })
+
+  it('looks for what the search found in parts, until a page holds it as it was typed', async () => {
+    const ids = Array.from({ length: 250 }, (_, at) => `P${at}`)
+    const hunts: string[][] = []
+    answer = ({ path, query }) => {
+      if (!path.endsWith('/transcriptions')) return null
+      const asked = decodeURIComponent(query.slice('pages='.length)).split(',')
+      if (asked.length > 1) hunts.push(asked)
+      const long = asked.slice(0, 60).filter((id) => id !== 'P10')
+      return texts(...long.map((id): [string, string, number] => [id, id === 'P3' ? 'The listing' : id === 'P130' ? 'The list' : id, 1]))
+    }
+    const pane = await open(ids.map((id) => page(id, { transcription_revision: 1 })), { found: ['list'] })
+    await vi.waitFor(() => expect(now(pane)).toBe('P130'))
+    expect(pane.get('[data-transcription] mark').text()).toBe('list')
+    expect(hunts.map((asked) => [asked[0], asked.length])).toEqual([['P0', 100], ['P60', 100], ['P120', 100]])
   })
 
   it('offers Retry when the page that the search found did not come', async () => {
