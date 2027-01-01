@@ -156,10 +156,11 @@ class BookTests(_Reader):
         from playwright.sync_api import expect
 
         page = self.open()
-        last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><p>The very end.</p>\n\n  ')
+        last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><section class="notes" epub:type="endnotes"><ol><li epub:type="endnote">A far note.</li></ol></section><p>The very end.</p>\n\n  ')
         self.add(epub_files.book(files={
             "OEBPS/text/two.xhtml": last.replace("<body>", '<body class="edition book" style="padding: 3em !important">'),
             "OEBPS/style/book.css": (
+                "aside, .notes { display: none !important } .notes li { visibility: hidden }"
                 "body { margin: 9em; font-size: 40px } body.edition { margin: 7em !important; font-size: 30px !important }"
                 " .edition .alternate { display: none !important } .edition.book .alternate { display: block }"
                 " body.edition > p { font-style: italic }"),
@@ -170,6 +171,8 @@ class BookTests(_Reader):
         expect(end).to_be_in_viewport()
         expect(end).to_have_css("font-style", "italic")
         expect(self.text.get_by_text("Another edition.")).to_be_hidden()
+        expect(self.text.get_by_text("A far note.")).to_be_visible()
+        expect(self.text.get_by_text("A far note.")).to_have_css("display", "list-item")
         # Only what the styles show is found.
         page.locator("[data-book-search]").click()
         field = page.get_by_role("searchbox")
@@ -191,6 +194,8 @@ class BookTests(_Reader):
         self.text.get_by_role("document").focus()
         page.keyboard.press("Home")
         expect(self.text.get_by_role("heading", name="The Harbour")).to_be_in_viewport()
+        self.text.get_by_role("link", name="1", exact=True).press("Enter")
+        expect(self.text.get_by_text("The letter is lost.")).to_be_in_viewport()
         page.keyboard.press("End")
         expect(end).to_be_in_viewport()
 
@@ -234,6 +239,22 @@ class BookTests(_Reader):
         passages.get_by_role("button", name=re.compile("Page 7$")).click()
         expect(self.text.get_by_text("Harbour, paragraph 3.")).to_be_in_viewport()
         self.assertEqual(page.evaluate(PAINTED, "chosen"), ["paragraph 3. The harbour of the town was quiet"])
+
+        # A pane beside it shows a highlight in the book that is open, and opens no second one.
+        mark = page.evaluate("() => prksGetFocusedTabContext().getResource('book').highlights()[0].id")
+        page.locator("[data-book-contents]").click()
+        page.locator("[data-book-entry]", has_text="The Mountain").click()
+        page.set_viewport_size({"width": 1900, "height": 1000})
+        page.evaluate("""async (id) => { const works = await (await prksRequest('/api/works')).json();
+          prksNavigate('#/works/' + works.find((one) => one.id !== id).id, { target: 'tile' }) }""", work)
+        page.locator(".prks-tile").nth(1).wait_for()
+        page.evaluate("""([id, workId]) => { const { mainTabId, secondaryTree } = prksWorkspaceSnapshot();
+          const beside = [mainTabId, secondaryTree.tabId].map(prksGetTabContext).find((one) => !one.getResource('book'));
+          return prksShowHighlightBeside({ id, workId, pageIndex: 0 }, beside) }""", [mark, work])
+        expect(self.text).to_have_count(1)
+        expect(self.text.get_by_text("The lighthouse keeper")).to_be_in_viewport()
+        self.assertEqual(page.locator(".prks-tile").count(), 2)
+        page.evaluate("() => { const { mainTabId } = prksWorkspaceSnapshot(); prksWorkspaceFocusTab(mainTabId) }")
 
         wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=marmalade%20merchant').then(r => r.json())).length === 1")
         page.evaluate("() => { location.hash = '#/search?any=1&q=marmalade%20merchant' }")
