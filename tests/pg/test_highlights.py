@@ -295,7 +295,7 @@ class HighlightListTests(HighlightTestCase):
         self.run_marks()
         found = self.list()
         self.assertEqual(found["highlights"], [{
-            "id": item["id"], "passage_id": "", "passage": None, "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
+            "id": item["id"], "passage_id": "", "passage": None, "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "chapter": None, "color": "#FFCD45",
             "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read",
             "revision": 0}])
         self.save(work_id, {**item, "contents": "Check that"})
@@ -373,7 +373,7 @@ class HighlightListTests(HighlightTestCase):
         [found] = self.list("?passages=1")["highlights"]
         self.assertEqual((found["id"], found["passage_id"]), (item["id"], newest["id"]))
         self.assertEqual(found["passage"], {"title": newest["title"], "text": "second quote", "page_index": newest["page_index_start"],
-                                            "page_label": newest["page_label_start"], "text_state": "read"})
+                                            "page_label": newest["page_label_start"], "chapter": None, "text_state": "read"})
 
     def test_a_passage_of_a_repaired_file_is_compared_with_the_repaired_document(self) -> None:
         item = mark()

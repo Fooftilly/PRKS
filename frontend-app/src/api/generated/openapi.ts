@@ -6479,6 +6479,11 @@ export interface components {
         };
         /** @description One marked text of a file: a highlight, an underline, a squiggly line or a strikeout. */
         Highlight: {
+            /**
+             * Chapter
+             * @description The chapter of a book, empty when it has no name; null for a page of a PDF.
+             */
+            chapter: string | null;
             /** Color */
             color: string;
             /** Comment */
@@ -6587,6 +6592,11 @@ export interface components {
         };
         /** @description What a Passage shows in a row of its own. */
         HighlightPassage: {
+            /**
+             * Chapter
+             * @description As for a highlight.
+             */
+            chapter: string | null;
             /** Page Index */
             page_index: number;
             /** Page Label */

@@ -960,7 +960,8 @@ class LocalFilesystemStorage:
                 else:
                     # A lock that a killed process left keeps its old time while a new request holds it.
                     with self._alone(partial[1]):
-                        if self._is_stale(path, older_than):
+                        # It removes the lock itself. A second time, that could be the lock of a new request.
+                        if path != self._partial_path(partial[1], "lock") and self._is_stale(path, older_than):
                             os.remove(path)
             except (FileNotFoundError, PartialGone):
                 continue  # its writer finished meanwhile, or works on it
