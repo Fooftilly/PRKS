@@ -232,6 +232,17 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertTrue(formula.evaluate("box => box.scrollWidth > box.clientWidth"))
         self.assertTrue(page.locator(".note-live .cm-scroller").evaluate("box => box.scrollWidth <= box.clientWidth"))
 
+    def test_a_heading_with_a_line_under_it_moves_nothing_when_its_mark_is_shown(self):
+        _server, page = self.start("Title\n=====\n\nSmaller\n---\n\nend")
+        tops = "() => [...document.querySelectorAll('.cm-line')].map((row) => Math.round(row.getBoundingClientRect().top))"
+        self.caret(page, 6, 0)
+        before = page.evaluate(tops)
+        for line, mark in ((0, "====="), (1, "====="), (3, "---")):
+            with self.subTest(line=line):
+                self.caret(page, line, 0)
+                self.assertEqual(page.locator(".cm-line").nth(line if line == 1 else line + 1).text_content(), mark)
+                self.assertEqual(page.evaluate(tops), before)
+
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")
         line = page.locator(".cm-line").first

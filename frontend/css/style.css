@@ -17653,6 +17653,12 @@ a.prks-project-link__title:focus-visible {
     font-size: calc(var(--text-xl) * var(--notes-scale, 1));
 }
 
+/* The line of signs under a heading takes the room of a line of text. */
+.note-editor .note-live .note-live__underline .cm-header {
+    font-size: inherit;
+    line-height: inherit;
+}
+
 .note-live .cm-line.note-live__quote {
     padding-inline-start: var(--space-md);
     border-inline-start: 3px solid var(--border-strong);

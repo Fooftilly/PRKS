@@ -9,6 +9,7 @@ export interface Span { readonly from: number; readonly to: number }
 
 const DEEPEST = 6
 const refresh = StateEffect.define<null>()
+const released = StateEffect.define<null>()
 
 /** Draws links and pictures again, when what they name is known now. */
 export function refreshLive(view: EditorView): void {
@@ -170,7 +171,10 @@ class Drawing {
         if (close) this.hide(close.from, close.to)
       }
     } else if (/^SetextHeading\d$/.test(name)) {
-      this.look(line, `note-live__heading-${name.at(-1)}`)
+      const mark = node.getChild('HeaderMark')!
+      this.eachLine({ from, to: doc.lineAt(mark.from).from - 1 }, within, (each) => this.look(each, `note-live__heading-${name.at(-1)}`))
+      if (this.isTouched(from, to)) this.look(doc.lineAt(mark.from), 'note-live__underline')
+      else this.hide(mark.from, mark.to)
     } else if (name === 'LinkReference') return false
     else if (name === 'QuoteMark') {
       if (!this.isLineTouched(line)) this.hide(from, this.pastSpace(to, line))
@@ -300,7 +304,7 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
       if (!this.held) return
       this.held = false
       // The editor takes the last place of the pointer first.
-      setTimeout(() => { if (this.view.dom.isConnected) this.view.dispatch({ effects: refresh.of(null) }) })
+      setTimeout(() => { if (this.view.dom.isConnected) this.view.dispatch({ effects: released.of(null) }) })
     }
 
     destroy(): void {
@@ -324,6 +328,7 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
     }
 
     update(update: ViewUpdate): void {
+      if (update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refresh)))) this.round += 1
       // An input method loses its word when the text around it is drawn again.
       if (this.view.composing) {
         this.decorations = this.decorations.map(update.changes)
@@ -333,11 +338,9 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
       if (this.held) {
         this.touched = this.touched.map(({ from, to }) => ({ from: update.changes.mapPos(from), to: update.changes.mapPos(to) }))
       } else this.touched = this.places()
-      const asked = update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refresh)))
-      if (asked) this.round += 1
       const late = this.late
       this.late = false
-      if (asked || late || update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
+      if (late || update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         update.transactions.some((transaction) => transaction.effects.length > 0) ||
         syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.drawn()
     }

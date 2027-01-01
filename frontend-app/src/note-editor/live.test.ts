@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openNoteEditor } from './test-support/open-note-editor'
 import type { NoteEditor, NoteEditorOptions } from './types'
@@ -71,6 +72,37 @@ describe('Live', () => {
   it('leaves the definitions of footnotes and of links as they are written', () => {
     start('[^1]: **y**\n[r]: https://x.y\n')
     expect(lines().slice(0, 2)).toEqual(['[^1]: **y**', '[r]: https://x.y'])
+  })
+
+  it.each(['=====', '-----'])('hides the line %j under a heading while the caret is elsewhere', (mark) => {
+    start(`One\ntwo\n${mark}\n\nend\n`)
+    expect(lines().slice(0, 3)).toEqual(['One', 'two', ''])
+    for (const line of [0, 1, 2]) {
+      caret(line, 0)
+      expect(lines()[2]).toBe(mark)
+    }
+    caret(4, 0)
+    expect(lines()[2]).toBe('')
+    expect(document.querySelectorAll('[class*="note-live__heading-"]')).toHaveLength(2)
+  })
+
+  it('draws a piece again only when what it names can have changed', async () => {
+    let round = 0
+    start('words\n\n[[x]]', { showPreview: (place) => { place.textContent = String(round += 1) } })
+    const piece = () => document.querySelector('.note-live__piece')!
+    const first = piece()
+    caret(0, 2)
+    content().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    await new Promise((done) => { setTimeout(done, 5) })
+    expect(piece()).toBe(first)
+    const view = EditorView.findFromDOM(content())!
+    Object.defineProperty(view, 'composing', { value: true, configurable: true })
+    editor.refreshNames()
+    expect(piece()).toBe(first)
+    Object.defineProperty(view, 'composing', { value: false, configurable: true })
+    caret(0, 3)
+    expect(piece()).not.toBe(first)
   })
 
   it('knows a formula as soon as its end is written, and only there', () => {
