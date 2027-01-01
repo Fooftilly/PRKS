@@ -21,6 +21,7 @@ const ADDRESS = /((?<![\w/.])(?:https?:\/\/|www\.)(?:[^\s<>()[\]`]|\([^\s<>()[\]
 /** One line of plain text as Markdown that looks the same. */
 const plainLine = (text: string) => text.split(ADDRESS).map((part, at) => {
   if (at % 2 === 0) return escapeMarkdown(part)
+  // i18n-exempt: Markdown around an address
   return /^www/i.test(part) ? `[${escapeMarkdown(part)}](<http://${part}>)` : `<${part}>`
 }).join('')
 
@@ -34,12 +35,13 @@ const label = (text: string) => `**${oneLine(text)}**`
 /** What comes before the text of a line in quotes, lists and footnotes. */
 const BOXES = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]+\]:))*[ \t]*/
 const SPAN = '(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[^])*?(?<!`)\\1(?!`)'
-/** Code, tags, addresses and the titles after them: a sign in them names nothing. */
+/** Escaped signs, code, tags, addresses and the titles after them: a sign in them names nothing. */
 const LITERAL = [
+  /\\[^\n]/.source,
   SPAN,
-  'https?://(?:[^\\s<>[\\]]|\\[[^\\s<>[\\]]*\\])*',
-  '(?:(?<=\\]\\()|(?<=\\]:)(?=\\s*[^\\s[]))\\s*(?:<[^<>\\n]*>|(?:[^\\s()<>]|\\([^\\s()<>]*\\))+)(?:\\s+(?:"[^"]*"|\'[^\']*\'))?',
-  '<[a-z/!][^<>]*>',
+  /https?:\/\/(?:[^\s<>[\]]|\[[^\s<>[\]]*\])*/.source,
+  /(?:(?<=\]\()|(?<=\]:)(?=\s*[^\s[]))\s*(?:<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?/.source,
+  /<[a-z/!][^<>]*>/.source,
 ].join('|')
 const FOOTNOTE = new RegExp(`${LITERAL}|\\[\\^([^\\]\\s]+)\\]`, 'gi')
 const LABEL = '\\[((?:\\\\[^]|[^\\[\\]\\\\^])(?:\\\\[^]|[^\\[\\]\\\\])*)\\]'
@@ -47,7 +49,7 @@ const DEFINED = new RegExp(`^${LABEL}:`)
 /** The address or the title of a short name, on a line after the name. */
 const GOES_ON = /^(?:<[^<>]*>|[^\s<]\S*)?[ \t]*(?:"[^"]*"|'[^']*'|\([^()]*\))?[ \t]*$/
 /** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
-const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|(?<!\\\\)${LABEL}(\\[\\]|:)?`, 'gi')
+const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|${LABEL}(\\[\\]|:)?`, 'gi')
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** The text of the heading that `line` underlines, with the boxes around it. */
@@ -69,12 +71,14 @@ export function noteUnder(text: string, level: number, name: string): string {
   const deeper = (signs: number) => '#'.repeat(Math.min(signs + level, DEEPEST))
   const out: string[] = []
   const names = new Set<string>()
+  const footnotes = new Set<string>()
   let paragraph = 0
   /** Whether all lines of the paragraph so far give addresses for short names. */
   let defining = false
   lines.forEach((line, at) => {
     const boxes = code[at] ? '' : BOXES.exec(line)![0]
     const rest = line.slice(boxes.length)
+    for (const [, id] of boxes.matchAll(/\[\^([^\]\s]+)\]:/g)) footnotes.add(id!)
     if (!continued[at]) paragraph = out.length
     const signs = continued[at] ? /^(=+|-+)[ \t]*$/.exec(rest)?.[1] : undefined
     const defined = code[at] || (continued[at] && !defining) ? undefined : DEFINED.exec(rest)?.[1]
@@ -98,7 +102,7 @@ export function noteUnder(text: string, level: number, name: string): string {
       return inCode[line] ? found[0] : write(...found.slice(0, at), all[found[at] - 1] ?? '', all[found[at] + found[0].length] ?? '')
     })
   }
-  const noted = outsideCode(out.join('\n'), FOOTNOTE, (found, _ticks, id) => (id ? `[^${name}-${id}]` : found))
+  const noted = outsideCode(out.join('\n'), FOOTNOTE, (found, _ticks, id) => (id && footnotes.has(id) ? `[^${name}-${id}]` : found))
   return names.size === 0 ? noted : outsideCode(noted, NAMED, (found, _ticks, label, after = '', before, next) => {
     if (!label || !names.has(nameKey(label))) return found
     if (after === ':' || before === ']') return `[${name}-${label}]${after}`

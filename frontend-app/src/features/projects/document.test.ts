@@ -166,6 +166,10 @@ describe('noteUnder', () => {
     expect(noteUnder('a[^1] `b[^1]`\n\n```\n[^1]\n```\n\n[^1]: c', 2, 'n2')).toBe('a[^n2-1] `b[^1]`\n\n```\n[^1]\n```\n\n[^n2-1]: c')
   })
 
+  it('leaves what only looks like a footnote', () => {
+    expect(noteUnder('\\[^1] [^2] \\\\[^1]\n\n> [^1]: c', 2, 'n2')).toBe('\\[^1] [^2] \\\\[^n2-1]\n\n> [^n2-1]: c')
+  })
+
   it('gives short names of addresses names of their own', () => {
     const written = '![Chart][Fig] [fig] [Fig][] [x](y) [fig](z) [[fig]] `[fig]` [other]\n\n[fig]: /a.png\n\n    [fig]: code'
     expect(noteUnder(written, 2, 'n2')).toBe(
@@ -174,7 +178,7 @@ describe('noteUnder', () => {
 
   it.each([
     '[Site](https://example.org/?filter[year]=2026)', '![a](<x [year]> "in [year]")', '[a](/x?[year]=(1) \'[year]\') b', 'https://example.org/?[year]=1',
-    '<https://example.org/?[year]=1>', '<a title="[year]">x</a>', '[year](/[^1])',
+    '<https://example.org/?[year]=1>', '\\[year] \\`[^1]', '<a title="[year]">x</a>', '[year](/[^1])',
   ])('leaves addresses as they are: %j', (written) => {
     const more = '\n\n[year]: /year?[year]=1 "[year]"\n[b]:\n/b[year]'
     const under = more.replace('\n[year]:', '\n[n2-year]:').replace('[b]:', '[n2-b]:')
