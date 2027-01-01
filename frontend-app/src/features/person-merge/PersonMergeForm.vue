@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mapPlacesMerged } from '../pictures/map-places'
 import { refreshProjects } from '../projects/records'
 import { projectHref } from '../../routing/route-model'
 /**
@@ -254,6 +255,7 @@ async function onMerge(): Promise<void> {
   } finally {
     // A merge re-points Research Project links and can join their notes.
     void refreshProjects()
+    mapPlacesMerged()
     if (mine === opening) busy.value = false
   }
 }
