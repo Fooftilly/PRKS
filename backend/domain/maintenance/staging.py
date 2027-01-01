@@ -514,8 +514,8 @@ def _same_as_recorded(conn: psycopg.Connection[Any], library_id: str, obj_key: S
         raise StagingRefused("object_conflict", "The Library names another file under the name of a stored object.")
 
 
-def still_absent(execute: left_out.Execute, storage: StorageBackend, files: Mapping[StorageKey, LeftOut],
-                 renew: Callable[[], None]) -> dict[StorageKey, LeftOut]:
+def still_absent(execute: Callable[[LiteralString, Any], Any], storage: StorageBackend,
+                 files: Mapping[StorageKey, LeftOut], renew: Callable[[], None]) -> dict[StorageKey, LeftOut]:
     """The files that are not there, for the transaction that writes their rows.
 
     Another run of the Library can have stored one since R1.
