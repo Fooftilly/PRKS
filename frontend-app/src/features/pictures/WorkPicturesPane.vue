@@ -204,7 +204,8 @@ function onKeydown(event: KeyboardEvent): void {
     event.stopPropagation()
     return
   }
-  if (event.target !== stage.value) return
+  // A click puts the focus on an element that the viewer made in the stage.
+  if (!stage.value?.contains(event.target as Node)) return
   const run = {
     ArrowLeft: () => view.value?.move(-0.2, 0), ArrowRight: () => view.value?.move(0.2, 0),
     ArrowUp: () => view.value?.move(0, -0.2), ArrowDown: () => view.value?.move(0, 0.2),

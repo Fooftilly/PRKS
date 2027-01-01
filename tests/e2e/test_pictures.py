@@ -98,6 +98,8 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-picture-view]").focus()
         page.keyboard.press("PageDown")
         self.shows("red")
+        # The viewer takes the focus of a click for a part of its own.
+        page.locator("[data-picture-view]").click()
         page.keyboard.press("PageDown")
         self.shows("blue")
         page.keyboard.press("1")
