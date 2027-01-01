@@ -162,6 +162,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_playlists_durable",
     "tests.e2e.test_playlists_route_surface",
     "tests.e2e.test_command_palette_start",
+    "tests.e2e.test_pinned_places",
     "tests.e2e.test_concepts_durable",
     "tests.e2e.test_positions_durable",
     "tests.e2e.test_arguments_durable",
@@ -172,6 +173,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_work_metadata_offline",
     "tests.e2e.test_work_source_offline",
     "tests.e2e.test_work_notes_offline",
+    "tests.e2e.test_free_notes",
     "tests.e2e.test_note_markdown",
     "tests.e2e.test_work_people_offline",
     "tests.e2e.test_pdf_viewer_navigation",
@@ -179,6 +181,8 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_comment_margin",
     "tests.e2e.test_work_layout",
     "tests.e2e.test_highlight_meanings",
+    "tests.e2e.test_highlights_panel",
+    "tests.e2e.test_look_up",
     "tests.e2e.test_pdf_viewer_handle",
     "tests.e2e.test_pdf_page_labels",
     "tests.e2e.test_passages_viewer",
@@ -206,6 +210,8 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_first_run",
     # The research journey end to end and its failure paths (#1599).
     "tests.e2e.test_research_journey",
+    # No axe-core finding on the main pages (#856).
+    "tests.e2e.test_axe_a11y",
 )
 
 # Release-transition checks manipulate two distribution versions at one origin.
@@ -213,16 +219,10 @@ DEFAULT_E2E_MODULES = (
 # normal full/affected/published-distribution inventories. Still use this runner
 # to get named test IDs, last-failed data, timing and targeted reproduction.
 CLASSIC_SW_TRANSITIONS_MODULE = "tests.e2e.test_classic_sw_transitions"
-AXE_ACCESSIBILITY_MODULE = "tests.e2e.test_axe_a11y"
-OPT_IN_E2E_MODULES = (CLASSIC_SW_TRANSITIONS_MODULE, AXE_ACCESSIBILITY_MODULE)
+OPT_IN_E2E_MODULES = (CLASSIC_SW_TRANSITIONS_MODULE,)
 E2E_MODULES = DEFAULT_E2E_MODULES
 if os.environ.get("PRKS_E2E_CLASSIC_SW_TRANSITIONS") == "1":
     E2E_MODULES += (CLASSIC_SW_TRANSITIONS_MODULE,)
-
-# Manual-only accessibility scans reuse this runner, but are excluded from
-# default full/affected/release inventories and the classic-transitions mode.
-if os.environ.get("PRKS_E2E_AXE") == "1":
-    E2E_MODULES += (AXE_ACCESSIBILITY_MODULE,)
 
 SLOWEST_LIMIT = 25
 WORKER_POLL_S = 0.25

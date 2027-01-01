@@ -24,6 +24,8 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.sources import registry
+from backend.domain.sources.interface import Source
 from backend.domain.works.publication import Citation, identifier_keys
 from backend.domain.works.video_sites import SITES, read_video
 
@@ -34,6 +36,21 @@ _SHORT_TITLE = 16
 
 Match = Literal["file", "same", "similar"]
 
+# The names of `role_rules.creators`, for the Work `w` and its Manifestation `m`.
+LINKED_CREATORS: LiteralString = """
+LEFT JOIN LATERAL (
+  SELECT coalesce(array_agg(c.name ORDER BY c.order_index, c.seq) FILTER (WHERE c.role_type = 'Author'),
+                  array_agg(c.name ORDER BY c.order_index, c.seq) FILTER (WHERE c.role_type = 'Interviewee')) AS names
+  FROM (
+    SELECT r.role_type, r.order_index, r.seq,
+           coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, ''))) AS name
+    FROM prks.roles r
+    JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
+    WHERE r.library_id = w.library_id AND r.work_id = w.id
+      AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
+  ) c
+) a ON true
+"""
 _WORK: LiteralString = """
 SELECT w.id, coalesce(m.title, w.title) AS title, w.author_text, m.year, m.published_date,
        m.doi, m.isbn, m.doc_type, m.volume, m.issue, a.names AS linked_authors,
@@ -41,15 +58,7 @@ SELECT w.id, coalesce(m.title, w.title) AS title, w.author_text, m.year, m.publi
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
-LEFT JOIN LATERAL (
-  SELECT array_agg(coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, '')))
-                   ORDER BY r.order_index, r.seq) AS names
-  FROM prks.roles r
-  JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
-  WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
-    AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
-) a ON true
-LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
+""" + LINKED_CREATORS + """LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
 LEFT JOIN prks.folders f ON f.library_id = ff.library_id AND f.id = ff.folder_id
 WHERE w.library_id = %(library_id)s
 """
@@ -81,14 +90,28 @@ WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
 _SAME_VIDEO: LiteralString = _WORK + """
   AND EXISTS (
     SELECT 1 FROM prks.assets s
-    WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.kind = 'external_stream'
-      AND s.provider = %(provider)s
-      AND (s.provider_id = ANY(%(provider_ids)s::text[]) OR starts_with(s.provider_id, %(inside)s::text))
+    CROSS JOIN LATERAL (VALUES (s.provider, s.provider_id), (s.origin_source, s.origin_ref)) AS o (source, id)
+    WHERE s.library_id = w.library_id AND s.work_id = w.id AND o.source = %(provider)s
+      AND (o.id = ANY(%(provider_ids)s::text[]) OR starts_with(o.id, %(inside)s::text))
     UNION ALL
     SELECT 1 FROM prks.manifestations v
-    WHERE v.library_id = w.library_id AND v.work_id = w.id AND v.url = ANY(%(pages)s::text[]))
+    WHERE v.library_id = w.library_id AND v.work_id = w.id AND v.url = ANY(%(pages)s::text[])
+    UNION ALL
+    SELECT 1 FROM prks.assets s
+    WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.origin_source = %(provider)s AND s.origin_ref ~ %(versions)s::text
+    UNION ALL
+    SELECT 1 WHERE w.id = ANY(%(named)s::text[])
+)
 ORDER BY w.created_at, w.id
 LIMIT %(limit)s
+"""
+# A file keeps the address or the DOI somebody gave it, in any form of the source, also percent-encoded.
+# `_named` reads each one, so no limit may cut this list.
+_ADDRESSES: LiteralString = """
+SELECT v.work_id, v.url, v.doi FROM prks.manifestations v
+WHERE v.library_id = %(library_id)s
+  AND (strpos(lower(v.url), lower(%(name)s)) > 0 OR strpos(v.url, '%%') > 0
+       OR strpos(lower(v.doi), lower(%(name)s)) > 0 OR strpos(v.doi, '%%') > 0)
 """
 # Many files can share a title such as "Introduction": those of the author or year come before the limit.
 # One swapped pair of letters leaves "Dune" and "Dnue" a single trigram in common, far below the % limit.
@@ -168,7 +191,7 @@ class Probe:
     volume: str = ""
     issue: str = ""
     item_id: Optional[str] = None
-    #: An address of a video; two addresses of one video name the same one.
+    #: An address of a video or an outside source; two addresses of one item name the same one.
     video_url: str = ""
 
     def fields(self) -> dict[str, str]:
@@ -216,22 +239,37 @@ def _identified(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     return [row for row in rows if row["id"] in having]
 
 
+def _named(scope: LibraryScope, source: Source, asked: str, whole: str) -> list[str]:
+    """The Works whose address or DOI names the item ``asked``, a part of it or another version."""
+    def same(named: Optional[tuple[str, str]]) -> bool:
+        if named is None or named[0] != source.id or source.without_version(source.item_of(named[1])) != whole:
+            return False
+        return bool(source.version) or asked == whole or named[1] in (asked, whole)
+
+    rows = scope.execute(_ADDRESSES, {"name": whole.rsplit("/", 1)[-1]})
+    return [row["work_id"] for row in rows
+            if same(registry.read_address(row["url"])) or same(registry.read_doi(row["url"])) or same(registry.read_doi(row["doi"]))]
+
+
 def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     """The Works ``probe`` looks like, at most :data:`LIMIT`, the surest match first."""
     found: dict[str, dict[str, Any]] = {}
     if probe.item_id:
         for row in scope.execute(_SAME_FILE, {"item_id": probe.item_id, "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "file")
-    video = read_video(probe.video_url)
-    if video is not None:
-        provider, video_id = video
-        # An item of the Internet Archive holds its recordings: either stands for the other.
-        whole = video_id.split("/", 1)[0]
+    named = registry.read_address(probe.video_url) or read_video(probe.video_url) or registry.read_doi(probe.doi)
+    if named is not None:
+        provider, video_id = named
+        source = registry.SOURCES.get(provider)
+        # An item holds its parts and its versions: either stands for the other.
+        whole = video_id if source is None else source.without_version(source.item_of(video_id))
         ids = list({video_id, whole})
+        page = SITES[provider].page if source is None else source.page_of
         for row in scope.execute(_SAME_VIDEO, {
-                "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if video_id == whole else None,
-                "pages": [SITES[provider].page(one) for one in ids], "limit": LIMIT}):
-            found[row["id"]] = _answer(dict(row), "same")
+                "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if source is not None and source.has_parts and video_id == whole else None,
+                "versions": f"^{re.escape(whole)}(?:{source.version})$" if source is not None and source.version else None,
+                "pages": [page(one) for one in ids], "named": [] if source is None else _named(scope, source, video_id, whole), "limit": LIMIT}):
+            found.setdefault(row["id"], _answer(dict(row), "same"))
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))
     ours = Citation.read(probe.title, cast(dict[str, Optional[str]], probe.fields()))

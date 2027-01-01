@@ -375,7 +375,7 @@ assertEq(
     rows,
     'mention inspector label',
     g.inspectorLabelForEdge(fixture.edges[2]),
-    'Mentioned in research notes'
+    'Mentioned in notes'
 );
 assertEq(
     rows,
@@ -517,7 +517,7 @@ assert(rows, 'work context includes concept', !!ctx.nodeIds['concept:C-1']);
 assert(rows, 'work context includes mention edge', !!ctx.edgeIds[mentionEdge.data.id]);
 assert(rows, 'work context dims unrelated position', !ctx.nodeIds['position:P-1']);
 const edgeInsp = g.inspectorEdgeModel(fixture, mentionEdge.data.id);
-assertEq(rows, 'edge inspector relation', edgeInsp && edgeInsp.relation, 'Mentioned in research notes');
+assertEq(rows, 'edge inspector relation', edgeInsp && edgeInsp.relation, 'Mentioned in notes');
 assertEq(rows, 'edge inspector source', edgeInsp && edgeInsp.source && edgeInsp.source.id, 'work:W-1');
 assertEq(rows, 'edge inspector target', edgeInsp && edgeInsp.target && edgeInsp.target.id, 'concept:C-1');
 const styles = g.cytoscapeStyle();

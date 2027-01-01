@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
-import { ArchivePdf } from './archive-item'
+import { SourcePdf } from './sources'
 import { processingItemRow } from './processing-items.fixtures'
 import type { ProcessingDraftFill } from './processing-items'
-import { createWorkFromPdf, dropPdfUpload, pdfUploadKeys, startPdfUpload } from './works-create'
+import { SameFileInLibrary, createWorkFromPdf, dropPdfUpload, pdfUploadKeys, startPdfUpload } from './works-create'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -13,7 +13,7 @@ const NONE = { items: [], works: [], more_items: false, more_works: false }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 /** The queue as the server holds it for one item, and what was asked. */
-function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: number } = { status: 'ready' }) {
+function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: number } = { status: 'ready' }, duplicates: object = NONE) {
   const asked: string[] = []
   const row = () => processingItemRow({ id: 'I', status: held.status, revision: held.revision ?? 0, draft: held.status === 'ready' ? processingItemRow().draft : null })
   vi.stubGlobal('prksRequest', undefined)
@@ -27,7 +27,7 @@ function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: num
       held.status = 'ready'
       return json({ error: 'PROCESSING_ITEM_DELETED', code: 'PROCESSING_ITEM_DELETED' }, 410)
     }
-    if (method === 'POST') return json({ item: row(), created: true, duplicates: NONE }, 201)
+    if (method === 'POST') return json({ item: row(), created: true, duplicates }, 201)
     return json(row())
   }))
   return asked
@@ -51,7 +51,7 @@ it('makes one Work of several pictures, in their order, and holds the page until
   const files = ['1.jpg', '2.jpg', '3.jpg'].map((name) => new File(['x'], name, { type: 'image/jpeg' }))
   const keys = (file: File) => pdfUploadKeys(() => `key-${file.name}`)('1', file)
   const numbers: number[] = []
-  await expect(createWorkFromPdf(files[0]!, keys(files[0]!), DRAFT, [], files.slice(1).map((file) => ({ file, keys: keys(file) })), (number) => { numbers.push(number) }))
+  await expect(createWorkFromPdf(files[0]!, keys(files[0]!), DRAFT, [], null, files.slice(1).map((file) => ({ file, keys: keys(file) })), (number) => { numbers.push(number) }))
     .resolves.toBe('W')
   expect([bodies[0]!.page_item_ids, numbers]).toEqual([['I-2', 'I-3'], [1, 2, 3]])
   expect([new Set(holds), held()]).toEqual([new Set([true]), false])
@@ -135,15 +135,41 @@ describe('an upload that begins when the PDF is chosen', () => {
   })
 })
 
-describe('a PDF of the Internet Archive', () => {
+describe('a PDF of an outside source', () => {
   it('is downloaded by the server under the same rules as an upload', async () => {
     const asked = server()
-    const pdf = new ArchivePdf('goody', 'goody.pdf', '', 9)
+    const pdf = new SourcePdf('archive', 'goody', 'goody.pdf', '', 9)
     const keys = pdfUploadKeys(() => 'key')('1', pdf)
     await expect(createWorkFromPdf(pdf, keys, DRAFT)).resolves.toBe('W')
-    expect(asked).toEqual(['POST /api/processing-items/from-archive', 'PATCH /api/processing-items/I', 'POST /api/processing-items/I/import'])
+    expect(asked).toEqual(['POST /api/processing-items/from-source', 'PATCH /api/processing-items/I', 'POST /api/processing-items/I/import'])
     const [, init] = vi.mocked(fetch).mock.calls[0]!
-    expect(JSON.parse(String(init!.body))).toEqual({ identifier: 'goody', file: 'goody.pdf' })
+    expect(JSON.parse(String(init!.body))).toEqual({ source: 'archive', id: 'goody', file: 'goody.pdf' })
     expect(new Headers(init!.headers).get('Idempotency-Key')).toBe('key')
+  })
+  it('stops once when the Library has the file, and the next press goes on', async () => {
+    const asked = server({ status: 'ready' }, { ...NONE, works: [{ id: 'W-OLD', title: 'Goody' }] })
+    const pdf = new SourcePdf('archive', 'goody', 'goody.pdf', '', 9)
+    const keys = pdfUploadKeys(() => 'key')('1', pdf)
+    await expect(createWorkFromPdf(pdf, keys, DRAFT)).rejects.toBeInstanceOf(SameFileInLibrary)
+    expect(asked).toEqual(['POST /api/processing-items/from-source'])
+    await expect(createWorkFromPdf(pdf, keys, DRAFT)).resolves.toBe('W')
+    await dropPdfUpload(keys)
+    expect(asked.some(one => one.startsWith('DELETE'))).toBe(false)
+  })
+  it('leaves the queue when the Library has the file and no press follows', async () => {
+    const asked = server({ status: 'ready' }, { ...NONE, works: [{ id: 'W-OLD', title: 'Goody' }] })
+    const pdf = new SourcePdf('archive', 'goody', 'goody.pdf', '', 9)
+    const keys = pdfUploadKeys(() => 'key')('1', pdf)
+    await expect(createWorkFromPdf(pdf, keys, DRAFT)).rejects.toBeInstanceOf(SameFileInLibrary)
+    await dropPdfUpload(keys)
+    expect(asked).toEqual(['POST /api/processing-items/from-source', 'DELETE /api/processing-items/I?revision=0'])
+  })
+
+  it('that a person downloaded says where it comes from', async () => {
+    server()
+    const from = { source: 'vault', id: 'abc.12', version: '', rights: 'public' }
+    await createWorkFromPdf(FILE, pdfUploadKeys(() => 'key')('1', FILE), DRAFT, [], from)
+    const [, init] = vi.mocked(fetch).mock.calls.at(-1)!
+    expect(JSON.parse(String(init!.body))).toMatchObject({ saved_from: from })
   })
 })

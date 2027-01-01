@@ -36,7 +36,9 @@ materialization or a save-confirm, is stale from then on) and
 new canonical revision when the Asset has no annotations (the empty set is
 trivially embedded), else 0, so the viewer sees the bytes as stale and
 materializes the set into the new document. No annotation is missing from
-the new bytes until that materialization says so.
+the new bytes until that materialization says so. A highlight keeps the text
+it marked in the old document; one without text is read again
+(``annotations.marked_text``).
 
 **Page labels.** The user's page-label mapping numbered the old document's
 pages. It is dropped, so the new document shows its own labels, unless the
@@ -61,6 +63,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
+from backend.domain.annotations import marked_text
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
@@ -95,6 +98,14 @@ UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
     repaired_sha256 = %(repaired_sha256)s,
+    -- only a repaired copy is still the PDF of the outside source
+    origin = CASE WHEN %(repaired_sha256)s::text IS NULL THEN 'upload' ELSE origin END,
+    origin_source = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_source END,
+    origin_ref = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_ref END,
+    origin_url = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_url END,
+    origin_version = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_version END,
+    origin_rights = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_rights END,
+    captured_at = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE captured_at END,
     materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '[]',
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
@@ -207,6 +218,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized,
         repaired_sha256=written.working.sha256 if repaired else None))
     search_text.content_changed(scope, asset_id, written.working.sha256)
+    marked_text.queue_unread(scope, asset_id)
     page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None,
                                   repaired=repaired)
     new = {written.working.key.name, written.source.key.name}

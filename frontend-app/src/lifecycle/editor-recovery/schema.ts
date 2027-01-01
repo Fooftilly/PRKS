@@ -114,7 +114,7 @@ export const RETRY_MAX_MS = 30000
  * the fields the form changed (`features/projects/drafts.ts`).
  */
 export type DraftKind = 'work-research-note' | 'work-private-note' | 'folder-private-note' | 'project-record'
-export type DraftEntityType = 'work' | 'folder' | 'project'
+export type DraftEntityType = 'work' | 'folder' | 'project' | 'note'
 
 const ENTITY_TYPE_OF: Readonly<Record<DraftKind, DraftEntityType>> = {
   'work-research-note': 'work',
@@ -123,9 +123,11 @@ const ENTITY_TYPE_OF: Readonly<Record<DraftKind, DraftEntityType>> = {
   'project-record': 'project',
 }
 
-/** The entity type a record of `kind` names. */
-export function entityTypeOf(kind: DraftKind): DraftEntityType {
-  return ENTITY_TYPE_OF[kind]
+const FREE_NOTE_ID = /^N-[0-9A-F]{32}$/
+
+/** The entity type a record of `kind` names. The editor of a Work's notes also edits the free Notes. */
+export function entityTypeOf(kind: DraftKind, entityId: string): DraftEntityType {
+  return kind === 'work-research-note' && FREE_NOTE_ID.test(entityId) ? 'note' : ENTITY_TYPE_OF[kind]
 }
 /**
  * `discarded`: a tombstone with no body, kept only while a stale emergency key

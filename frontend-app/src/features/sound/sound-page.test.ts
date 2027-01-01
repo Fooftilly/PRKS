@@ -7,11 +7,18 @@ import { assessDetailEditLeave, detailEditOwnerKey } from '../detail-edit-leave'
 import { readOnly } from '../library-role/role'
 import NowPlaying from './NowPlaying.vue'
 import { player, stop } from './player'
-import { soundOfWork } from './recordings'
+import { soundOfWork, takeState } from './recordings'
 import { FakeAudio, useFakeAudio } from './test-audio'
 import WorkSoundPane from './WorkSoundPane.vue'
 
 enableAutoUnmount(afterEach)
+
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
 
 const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 192_000, name: 'Number of ships', revision: 1, ...over })
 /** The server's `changed`, which only grows. */
@@ -60,7 +67,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null, owner?: { tabId: string }) {
+function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number; to?: number } | null = null, owner?: { tabId: string }) {
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
@@ -122,6 +129,82 @@ describe('the page of a recording', () => {
     show({}, { kind: 'time', from: 4000 })
     expect(player.time).toBe(0)
     expect(say).toHaveBeenCalledWith('The file is 50:12 long. It starts from the beginning.', '1:06:40 is not in this file')
+  })
+
+  it.each([
+    [{ duration_ms: 60_000 }, 'the length is known'],
+    [{ duration_ms: null }, 'the length comes later'],
+  ])('checks the end of a followed span when $1', async (over, _when) => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    for (const [to, told] of [[60, 0], [120, 1]] as const) {
+      const pane = show(over, { kind: 'time', from: 30, to })
+      if (over.duration_ms === null) FakeAudio.last.know(59.4)
+      await nextTick()
+      expect([player.time, say.mock.calls.length]).toEqual([told ? 0 : 30, told])
+      pane.unmount()
+      stop()
+    }
+  })
+
+  it('remembers a place that was chosen without playing', async () => {
+    const saved: [string, number][] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (id: string, view: { page: number }) => saved.push([id, view.page]), open: () => null })
+    const pane = show()
+    const { assetId } = pane.props('sound')
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Forward 10 seconds')
+    await position(pane).trigger('keydown', { key: 'End' })
+    expect(saved).toEqual([[assetId, 61], [assetId, 71], [assetId, 1]])
+  })
+
+  it('moves and takes a typed time only when the length is known', async () => {
+    readOnly.value = true
+    const saved: unknown[] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (...place: unknown[]) => saved.push(place), open: () => null })
+    const pane = show({ duration_ms: null, bars: null, byte_size: 300 * 1024 * 1024 })
+    const forward = () => pane.get<HTMLButtonElement>('[aria-label="Forward 10 seconds"]').element.disabled
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    expect([position(pane).attributes('aria-valuenow'), forward(), saved]).toEqual(['0', true, []])
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    const time = () => pane.get<HTMLInputElement>('[data-mark-time]').element.readOnly
+    expect(time()).toBe(true)
+    FakeAudio.last.duration = 600
+    FakeAudio.last.onloadedmetadata!()
+    await flushPromises()
+    expect([forward(), time()]).toEqual([false, false])
+    await position(pane).trigger('keydown', { key: 'End' })
+    expect(position(pane).attributes('aria-valuetext')).toBe('10:00 of 10:00')
+    await pane.get('[data-mark-time]').setValue('20:00')
+    await pane.get('.sound-marks__form').trigger('submit')
+    expect(pane.get('[role="alert"]').text()).toContain('10:00')
+    expect(requests).toEqual([])
+  })
+
+  it('keeps no place of a file that the player does not know yet', async () => {
+    const saved: number[] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (_id: string, view: { page: number }) => saved.push(view.page), open: () => null })
+    const pane = show({ duration_ms: null, bars: null, byte_size: 300 * 1024 * 1024 })
+    await press(pane, 'Play')
+    await press(pane, 'Forward 10 seconds')
+    await press(pane, 'Pause')
+    expect(saved).toEqual([])
+    FakeAudio.last.know(600)
+    FakeAudio.last.reach(10)
+    await press(pane, 'Forward 10 seconds')
+    expect(saved).toEqual([21])
+  })
+
+  it('leaves another recording alone when the length of a followed link comes late', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    const first = show({ duration_ms: null }, { kind: 'time', from: 4000 })
+    await nextTick()
+    await press(show(), 'Play from 18:40, The Danica')
+    first.props('sound').recording.duration_ms = 60_000
+    await nextTick()
+    expect(player.time).toBe(1120)
+    expect(say).not.toHaveBeenCalled()
   })
 
   it('keeps a mark at once, then takes its name', async () => {
@@ -217,6 +300,8 @@ describe('the page of a recording', () => {
     vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { done = resolve }))
     await press(pane, 'Save')
     expect(pane.findAll('button').find((one) => one.text().startsWith('Use '))!.attributes('disabled')).toBe('')
+    await pane.get('[data-mark-name]').trigger('keydown', { key: 'Escape' })
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('Ships')
     done(json(kept({ name: 'Ships', revision: 2 })))
     await flushPromises()
     expect(rows(pane)[0]).toBe('3:12Ships')
@@ -259,7 +344,37 @@ describe('the page of a recording', () => {
     expect(pane.get('[data-mark-edit="MK-B"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('adds a mark after the one in the form was deleted elsewhere', async () => {
+  it('keeps the typed text when another pane deletes the mark, and Save makes a new mark of it', async () => {
+    const one = show()
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
+    await press(one, 'Edit mark Number of ships, 3:12')
+    const name = one.get('[data-mark-name]').element as HTMLInputElement
+    await one.get('[data-mark-name]').setValue('Ships')
+    name.focus()
+    await press(two, 'Delete mark Number of ships, 3:12')
+    expect(document.activeElement).toBe(name)
+    expect(name.value).toBe('Ships')
+    expect(one.get('[role="alert"]').text()).toContain('Save keeps your text as a new mark')
+    expect(two.findAll('.sound-marks__name').map((each) => each.text())).toEqual(['The Danica', 'Deleted: Number of ships, 3:12'])
+
+    await one.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    const { path, body } = requests.at(-1)!
+    expect(path).not.toMatch(/MK-A$/)
+    expect(body).toMatchObject({ at_ms: 192_000, name: 'Ships', revision: null })
+    expect(rows(one)).toEqual(['3:12Ships', '18:40The Danica'])
+  })
+
+  it('closes the form without a change when another pane deletes the mark', async () => {
+    const one = show()
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
+    await press(one, 'Edit mark Number of ships, 3:12')
+    await press(two, 'Delete mark Number of ships, 3:12')
+    expect(one.find('.sound-marks__form').exists()).toBe(false)
+    expect(one.get('[role="alert"]').text()).toBe('This mark was deleted in another window.')
+  })
+
+  it('keeps the typed text when Save tells that the mark was deleted elsewhere', async () => {
     const pane = show()
     await press(pane, 'Edit mark Number of ships, 3:12')
     await pane.get('[data-mark-name]').setValue('Ships')
@@ -268,9 +383,8 @@ describe('the page of a recording', () => {
     await press(pane, 'Add mark')
     expect(pane.get('[role="alert"]').text()).toContain('deleted in another window')
     answer = usual
-    await press(pane, 'Add mark')
-    expect(rows(pane)).toContain('18:40The Danica')
-    expect(pane.findAll('.sound-marks__row')).toHaveLength(2)
+    await press(pane, 'Save')
+    expect(rows(pane)).toEqual(['3:12Ships', '18:40The Danica'])
   })
 
   it('takes away a mark that is gone', async () => {
@@ -301,6 +415,42 @@ describe('the page of a recording', () => {
     expect(pane.get('[data-sound-permission]').text()).toBe('May I quote this? Only without the name')
   })
 
+  it('keeps each mark that was not saved until it is sent again or taken away', async () => {
+    const pane = show()
+    const usual = answer
+    answer = () => json({}, 500)
+    await press(pane, 'Add mark')
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Add mark')
+    answer = usual
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await press(pane, 'Cancel')
+    await press(pane, 'Delete mark The Danica, 18:40')
+    const waiting = () => rows(pane).filter((row) => row.startsWith('Not saved'))
+    expect(waiting()).toEqual(['Not saved: 0:00Retry', 'Not saved: 1:00Retry'])
+    await press(pane, 'Delete mark No name, 0:00')
+    expect(waiting()).toEqual(['Not saved: 1:00Retry'])
+    await press(pane, 'Retry')
+    expect(requests.at(-1)).toMatchObject({ path: requests[1]!.path, body: { at_ms: 60_000, revision: null } })
+    expect(waiting()).toEqual([])
+    expect(held.map(({ at_ms }) => at_ms)).toEqual([60_000, 192_000])
+  })
+
+  it('does not offer a mark again that was seen on the server and then deleted', async () => {
+    const pane = show({ marks: [] })
+    const { workId, recording } = pane.props('sound')
+    answer = (_method, path, body) => { kept({ id: path.split('/').pop()!, at_ms: Number(body.at_ms) }); return json({}, 500) }
+    await press(pane, 'Add mark')
+    expect(rows(pane)).toEqual(['Not saved: 0:00Retry'])
+    takeState({ workId, recording }, state())
+    await nextTick()
+    expect(rows(pane)).toHaveLength(1)
+    held = []
+    takeState({ workId, recording }, state())
+    await nextTick()
+    expect(rows(pane)).toEqual([])
+  })
+
   it('does not offer to send a new mark again that was deleted meanwhile', async () => {
     const pane = show({ marks: [] })
     answer = () => json({ error: 'Lost.' }, 500)
@@ -323,6 +473,20 @@ describe('the page of a recording', () => {
     soundOfWork({ ...older, recording: { ...older.recording, marks: [], changed: ++time } })
     expect(recording.marks).toEqual([])
     delete window.prksOfflineMarkEntityChanged
+  })
+
+  it('shows the marks of a restored backup, although they are older', async () => {
+    const pane = show()
+    const { recording } = pane.props('sound')
+    const backup = { id: 'W-1', recording: { ...recording, marks: [...recording.marks] } }
+    await press(pane, 'Delete mark The Danica, 18:40')
+    soundOfWork(backup)
+    scope.tell('role')
+    expect(recording.marks).toHaveLength(1)
+    scope.tell('epoch')
+    expect(recording.marks).toHaveLength(2)
+    soundOfWork({ ...backup, recording: { ...backup.recording, marks: [], changed: 1 } })
+    expect(recording.marks).toEqual([])
   })
 
   it('never puts a mark of an older answer over a newer one', async () => {
@@ -357,6 +521,21 @@ describe('the page of a recording', () => {
     expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
     pane.unmount()
     expect([await assessDetailEditLeave(owner), pageLeaveGuard().held()]).toEqual([null, []])
+    delete window.prksConfirmUnsavedRouteLeave
+  })
+
+  it('asks before the pane drops a new mark that is on its way', async () => {
+    const owner = { tabId: 'main' }
+    const pane = show({ marks: [] }, null, owner)
+    window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    let fail!: (error: Error) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((_resolve, reject) => { fail = reject }))
+    await press(pane, 'Add mark')
+    expect(pageLeaveGuard().held()).toEqual(['detail-edit:main'])
+    expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    fail(new TypeError('Failed to fetch'))
+    await flushPromises()
+    expect(rows(pane)).toEqual(['Not saved: 0:00Retry'])
     delete window.prksConfirmUnsavedRouteLeave
   })
 

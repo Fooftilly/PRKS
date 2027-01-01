@@ -1329,13 +1329,23 @@ BroadcastChannel `prks-sync-acknowledged`, naming its scope's database. A tab
 of the same database whose bound Library epoch equals the operation's
 `library_epoch` emits it as `{ relayed }`, never as `acknowledged`; listeners
 that do not read `relayed` see a bare change. Only the Research Notes editor
-takes one. It accepts a relayed ACK for its Work when this tab's session
+moves its edit base for one. It accepts a relayed ACK for its Work when this tab's session
 queued that row (the session records each row id it queued), or when the
 editor shows the acknowledged body and holds nothing newer. It then moves the
 observed base to the acknowledged revision and shows "All changes saved". Any
 other tab keeps its base, so an edit typed over the older body is still
 refused as stale. A Research Notes save also hears acknowledgements until it
 settles: a queue read that raced the ACK does not leave it "Waiting to sync".
+
+**An answer that comes after newer text.** Each retained Research Notes session
+keeps the highest revision that an ACK, own or relayed, gave its text. The pane
+that wrote the note can be on another page at that time. A committed session
+gives its text up only for a note with a later revision. Without an ACK for its
+text, or with typing, a save on its way or a queued row, the session keeps the
+text. When an ACK is older than the revision the Work holds, an open pane that
+still shows the acknowledged text, and has no newer edit, reads the note of the
+server again. It does so for a relayed ACK too, for Research Notes and for
+reminders, but not when the queue cannot be read.
 
 A relayed note ACK of another window also starts a revision check of the open
 Work (`frontend-app/src/features/work/notes-freshness.ts`). So do focus, a
@@ -2709,7 +2719,7 @@ only FIELD.
 
 ### Each editor pins the base it opens on
 
-The Definition editor, the alias editor and the Rename prompt each open a
+The Definition editor on the page, the alias prompt and the Rename prompt each open a
 session that pins its base: `prksBeginConceptDefinitionEdit` for the
 definition, and `prksBeginConceptAliasesEdit` for the identity, which both the
 alias editor and Rename use. The session holds what the editor shows (the
@@ -3564,6 +3574,15 @@ of the Work, and the `asset-pages` of the file when `assetId` is given. Each
 list of the Work then reads again (`prksWatchPassageSources`). The page-label
 editor calls it after a save. The reader calls it when it loads other bytes
 of the file.
+
+The cache kind `highlights` holds the first 200 rows of `GET /api/highlights`
+without a search, by scope: `work:W-…`, `folder:F-…`, `project:RP-…` or
+`library`. Without a connection the tab Highlights searches these rows and says
+so. The acknowledgement of an annotation operation patches the comment, the
+color and the meaning in every kept list, or removes the row; the text of a
+highlight that moved becomes unread, because only the server reads the PDF. A
+list read after the operation that does not agree is dropped. A deleted or
+merged Work drops all of them.
 
 The cache kind `work-passages` holds the answer of `GET /api/works/{id}/passages`
 by Work id (`prksReadWorkPassages`). It is one of the Work kinds, so a deleted

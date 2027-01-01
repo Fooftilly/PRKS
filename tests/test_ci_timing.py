@@ -13,6 +13,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from scripts.ci import ci_timing, perf_signal, review_gate, timing_record, timed_unittest
 from scripts.ci import scheduled_report as report
@@ -353,7 +354,7 @@ class ComparableTests(unittest.TestCase):
         meta = ci_timing.load_reference()[1]
         workers = ci_timing.reference_workers(meta)
         self.assertEqual(workers["e2e-gate.yml"], (("E2E", 3),))
-        self.assertNotIn("test-gate.yml", workers)
+        self.assertEqual(workers["test-gate.yml"], (("pg", 4), ("unit", 4)))
         self.assertEqual(workers["deployment-validation.yml"], ())
         width = {"e2e-gate.yml": ci_timing.reference_widths(meta)["e2e-gate.yml"]}
         shards = tuple(1.0 for _ in range(dict(width["e2e-gate.yml"])["E2E"]))
@@ -484,6 +485,10 @@ class ReportFlowTests(unittest.TestCase):
         self.reference = Path(tmp.name, "reference.json")
         _reference(self.reference)
         self.gh = WeekCI()
+        # These weeks have no benchmark run; tests/test_perf_bench.py covers the notice for that.
+        due = mock.patch.object(report, "unjudged_tiers", return_value={})
+        due.start()
+        self.addCleanup(due.stop)
 
     def _report(self, week: int) -> str:
         return report.report_ci(self.gh, f"https://github.com/o/r/actions/runs/{week}", "https://github.com", REPO,

@@ -369,6 +369,14 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
         effective: (rows, ops) => prksEffectiveArguments(rows, ops),
         read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
     },
+    'note-detail': {
+        param: 'noteId', path: '/api/notes/', create: 'CREATE_NOTE', kind: 'note',
+        effective: (rows, ops, id) => {
+            const note = prksNoteIsGone(ops, id) ? null : prksAcknowledgedNote(rows[0] || null, ops, id);
+            return note ? [{ id, title: prksNoteName(prksEffectiveNoteFields(note, ops)) }] : [];
+        },
+        read: id => ({ domain: PRKS_OFFLINE_DOMAIN_NOTES, validate: value => prksIsNoteShape(value, id) }),
+    },
 };
 
 /* Research Projects are read through their Vue records service. A Project needs a connection to be created, so no queued create can hide one. */
@@ -775,6 +783,15 @@ function prksInferWorkSourceKind(work) {
     const fp = String(work.file_path || '').trim();
     if (fp) return 'pdf';
     return sk;
+}
+
+/**
+ * What Edit metadata edits: the kind of the source, but 'reader' for a source
+ * whose player also shows books. Its file has the fields of a publication.
+ */
+function prksWorkFormKind(work) {
+    const kind = prksInferWorkSourceKind(work);
+    return kind === 'video' && window.prksVideoSites?.videoKeepsDocType(work.provider) ? 'reader' : kind;
 }
 
 /**
@@ -1680,9 +1697,9 @@ async function fetchArgumentUsage(argument) {
         if (res.ok) return await res.json();
     } catch (_e) { /* No connection. */ }
     const operations = await Promise.resolve(prksSync.store.listOperations()).catch(() => []);
-    const unsent = new Set(operations.filter(op => op.operation === 'SET_WORK_RESEARCH_NOTE').map(op => op.entity_id));
+    const unsent = new Set(operations.filter(prksIsNoteBodyOperation).map(op => op.entity_id));
     return {
-        mentions: argument.mentions.filter(row => !unsent.has(row.work_id)).length,
+        mentions: argument.mentions.filter(row => !unsent.has(row.id)).length,
         responses: argument.responses.length,
     };
 }
@@ -1708,6 +1725,9 @@ function prksArgumentSaveMessage(error, action) {
         case 'invalid_envelope':
         case 'invalid_base':
             return String(error.message || prksI18n.t('localSave.argument.invalid'));
+        case 'sources_unknown': return prksI18n.t('localSave.argument.sourcesUnknown');
+        case 'source_deleted': return prksI18n.t('localSave.argument.passageDeleted');
+        case 'duplicate_source': return prksI18n.t('localSave.argument.duplicateSource');
         case 'WORK_NOT_FOUND': return prksI18n.t('localSave.argument.workNotFound');
         case 'POSITION_NOT_FOUND': return prksI18n.t('localSave.argument.positionNotFound');
         case 'TARGET_NOT_FOUND': return prksI18n.t('localSave.argument.targetNotFound');
@@ -1793,6 +1813,11 @@ async function putArgumentSources(id, sources, options) {
     try { await prksSetArgumentSourcesDurably(id, sources || [], base.sources); }
     catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
     return { id: id };
+}
+
+async function addArgumentSource(id, source) {
+    try { return await prksAddArgumentSource(id, source); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
 }
 
 async function putArgumentTargets(id, targets, options) {
@@ -1888,6 +1913,7 @@ window.createArgument = createArgument;
 window.updateArgument = updateArgument;
 window.deleteArgument = deleteArgument;
 window.putArgumentSources = putArgumentSources;
+window.addArgumentSource = addArgumentSource;
 window.putArgumentTargets = putArgumentTargets;
 window.fetchResearchGraph = fetchResearchGraph;
 

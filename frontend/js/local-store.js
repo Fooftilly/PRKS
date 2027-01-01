@@ -472,11 +472,15 @@
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
         SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
+        SET_NOTE_FIELD: ['REVISION_CONFLICT', 'FUTURE_REVISION'],
         /* The Tags page has no form that resolves a conflict: the name or
          * colour of the server stays, and the user can choose again. */
         SET_TAG_FIELD: ['NAME_TAKEN', 'REVISION_CONFLICT', 'FUTURE_REVISION', 'TAG_DELETED', 'TAG_MERGED',
             'ENTITY_NOT_FOUND'],
     });
+    /* The other fields of these keep their refused change for review. */
+    /** @type {Readonly<Record<string, string>>} */
+    const EDIT_REFUSAL_FIELD = Object.freeze({ SET_PERSON_GROUP_FIELD: 'name', SET_NOTE_FIELD: 'title' });
 
     /**
      * @param {PrksSyncOperation | null | undefined} op
@@ -486,9 +490,8 @@
         if (!op || op.status !== STATUS_CONFLICT) return false;
         const codes = EDIT_REFUSALS[op.operation];
         if (!codes) return false;
-        if (op.operation === 'SET_PERSON_GROUP_FIELD' && !(op.payload && op.payload.field === 'name')) {
-            return false;
-        }
+        const field = EDIT_REFUSAL_FIELD[op.operation];
+        if (field && !(op.payload && op.payload.field === field)) return false;
         const code = op.server_result && op.server_result.code;
         return typeof code === 'string' && codes.indexOf(code) !== -1;
     }
@@ -545,10 +548,49 @@
     function argumentSourceRow(raw) {
         /** @type {Record<string, unknown>} */
         const row = isPlainObject(raw) ? raw : {};
-        return {
+        /** @type {PrksArgumentSourceRow} */
+        const out = {
             work_id: String(row.work_id == null ? '' : row.work_id).trim(),
             pages: String(row.pages == null ? '' : row.pages).trim(),
         };
+        if (isNonBlankString(row.passage_id)) out.passage_id = row.passage_id.trim();
+        return out;
+    }
+
+    /** What a citation list names once: a Passage, or else a Work at its pages.
+     * @param {PrksArgumentSourceRow} row
+     * @returns {string}
+     */
+    function argumentSourceKey(row) {
+        return row.passage_id || row.work_id + '\n' + row.pages;
+    }
+
+    /** The list once the Passages it may quote are gone: each citation keeps its Work and its pages.
+     * @param {readonly unknown[]} rows
+     * @param {(passageId: string) => boolean} gone
+     * @returns {unknown[]}
+     */
+    function argumentSourcesWithoutPassages(rows, gone) {
+        const quotes = (/** @type {unknown} */ row) => {
+            const quoted = argumentSourceRow(row).passage_id;
+            return !!quoted && gone(quoted);
+        };
+        if (!rows.some(quotes)) return rows.slice();
+        const kept = new Set(rows.filter(row => !quotes(row)).map(row => argumentSourceKey(argumentSourceRow(row))));
+        /** @type {unknown[]} */
+        const out = [];
+        for (const row of rows) {
+            if (!quotes(row)) { out.push(row); continue; }
+            /** @type {Record<string, unknown>} */
+            const plain = Object.assign({}, row);
+            delete plain.passage_id;
+            delete plain.passage;
+            const key = argumentSourceKey(argumentSourceRow(plain));
+            if (kept.has(key)) continue;
+            kept.add(key);
+            out.push(plain);
+        }
+        return out;
     }
 
     /**
@@ -824,19 +866,6 @@
     function defaultUuid() {
         const c = (typeof crypto !== 'undefined' && crypto) || (root && root.crypto) || null;
         if (c && typeof c.randomUUID === 'function') return c.randomUUID();
-        if (c && typeof c.getRandomValues === 'function') {
-            const bytes = new Uint8Array(16);
-            c.getRandomValues(bytes);
-            bytes[6] = (bytes[6] & 0x0f) | 0x40;
-            bytes[8] = (bytes[8] & 0x3f) | 0x80;
-            const hex = [];
-            for (let i = 0; i < bytes.length; i++) hex.push((bytes[i] + 0x100).toString(16).slice(1));
-            return (
-                hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
-                hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' +
-                hex.slice(10, 16).join('')
-            );
-        }
         // No CSPRNG: refuse rather than mint a weak id that must stay unique
         // across devices forever.
         throw new Error('PRKS local store requires a cryptographic RNG for operation ids.');
@@ -4311,14 +4340,14 @@
                 throw localStoreError('invalid_envelope', 'A video file needs the address of a video.');
             }
             let canonicalSource = null;
-            let archived = false;
+            let keepsDocType = false;
             if (!sourceIn) {
                 /* no source to read */
             } else if (typeof root.prksCanonicalWorkSource === 'function') {
                 const parsed = root.prksCanonicalWorkSource(sourceIn.url);
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
-                    archived = parsed.provider === 'archive';
+                    keepsDocType = !!root.prksVideoSites && root.prksVideoSites.videoKeepsDocType(parsed.provider);
                 }
             }
             if (!withoutFile && !canonicalSource) {
@@ -4354,7 +4383,7 @@
             const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: withoutFile ? str('doc_type') || 'article' : archived && str('doc_type') || 'online',
+                doc_type: withoutFile ? str('doc_type') || 'article' : keepsDocType && str('doc_type') || 'online',
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),
@@ -4367,7 +4396,7 @@
                 playlist_id: str('playlist_id').trim(),
                 roles: roles,
             };
-            const more = withoutFile ? WORK_REFERENCE_FIELDS : archived ? WORK_PUBLICATION_FIELDS : [];
+            const more = withoutFile ? WORK_REFERENCE_FIELDS : keepsDocType ? WORK_PUBLICATION_FIELDS : [];
             return Object.assign(payload, Object.fromEntries(more.map(name => [name, str(name)])));
         }
 
@@ -4525,40 +4554,45 @@
                         PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
                         rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
                             capturesAnnotation(r, workId, row.payload.annotation_id, row.payload.asset_id));
-                    for (const row of mine) {
-                        if (row.operation === 'CREATE_ARGUMENT' ||
-                            row.operation === 'SET_ARGUMENT_SOURCES') {
-                            const listed = row.payload.sources;
-                            if (neverSent(row) && Array.isArray(listed)) {
-                                const sources = listed.filter((/** @type {unknown} */ s) => !isPlainObject(s) || s.work_id !== workId);
-                                /* Preserve the original op_id and all dependents: the
-                                 * coordinator cannot claim this row concurrently with
-                                 * the same IndexedDB readwrite transaction. */
-                                /* An existing Argument's source revision must
-                                 * settle before Work deletion. Once the deleted
-                                 * Work has been removed from payload.sources,
-                                 * retain a local-only ordering marker on the
-                                 * source op, not a hard success prerequisite on
-                                 * DELETE_WORK. The source can conflict or be
-                                 * coalesced, and Work deletion remains valid. */
-                                /** @type {Record<string, unknown>} */
-                                const context = Object.assign({}, row.local_context);
-                                if (!foldCreate && row.operation === 'SET_ARGUMENT_SOURCES') {
-                                    const ids = Array.isArray(context.pending_work_deletions)
-                                        ? context.pending_work_deletions.slice() : [];
-                                    if (ids.indexOf(workId) === -1) ids.push(workId);
-                                    context.pending_work_deletions = ids;
-                                }
-                                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
-                                    payload: Object.assign({}, row.payload, { sources: sources }),
-                                    local_context: Object.keys(context).length ? context : row.local_context,
-                                })));
-                            }
-                            /* Possibly-sent envelopes stay immutable. The Work
-                             * delete handler orders itself after those still
-                             * referencing this Work in the live queue. */
-                            continue;
+                    /* The citations go first: without the Work, none of them
+                     * waits for a capture that is folded away below. */
+                    const captures = new Set(mine.filter(r => r.operation === 'CREATE_PASSAGE').map(r => r.op_id));
+                    for (const [index, row] of rows.entries()) {
+                        if (mine.indexOf(row) === -1 || !neverSent(row) || !Array.isArray(row.payload.sources) ||
+                            (row.operation !== 'CREATE_ARGUMENT' && row.operation !== 'SET_ARGUMENT_SOURCES')) continue;
+                        const sources = row.payload.sources.filter((/** @type {unknown} */ s) =>
+                            !isPlainObject(s) || s.work_id !== workId);
+                        /* Preserve the original op_id and all dependents: the
+                         * coordinator cannot claim this row concurrently with
+                         * the same IndexedDB readwrite transaction. */
+                        /* An existing Argument's source revision must
+                         * settle before Work deletion. Once the deleted
+                         * Work has been removed from payload.sources,
+                         * retain a local-only ordering marker on the
+                         * source op, not a hard success prerequisite on
+                         * DELETE_WORK. The source can conflict or be
+                         * coalesced, and Work deletion remains valid. */
+                        /** @type {Record<string, unknown>} */
+                        const context = Object.assign({}, row.local_context);
+                        if (!foldCreate && row.operation === 'SET_ARGUMENT_SOURCES') {
+                            const ids = Array.isArray(context.pending_work_deletions)
+                                ? context.pending_work_deletions.slice() : [];
+                            if (ids.indexOf(workId) === -1) ids.push(workId);
+                            context.pending_work_deletions = ids;
                         }
+                        const next = Object.assign({}, row, {
+                            payload: Object.assign({}, row.payload, { sources: sources }),
+                            depends_on: (row.depends_on || []).filter(id => !captures.has(id)),
+                            local_context: Object.keys(context).length ? context : row.local_context,
+                        });
+                        await request(STORE_OPERATIONS, s => s.put(next));
+                        rows[index] = next;
+                    }
+                    for (const row of mine) {
+                        /* Possibly-sent envelopes stay immutable. The Work
+                         * delete handler orders itself after those still
+                         * referencing this Work in the live queue. */
+                        if (row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') continue;
                         if (foldCreate) {
                             folded.push(row);
                             if (row.entity_type === 'passage') {
@@ -5033,7 +5067,8 @@
             if (!isNonBlankString(noteId) || (field !== 'title' && field !== 'text') || typeof value !== 'string') {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid note save.'));
             }
-            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+            /* A null value: the text of that revision is not known any more. */
+            if (!isPlainObject(observed) || (observed.value !== null && typeof observed.value !== 'string') ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed note state.'));
             }
@@ -5050,7 +5085,9 @@
                 }
                 const createOp = creationDependency(mine, 'CREATE_NOTE', 'note', noteId,
                     'This note could not be created on the server, so it cannot be edited.');
-                const active = mine.filter(row => row.operation === 'SET_NOTE_FIELD' && row.payload.field === field);
+                const changes = mine.filter(row => row.operation === 'SET_NOTE_FIELD' && row.payload.field === field);
+                await replaceRefusedEdits(request, mine, changes.filter(refusedEdit));
+                const active = changes.filter(row => !refusedEdit(row));
                 const existing = active[0];
                 if (active.length > 1 || (existing && (existing.status !== STATUS_PENDING || existing.attempt_count > 0))) {
                     throw localStoreError('scope_busy', 'Note is syncing or needs resolution.');
@@ -5059,7 +5096,7 @@
                     if (existing.payload.value === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === stored(observed.value)) { setResult(null); return; }
+                if (observed.value !== null && desired === stored(observed.value)) { setResult(null); return; }
                 setResult(await insertEnvelopeIn(request, {
                     operation: 'SET_NOTE_FIELD', entity_type: 'note', entity_id: noteId,
                     payload: { field, value: desired }, base_revision: observed.revision,
@@ -5440,9 +5477,18 @@
                 (removed.depends_on || []).indexOf(made.op_id) !== -1 ? [made, removed] : [];
         }
 
+        /** The Passages that an unsent citation list took out of the Argument.
+         * @param {PrksStoredOperation | undefined} row
+         * @returns {string[]}
+         */
+        function replacedPassages(row) {
+            const held = row && row.local_context && row.local_context.replaced_passages;
+            return Array.isArray(held) ? held : [];
+        }
+
         /**
          * Delete a Passage, cancelling what was never sent. Resolves null when
-         * the capture itself was never sent.
+         * the capture itself was never sent and no Argument cites it.
          * @param {unknown} passageId
          * @param {unknown} [context] `{work_id, label}`
          * @returns {Promise<PrksStoredOperation | null>}
@@ -5470,7 +5516,10 @@
                     /* Project links that wait for the capture go with it. */
                     const doomed = creation ? mine.concat(unresolvedDependentClosure(rows, creation.op_id)
                         .filter(row => mine.indexOf(row) === -1)) : mine;
-                    if (creation && doomed.every(neverSent) && !corrections.length) {
+                    /* A citation keeps its pages and their Version, which only the server
+                     * can name: the capture is sent, and its deletion follows the list. */
+                    const cited = doomed.some(row => row.entity_type === 'argument');
+                    if (creation && doomed.every(neverSent) && !corrections.length && !cited) {
                         for (const row of doomed) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         for (const row of keptAnnotationWrites(rows, creation)) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
@@ -6651,13 +6700,34 @@
                     throw localStoreError('invalid_envelope', 'Invalid argument source.');
                 }
                 const row = argumentSourceRow(raw);
-                if (seen.indexOf(row.work_id) !== -1) {
-                    throw localStoreError('invalid_envelope', 'Duplicate source Work.');
+                const key = argumentSourceKey(row);
+                if (seen.indexOf(key) !== -1) {
+                    throw localStoreError('duplicate_source', 'Duplicate argument source.');
                 }
-                seen.push(row.work_id);
+                seen.push(key);
                 out.push(row);
             }
             return out;
+        }
+
+        /**
+         * The captures a citation list waits for; refuses a source that is being deleted.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksArgumentSourceRow[]} sources
+         * @param {string[]} waitFor
+         * @returns {string[]}
+         */
+        function argumentSourceDependencies(rows, sources, waitFor) {
+            for (const source of sources) {
+                assertWorkIsNotBeingDeleted(rows, source.work_id, 'cited');
+                if (!source.passage_id) continue;
+                if (operationsNamingPassage(rows, source.passage_id).some(row => row.operation === 'DELETE_PASSAGE')) {
+                    throw localStoreError('source_deleted', 'That Passage is being deleted, so nothing can cite it.');
+                }
+                const op = passageCreationDependency(rows, source.passage_id, 'nothing can cite it');
+                if (op && waitFor.indexOf(op.op_id) === -1) waitFor.push(op.op_id);
+            }
+            return waitFor;
         }
 
         /**
@@ -6728,10 +6798,8 @@
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
-                    for (const source of sources) {
-                        assertWorkIsNotBeingDeleted(rows, source.work_id, 'cited');
-                    }
-                    const waitFor = argumentTargetDependencies(rows, targets, []);
+                    const waitFor = argumentTargetDependencies(rows, targets,
+                        argumentSourceDependencies(rows, sources, []));
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'CREATE_ARGUMENT', entity_type: 'argument',
                         entity_id: argumentId,
@@ -6850,6 +6918,27 @@
         }
 
         /**
+         * A page shows a citation without its Passage as soon as the deletion waits. The queued
+         * list names that Passage until then: only the server can give the pages their Version.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksArgumentSourceRow[]} desired
+         * @param {unknown} before the list that `desired` replaces
+         * @returns {PrksArgumentSourceRow[]}
+         */
+        function withQuotesBeingDeleted(rows, desired, before) {
+            const old = (Array.isArray(before) ? before : []).map(argumentSourceRow);
+            const place = (/** @type {PrksArgumentSourceRow} */ row) => row.work_id + '\n' + row.pages;
+            const plain = new Set(old.filter(row => !row.passage_id).map(place));
+            const going = old.filter(row => row.passage_id &&
+                operationsNamingPassage(rows, row.passage_id).some(op => op.operation === 'DELETE_PASSAGE'));
+            /* One shown row can stand for quotes of several Versions. */
+            return desired.flatMap(row => {
+                const quotes = row.passage_id ? [] : going.filter(quote => place(quote) === place(row));
+                return quotes.length && !plain.has(place(row)) ? quotes : [row].concat(quotes);
+            });
+        }
+
+        /**
          * Replace the whole citation list.
          *
          * ORDERED, unlike a Concept's parents: the same Works in a different
@@ -6876,15 +6965,13 @@
             }
             const same = (/** @type {unknown} */ list) => Array.isArray(list) && list.length === desired.length &&
                 desired.every((row, i) => list[i] && list[i].work_id === row.work_id &&
-                    (list[i].pages == null ? '' : String(list[i].pages)) === row.pages);
+                    (list[i].pages == null ? '' : String(list[i].pages)) === row.pages &&
+                    argumentSourceRow(list[i]).passage_id === row.passage_id);
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
                     assertArgumentIsNotBeingDeleted(rows, argumentId, 'cited');
-                    for (const source of desired) {
-                        assertWorkIsNotBeingDeleted(rows, source.work_id, 'cited');
-                    }
-                    const waitFor = [];
+                    const waitFor = argumentSourceDependencies(rows, desired, []);
                     const createOp = argumentCreationDependency(rows, argumentId,
                         'its sources cannot be changed');
                     if (createOp) waitFor.push(createOp.op_id);
@@ -6892,6 +6979,24 @@
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
                     assertExpectedArgumentRow(existing, expected, 'sources');
+                    desired = withQuotesBeingDeleted(rows, desired,
+                        existing ? existing.payload.sources : createOp ? createOp.payload.sources : observed.sources);
+                    for (const row of desired) {
+                        const capture = row.passage_id && rows.find(op => op.operation === 'CREATE_PASSAGE' &&
+                            op.entity_id === row.passage_id && op.status !== STATUS_ACKNOWLEDGED);
+                        if (capture && waitFor.indexOf(capture.op_id) === -1) waitFor.push(capture.op_id);
+                    }
+                    /* A Passage that leaves the list can be deleted next, or is
+                     * already: its deletion changes the list on the server too,
+                     * so it waits for this row (`deleteReadyToSend`). */
+                    /** @type {Set<string>} */
+                    const replaced = new Set(replacedPassages(existing));
+                    for (const row of observed.sources) {
+                        const quoted = argumentSourceRow(row).passage_id;
+                        if (quoted) replaced.add(quoted);
+                    }
+                    for (const row of desired) if (row.passage_id) replaced.delete(row.passage_id);
+                    const context = replaced.size ? { replaced_passages: Array.from(replaced) } : null;
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -6912,6 +7017,9 @@
                         if (required) {
                             const updated = Object.assign({}, existing, {
                                 payload: Object.assign({}, existing.payload, { sources: desired }),
+                                depends_on: waitFor,
+                                local_context: Object.assign({}, existing.local_context,
+                                    { replaced_passages: Array.from(replaced) }),
                             });
                             await request(STORE_OPERATIONS, s => s.put(updated));
                             setResult(updated);
@@ -6924,7 +7032,7 @@
                         operation: 'SET_ARGUMENT_SOURCES', entity_type: 'argument',
                         entity_id: argumentId, payload: { sources: desired },
                         base_revision: observed.revision, depends_on: waitFor,
-                    }, null));
+                    }, context));
                 });
         }
 
@@ -8579,10 +8687,13 @@
                     return request(STORE_OPERATIONS, function (store) {
                         return store.put(next);
                     }).then(function () {
-                        /* Conflict means THIS op's tombstone no longer awaits
-                         * the server. Clear only when this op owns the marker
-                         * so a sibling CREATE/DELETE is left intact. */
-                        if (next.status === STATUS_CONFLICT &&
+                        /* A conflict means THIS op's tombstone no longer awaits
+                         * the server, and so does an acknowledged CREATE: the
+                         * queue counts neither. A deletion keeps its mark until
+                         * its retirement, while the cached Work is still there.
+                         * Clear only when this op owns the marker so a sibling
+                         * CREATE/DELETE is left intact. */
+                        if ((next.status === STATUS_CONFLICT || next.status === STATUS_ACKNOWLEDGED) &&
                             next.operation === 'CREATE_WORK') {
                             return clearWorkLifecycleIfOwnedIn(
                                 request, next.entity_id, WORK_LIFECYCLE_CREATE, next.op_id
@@ -8808,6 +8919,7 @@
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,
         prksArgumentSourceRow: argumentSourceRow,
+        prksArgumentSourcesWithoutPassages: argumentSourcesWithoutPassages,
         prksArgumentTargetRow: argumentTargetRow,
         PRKS_LOCAL_ARGUMENT_MAX_SOURCES: ARGUMENT_MAX_SOURCES,
         PRKS_LOCAL_ARGUMENT_MAX_TARGETS: ARGUMENT_MAX_TARGETS,

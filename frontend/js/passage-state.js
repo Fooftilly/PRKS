@@ -98,14 +98,12 @@
             byId.set(corrected.id, Object.assign({}, corrected,
                 { corrected_by: corrected.corrected_by.concat([op.entity_id]) }));
         });
-        unsettled(operations, 'SET_PASSAGE_FIELDS').filter(awaitsServer)
-            .slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
-            .forEach(function (op) {
-                const row = byId.get(op.entity_id);
-                const title = op.payload && op.payload.fields && op.payload.fields.title;
-                if (row && typeof title === 'string') byId.set(row.id, Object.assign({}, row, { title: title }));
-            });
-        const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
+        const pending = pendingPassages(operations);
+        pending.titles.forEach(function (title, id) {
+            const row = byId.get(id);
+            if (row) byId.set(id, Object.assign({}, row, { title: title }));
+        });
+        const gone = pending.gone;
         if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
         /* The server clears what names a deleted Passage. */
         return Array.from(byId.values()).filter(row => row && !gone.has(row.id)).map(function (row) {
@@ -115,6 +113,35 @@
             return Object.assign({}, row, { corrected_by: by.filter(id => !gone.has(id)) },
                 corrects ? { corrects_passage_id: null } : {});
         }).sort(inServerOrder);
+    }
+
+    /** Unsent titles by Passage id. */
+    function pendingTitles(operations) {
+        const titles = new Map();
+        unsettled(operations, 'SET_PASSAGE_FIELDS').filter(awaitsServer)
+            .slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+            .forEach(function (op) {
+                const title = op.payload && op.payload.fields && op.payload.fields.title;
+                if (typeof title === 'string') titles.set(op.entity_id, title);
+            });
+        return titles;
+    }
+
+    /** What waits for the server about Passages of any Work: the new titles, and which are deleted. */
+    function pendingPassages(operations) {
+        return {
+            titles: pendingTitles(operations),
+            gone: new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id)),
+        };
+    }
+
+    /** Source rows whose quoted Passages have the titles that wait on this device. */
+    function sourcesWithPendingTitles(sources, operations) {
+        if (!Array.isArray(sources)) return sources;
+        const titles = pendingTitles(operations);
+        return !titles.size ? sources : sources.map(row => (row && row.passage && titles.has(row.passage_id)
+            ? Object.assign({}, row, { passage: Object.assign({}, row.passage, { title: titles.get(row.passage_id) }) })
+            : row));
     }
 
     function isPassageList(value) {
@@ -158,6 +185,7 @@
             mark('work-passages', String(workId));
             if (assetId) mark('asset-pages', String(assetId));
         }
+        if (typeof root.prksOfflineMarkHighlightsChanged === 'function') root.prksOfflineMarkHighlightsChanged();
         Array.from(sourceWatchers).forEach(listener => {
             try { listener(String(workId)); } catch (_e) {}
         });
@@ -452,11 +480,21 @@
         return true;
     }
 
-    /* Titles and corrections that name the Passage settle before its
+    /** Whether a citation list names the Passage, or replaces one that did: the deletion changes that list too. */
+    function changesCitationOf(op, passageId) {
+        const sources = (op.payload && op.payload.sources) || [];
+        const replaced = (op.local_context && op.local_context.replaced_passages) || [];
+        return sources.some(row => row && row.passage_id === passageId) || replaced.indexOf(passageId) !== -1;
+    }
+
+    /* Titles, corrections and citations that name the Passage settle before its
      * deletion. Their success is not needed: a refused one must not hold it. */
     function deleteReadyToSend(deletion, byId) {
         for (const other of byId.values()) {
-            if (other.entity_type !== 'passage' || !waits(other)) continue;
+            if (!waits(other)) continue;
+            if ((other.operation === 'CREATE_ARGUMENT' || other.operation === 'SET_ARGUMENT_SOURCES') &&
+                changesCitationOf(other, deletion.entity_id)) return false;
+            if (other.entity_type !== 'passage') continue;
             if (other.operation === 'SET_PASSAGE_FIELDS' && other.entity_id === deletion.entity_id) return false;
             if (other.operation === 'CREATE_PASSAGE' && other.payload &&
                 other.payload.corrects_passage_id === deletion.entity_id) return false;
@@ -528,6 +566,8 @@
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,
+        prksPendingPassages: pendingPassages,
+        prksSourcesWithPendingPassageTitles: sourcesWithPendingTitles,
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
         prksReadAssetPages: readAssetPages,

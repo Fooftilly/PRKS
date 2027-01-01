@@ -6,8 +6,8 @@
 import { formatters, t } from '../../i18n'
 import type { RecoveryCandidateView, RecoveryCurrentNote, RecoveryNoticeView } from './types'
 
-export type RecoverySubject = 'researchNotes' | 'reminders'
-export type RecoveryEntity = 'work' | 'folder'
+export type RecoverySubject = 'researchNotes' | 'reminders' | 'note'
+export type RecoveryEntity = 'work' | 'folder' | 'note'
 
 export function noticeText(view: RecoveryNoticeView, subject: RecoverySubject): string {
   const sync = pendingSyncText(view)
@@ -16,15 +16,26 @@ export function noticeText(view: RecoveryNoticeView, subject: RecoverySubject): 
 
 function draftsText(view: RecoveryNoticeView, subject: RecoverySubject): string {
   const complete = view.drafts - view.incomplete
-  const research = subject === 'researchNotes'
-  if (view.drafts === 1) {
-    if (view.incomplete) {
-      return research ? t('editorRecovery.notice.researchNotes.oneIncomplete') : t('editorRecovery.notice.reminders.oneIncomplete')
-    }
-    return research ? t('editorRecovery.notice.researchNotes.one') : t('editorRecovery.notice.reminders.one')
-  }
   const count = view.drafts
-  const head = research ? t('editorRecovery.notice.researchNotes.many', { count }) : t('editorRecovery.notice.reminders.many', { count })
+  const text = {
+    researchNotes: {
+      one: () => t('editorRecovery.notice.researchNotes.one'),
+      oneIncomplete: () => t('editorRecovery.notice.researchNotes.oneIncomplete'),
+      many: () => t('editorRecovery.notice.researchNotes.many', { count }),
+    },
+    reminders: {
+      one: () => t('editorRecovery.notice.reminders.one'),
+      oneIncomplete: () => t('editorRecovery.notice.reminders.oneIncomplete'),
+      many: () => t('editorRecovery.notice.reminders.many', { count }),
+    },
+    note: {
+      one: () => t('editorRecovery.notice.note.one'),
+      oneIncomplete: () => t('editorRecovery.notice.note.oneIncomplete'),
+      many: () => t('editorRecovery.notice.note.many', { count }),
+    },
+  }[subject]
+  if (count === 1) return view.incomplete ? text.oneIncomplete() : text.one()
+  const head = text.many()
   if (!view.incomplete) return head
   const tail = complete ? t('editorRecovery.notice.someIncomplete', { count: view.incomplete }) : t('editorRecovery.notice.allIncomplete')
   return `${head} ${tail}`
@@ -89,7 +100,8 @@ export function reasonText(c: Pick<RecoveryCandidateView, 'reason' | 'typedOnRev
     case 'body-missing':
       return t('editorRecovery.reason.bodyMissing')
     case 'dirty-session':
-      return entity === 'folder' ? t('editorRecovery.reason.dirtySessionFolder') : t('editorRecovery.reason.dirtySessionWork')
+      if (entity === 'folder') return t('editorRecovery.reason.dirtySessionFolder')
+      return entity === 'note' ? t('editorRecovery.reason.dirtySessionNote') : t('editorRecovery.reason.dirtySessionWork')
     case 'editor-dirty':
       return t('editorRecovery.reason.editorDirty')
     case 'saved':

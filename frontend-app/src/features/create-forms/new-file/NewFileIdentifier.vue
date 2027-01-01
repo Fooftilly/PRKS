@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The source "DOI or ISBN": one request for the details of a file that has no PDF yet (#2344). */
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { AlikeWork } from '../../../api/works-alike'
 import { LOOKUP_SERVICES, type LookupResult } from '../../../api/metadata-lookup'
 import PrksButton from '../../../components/PrksButton.vue'
@@ -25,6 +25,7 @@ const failure = shallowRef<LiveText | null>(null)
 const found = shallowRef<LookupResult | null>(null)
 const scanning = ref(false)
 let request: AbortController | null = null
+watch(() => props.book, () => { scanning.value = false })
 
 const identifier = computed(() => readIdentifier(typed.value))
 const kind = computed(() => (identifier.value ? kindLabel(identifier.value) : ''))

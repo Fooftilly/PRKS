@@ -132,6 +132,28 @@
         return out;
     }
 
+    const MARKUP_TYPES = ['9', '10', '11', '12', 'highlight', 'underline', 'squiggly', 'strike', 'strikeout'];
+
+    /**
+     * What `GET /api/highlights` tells of an annotation, but for its text; null
+     * for one that marks no text. `place` is equal where the marked text is.
+     * Keep in line with `prks.marked_rects`.
+     */
+    function highlightFields(item) {
+        const n = normalizePdfAnnotation(item);
+        if (!n) return null;
+        const { segmentRects, rect, custom } = n.geometry;
+        let marked = null;
+        if (Array.isArray(segmentRects) && segmentRects.length) marked = segmentRects;
+        else if (rect && MARKUP_TYPES.includes(n.type.toLowerCase())) marked = [rect];
+        if (!marked || n.page_index === null) return null;
+        return {
+            id: n.id, comment: n.content, color: n.color,
+            meaning: custom && typeof custom.prksMeaning === 'string' ? custom.prksMeaning : '',
+            place: JSON.stringify([n.page_index, marked]),
+        };
+    }
+
     function scopeKey(workId, annotationId) {
         return JSON.stringify([workId, annotationId]);
     }
@@ -1000,6 +1022,7 @@
         prksKnownAbsentPdfAnnotations: knownAbsentAnnotations,
         prksPendingPdfAnnotationGeneration: function () { return pendingGeneration; },
         prksNormalizePdfAnnotation: normalizePdfAnnotation,
+        prksHighlightFields: highlightFields,
         prksPdfAnnotationCanonicalId: canonicalId,
         prksPdfAnnotationSemanticView: semanticView,
         prksPdfAnnotationsSemanticallyEqual: annotationsSemanticallyEqual,

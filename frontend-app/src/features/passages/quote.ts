@@ -59,6 +59,16 @@ function pagesOf(place: CitedPages): string {
     : t('passages.saved.pages', { first, last })
 }
 
+const SOURCE_PAGES_MAX = 100
+
+/** The pages as a source of an Argument keeps them: "4" or "4–6". */
+export function sourcePages(place: CitedPages): string {
+  const range = (first: string, last: string) => (place.page_index_start === place.page_index_end ? first : `${first}–${last}`)
+  const [first, last] = [String(place.page_index_start + 1), String(place.page_index_end + 1)]
+  const labels = range(place.page_label_start || first, place.page_label_end || last)
+  return Array.from(labels).length > SOURCE_PAGES_MAX ? range(first, last) : labels
+}
+
 /** "Chalmers 1995, p. 4". A file without an author gives its title. */
 export function citeLabel(work: CitedWork, place: CitedPages): string {
   const authors = authorsOf(work)
@@ -70,16 +80,35 @@ export function citeLabel(work: CitedWork, place: CitedPages): string {
   return [[who, year].filter(Boolean).join(' '), pagesOf(place)].filter(Boolean).join(', ')
 }
 
-/** The text as it is, where the note would read a mark or an address of its own. */
-function plain(line: string): string {
+/** Text for the middle of a line, where the note would read a mark or an address of its own. */
+export function plainInline(line: string): string {
   return line
     .trim()
     .replace(/[\\`*_[\]<$~]/g, '\\$&')
     .replace(/&(?=#?\w+;)/g, '\\&')
     .replace(/={2,}/g, (signs) => '\\='.repeat(signs.length))
     .replace(/:(?=\/\/)|(?<=\bwww)\.|(?<=\S)@(?=\S)/gi, '\\$&')
+}
+
+/** Text for a line of its own. */
+export function plainLine(line: string): string {
+  return plainInline(line)
     .replace(/^([#+\-=>|])/, '\\$1')
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
+}
+
+/** Text of the reader as Markdown that shows it unchanged. */
+export function plainMarkup(value: string): string {
+  return value
+    .split(/\r?\n[^\S\n]*\r?\n/)
+    .map((paragraph) => paragraph.split(/\r?\n/).map(plainLine).filter(Boolean).join('  \n'))
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** The link to a place; `target` is for example `passage:PS-…`. */
+export function linkMarkup(target: string, label: string): string {
+  return `[[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]]`
 }
 
 /**
@@ -87,10 +116,6 @@ function plain(line: string): string {
  * is what a `[[…]]` link names, for example `passage:PS-…`.
  */
 export function quoteMarkup(quote: string, target: string, label: string): string {
-  const paragraphs = quote
-    .split(/\r?\n[^\S\n]*\r?\n/)
-    .map((paragraph) => paragraph.split(/\r?\n/).map(plain).filter(Boolean).join('  \n'))
-    .filter(Boolean)
-  const link = `([[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]])`
-  return [...paragraphs, link].join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')
+  const link = `(${linkMarkup(target, label)})`
+  return [plainMarkup(quote), link].filter(Boolean).join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')
 }

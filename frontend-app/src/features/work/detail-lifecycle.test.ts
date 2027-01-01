@@ -132,7 +132,7 @@ describe('mountWorkDetail', () => {
     g.prksPresentVueRoute = (_ctx: unknown, _host: unknown, feature: string, fields: PresentCall['fields']) => {
       presented.push({ feature, fields })
     }
-    g.prksEffectiveWorkSync = (work: object) => ({ ...work, title: 'Renamed here' })
+    g.prksEffectiveWorkSync = (work: object) => ({ ...work, title: 'Renamed here', quote_permission: 'Only without the name' })
     let tagEdits: object | null = null
     const ctx = {
       generation: 1,
@@ -147,8 +147,9 @@ describe('mountWorkDetail', () => {
     const surface = presented[0]!.fields.surface!
     const moved = { ...work, folder_id: 'F2', folder_title: 'New shelf', tags: [{}] }
 
+    expect(surface).toMatchObject({ title: 'Renamed here', permission: 'Only without the name' })
     refreshWorkHeader(ctx, { ...moved, id: 'w2' })
-    expect(surface).toMatchObject({ title: 'Paper' })
+    expect(surface.relSummaryParts?.[0]).toMatchObject({ text: 'Old shelf' })
     refreshWorkHeader(ctx, moved)
     expect(surface).toMatchObject({ title: 'Renamed here' })
     expect(surface.relSummaryParts).toEqual([{ text: 'New shelf', href: '#/folders/F2' }, null, null, '1 tag'])

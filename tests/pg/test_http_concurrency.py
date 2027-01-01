@@ -143,7 +143,7 @@ class ConcurrentHttpTests(ProcessingHttpTestCase):
         fetching, release = threading.Event(), threading.Event()
         self.addCleanup(release.set)
 
-        def stalled(url: str, max_edge: int) -> Any:
+        def stalled(url: str, max_edge: int, limit: Any) -> Any:
             fetching.set()
             self.assertTrue(release.wait(10))
             return PortraitImage(*encoded)

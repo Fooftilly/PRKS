@@ -1128,6 +1128,33 @@ window.jumpToPdfAnnotationByIndex = async (idx, ctx) => {
     await window.jumpToPdfAnnotation(id, pageIndex, item, owner);
 };
 
+/** The height of the PDF pane under the notes, which are a drawer over it in a narrow pane. */
+function prksPdfCoveredByNotes(ctx) {
+    const pdf = ctx.root?.querySelector('.work-pdf-pane')?.getBoundingClientRect();
+    const notes = ctx.root?.querySelector('.work-notes-pane')?.getBoundingClientRect();
+    if (!pdf || !notes || !notes.width || notes.left >= pdf.right || notes.right <= pdf.left) return 0;
+    return Math.max(0, pdf.bottom - Math.max(notes.top, pdf.top));
+}
+
+/** Tells when the reader or the notes of the pane have another size, after both are laid out. */
+function prksWatchPdfPlace(ctx, listener) {
+    if (typeof ResizeObserver !== 'function') return () => undefined;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(listener);
+    });
+    ctx.root?.querySelectorAll('.work-pdf-pane, .work-notes-pane').forEach(pane => observer.observe(pane));
+    return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+    };
+}
+
+function prksSingleKeyLetter(event) {
+    return window.prksSingleKeyShortcuts?.() === false ? '' : window.prksShortcutLetter(event);
+}
+
 function prksPdfToolbarLabels() {
     return {
         previousPage: prksI18n.t('pdfViewer.previousPage'),
@@ -1150,12 +1177,30 @@ function prksPdfToolbarLabels() {
         transcribeRegion: prksI18n.t('passages.region.action'),
         drawRegion: prksI18n.t('pdfViewer.drawRegion'),
         closeNotice: prksI18n.t('common.action.close'),
+        sentence: {
+            select: prksI18n.t('pdfViewer.sentence.select'),
+            shift: prksI18n.t('shortcuts.key.shift'),
+            enter: prksI18n.t('shortcuts.key.enter'),
+            escape: prksI18n.t('shortcuts.key.escape'),
+            next: prksI18n.t('pdfViewer.sentence.next'),
+            more: prksI18n.t('pdfViewer.sentence.more'),
+            word: prksI18n.t('pdfViewer.sentence.word'),
+            actions: prksI18n.t('pdfViewer.sentence.actions'),
+            end: prksI18n.t('pdfViewer.sentence.end'),
+            blank: prksI18n.t('pdfViewer.blankPage'),
+        },
         onePage: prksI18n.t('pdfViewer.onePage'),
         twoPages: prksI18n.t('pdfViewer.twoPages'),
         twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
         pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
         download: prksI18n.t('pdfDownload.open'),
         noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
+        map: {
+            show: prksI18n.t('pdfViewer.map.show'),
+            page: page => prksI18n.t('pdfViewer.map.page', { page }),
+            marks: count => prksI18n.t('pdfViewer.map.marks', { count }),
+            results: count => prksI18n.t('pdfViewer.map.results', { count }),
+        },
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
             white: prksI18n.t('pdfViewer.pageColorWhite'),
@@ -1166,6 +1211,31 @@ function prksPdfToolbarLabels() {
 }
 
 const PRKS_PDF_PAGE_COLOR_KEY = 'prks.pdfPageColor';
+
+const PRKS_PDF_MAP_KEY = 'prks.pdfMap';
+
+/** Whether the readers of this device show the map of the document. */
+const prksPdfDocumentMap = (function () {
+    const listeners = new Set();
+    let shown = true;
+    try {
+        shown = localStorage.getItem(PRKS_PDF_MAP_KEY) !== 'off';
+    } catch (_e) { /* A device without storage starts with the map. */ }
+    return {
+        read: () => shown,
+        write(next) {
+            shown = next;
+            try {
+                localStorage.setItem(PRKS_PDF_MAP_KEY, next ? 'on' : 'off');
+            } catch (_e) { /* The choice then lasts for this page. */ }
+            listeners.forEach(listener => listener());
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+})();
 
 /** The page color of every open reader on this device, one for the light and one for the dark theme. */
 const prksPdfPageColor = (function () {
@@ -1223,7 +1293,9 @@ window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {
         documentTitle: title || 'Document',
         toolbarLabels: prksPdfToolbarLabels(),
         shortcutLetter: window.prksShortcutLetter,
+        singleKeyLetter: prksSingleKeyLetter,
         pageColor: prksPdfPageColor,
+        documentMap: prksPdfDocumentMap,
         selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
     });
@@ -1238,24 +1310,86 @@ window.prksGetPdfAnnotationHintList = function (ctx) {
     return [];
 };
 
+/** The place that a `[[pdf:…]]` link names: the annotation, and after an @ its Work, because two files can hold one id. */
+function prksPdfLinkPlace(target) {
+    const named = /^(.+)@(W-[\w-]+)$/.exec(target);
+    return named ? { id: named[1], workId: named[2], pageIndex: Number.NaN } : { id: target, workId: '', pageIndex: Number.NaN };
+}
+
 /**
- * Follows a `[[pdf:id]]` link of the Research Notes. An annotation of the pane's
+ * Follows a `[[pdf:id]]` or `[[pdf:id@W-…]]` link of the Research Notes. An annotation of the pane's
  * own PDF shows in place; for one of another Work, that Work opens at it.
  * `target` is how the link was opened: 'current', 'background' or 'tile'.
  */
 window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = 'current') {
     if (annId == null || annId === '') return;
-    const id = String(annId);
+    const place = prksPdfLinkPlace(String(annId));
     const owner = prksPdfOwnerOrFocused(ctx);
-    if (await prksShowOwnPdfAnnotation(owner, id)) return;
-    await prksFollowAnnotationLink(owner, id, target);
+    if (target !== 'background' && await prksShowOwnPdfAnnotation(owner, place)) return;
+    await prksFollowAnnotationLink(owner, place, target);
 };
 
-/** `known` is a place that the annotation had before: the best answer without the server. */
-async function prksFollowAnnotationLink(owner, id, target, known = null) {
+/** The chapters of the pane's PDF, with the name of each page. Empty while it shows none or has no outline. */
+window.prksWorkPdfChapters = async function (ctx) {
+    const viewer = prksPdfViewer(ctx);
+    if (!viewer || typeof viewer.getChapters !== 'function') return [];
+    const chapters = await viewer.getChapters();
+    const runtime = prksPdfRuntime(ctx);
+    if (!runtime || runtime.viewer !== viewer) return [];
+    return chapters.map(({ title, pageIndex }) => ({
+        title,
+        page: pageIndex === null ? null : pageIndex + 1,
+        pageName: pageIndex === null ? '' : prksPdfPageReference(runtime.pageLabels, pageIndex + 1),
+    }));
+};
+
+/* The pane in which a tab opened its last highlight of another Work. */
+const prksHighlightPanes = new Map();
+
+function prksPaneOnScreen(ctx) {
+    return !!ctx && !ctx.destroyed && ctx.mounted && !ctx.suspended && !!ctx.root && ctx.root.getClientRects().length > 0;
+}
+
+/**
+ * Shows a highlight beside the note of `ctx`: in the pane that has its Work,
+ * else in the pane of the last highlight, else in a new one. The note then keeps
+ * the focus of the workspace. Where no pane fits, a new tab shows it.
+ */
+window.prksShowHighlightBeside = async function (place, ctx, intent) {
+    if (intent === 'background') {
+        await prksFollowAnnotationLink(ctx, place, 'background');
+        return;
+    }
+    if (await prksShowOwnPdfAnnotation(ctx, place)) return;
+    let shown = null;
+    prksForEachLiveTabContext(function (live) {
+        const pdf = prksPaneOnScreen(live) && prksPdfRuntime(live);
+        if (pdf && prksPdfViewer(live) && String(pdf.workId) === place.workId) shown = live;
+    });
+    const last = prksGetTabContext(prksHighlightPanes.get(ctx.tabId));
+    if (!shown && last !== ctx && prksPaneOnScreen(last)) shown = last;
+    if (shown) {
+        await prksFollowAnnotationLink(shown, place, 'current');
+        return;
+    }
+    const narrow = prksWorkspaceIsNarrowFallback();
+    const tabId = await prksFollowAnnotationLink(ctx, place, narrow ? 'background' : 'tile');
+    if (!tabId) return;
+    if (!prksPaneOnScreen(prksGetTabContext(tabId))) {
+        await prksWorkspaceActivateTab(tabId);
+        return;
+    }
+    prksHighlightPanes.set(ctx.tabId, tabId);
+    prksWorkspaceFocusTab(ctx.tabId);
+};
+
+/** Without the server, the Work that `place` names is the best answer.
+ * Answers the tab in which another Work opened. */
+async function prksFollowAnnotationLink(owner, place, target) {
     const generation = owner && owner.generation;
-    let found = await prksLocatePdfAnnotation(id);
-    if (known && !found.workId && !found.missing) found = known;
+    const id = String(place.id);
+    let found = await prksLocatePdfAnnotation(id, place.workId, !place.anyWork);
+    if (place.workId && !found.workId && !found.missing) found = place;
     if (!owner || (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation))) return;
     if (!found.workId) {
         void prksAlertMessage(
@@ -1264,15 +1398,20 @@ async function prksFollowAnnotationLink(owner, id, target, known = null) {
         return;
     }
     const pdf = prksPdfRuntime(owner);
-    if (pdf && prksPdfViewer(owner) && String(pdf.workId) === found.workId) {
+    if (target !== 'background' && pdf && prksPdfViewer(owner) && String(pdf.workId) === found.workId) {
         await window.jumpToPdfAnnotation(id, found.pageIndex, null, owner);
         return;
     }
-    await prksOpenWorkAtAnnotation(owner, found, id, target);
+    return prksOpenWorkAtPlace(owner, {
+        workId: found.workId, pageIndex: found.pageIndex, id: id, anyWork: place.anyWork || !place.workId,
+    }, target);
 }
 
-/** Where an annotation is: this device's unsent changes first, then the server. */
-async function prksLocatePdfAnnotation(id) {
+/** Where an annotation is: this device's unsent changes first, then the server.
+ * Copies of a file hold the same id: a link that names `workId` never leads to
+ * another copy, except when `exact` is false. */
+async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
+    const only = exact ? workId : '';
     const store = window.prksSync && window.prksSync.store;
     const mine = new Map();
     try {
@@ -1281,15 +1420,25 @@ async function prksLocatePdfAnnotation(id) {
                 op.payload && op.payload.annotation_id === id;
         }).sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).forEach(op => mine.set(String(op.entity_id), op));
     } catch (_e) { /* The server still knows every sent annotation. */ }
-    const saved = Array.from(mine.values()).findLast(op => op.operation !== 'DELETE_PDF_ANNOTATION');
-    if (saved) return { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
+    if (only && mine.has(only) && mine.get(only).operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+    const live = Array.from(mine.values()).filter(op => op.operation !== 'DELETE_PDF_ANNOTATION' &&
+        (!only || String(op.entity_id) === only));
+    const saved = live.find(op => String(op.entity_id) === workId) || live.at(-1);
+    const here = saved && { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
+    if (here && (!workId || mine.has(workId))) return here;
     try {
-        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
-        if (response.status === 404) return { missing: true };
+        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id) +
+            (workId ? '?work_id=' + encodeURIComponent(workId) : ''));
+        if (response.status === 404) return here || { missing: true };
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
-        const place = (await response.json()).locations.find(row => !mine.has(String(row.work_id)));
-        if (!place) return { missing: true };
+        const { locations, named_work_id: named } = await response.json();
+        const moved = named && named !== workId && mine.get(named);
+        if (moved && moved.operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+        if (moved) return { workId: named, pageIndex: prksPageIndexFromAnnotationObject(moved.payload.annotation) };
+        const places = locations.filter(row => !mine.has(String(row.work_id)));
+        const place = places.find(row => String(row.work_id) === (named || workId)) || (only ? null : places[0]);
+        if (!place) return here || { missing: true };
         return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {
         return {};
@@ -1301,11 +1450,7 @@ window.prksLocatePdfAnnotation = prksLocatePdfAnnotation;
  * It belongs to one navigation of that tab: a later route of the tab drops it. */
 const prksPendingPdfJumps = new Map();
 
-function prksOpenWorkAtAnnotation(owner, found, id, target) {
-    return prksOpenWorkAtPlace(owner, { workId: found.workId, pageIndex: found.pageIndex, id: id }, target);
-}
-
-/** `target` is 'current', 'background' or 'tile'. */
+/** `target` is 'current', 'background' or 'tile'. Answers the tab that opened. */
 async function prksOpenWorkAtPlace(owner, jump, target) {
     jump.generation = 1;
     const hash = '#/works/' + encodeURIComponent(jump.workId);
@@ -1317,7 +1462,7 @@ async function prksOpenWorkAtPlace(owner, jump, target) {
     if (target === 'background') {
         const tab = await prksWorkspaceOpenTab(hash, { activate: false });
         if (tab) wait(tab.id);
-        return;
+        return tabId;
     }
     let went = false;
     try {
@@ -1329,7 +1474,10 @@ async function prksOpenWorkAtPlace(owner, jump, target) {
             went = await prksNavigate(hash, { tabId: owner.tabId });
         }
     } catch (_e) { /* The page tells why it did not open. */ }
+    // The split refused before it made a tab: it has no room, or no pane to divide.
+    if (target === 'tile' && went === false && !tabId) return prksOpenWorkAtPlace(owner, jump, 'background');
     if (went === false && prksPendingPdfJumps.get(tabId) === jump) prksPendingPdfJumps.delete(tabId);
+    return went === false ? null : tabId;
 }
 
 /** Runs once the reader shows the annotations of its Work, unsent changes included. */
@@ -1345,13 +1493,15 @@ async function prksTakePendingAnnotationJump(owner, runtime) {
         return;
     }
     // Its place can have changed while the tab waited.
-    await prksFollowAnnotationLink(owner, jump.id, 'current', jump);
+    await prksFollowAnnotationLink(owner, jump, 'current');
 }
 
-/** Whether the pane's own reader holds the annotation; it then shows it. */
-async function prksShowOwnPdfAnnotation(owner, id) {
+/** Whether the pane's own reader holds the annotation of `place`; it then shows it. */
+async function prksShowOwnPdfAnnotation(owner, place) {
     if (!prksPdfViewer(owner)) return false;
+    const id = String(place.id);
     const pdf = prksPdfRuntime(owner);
+    if (place.workId && !(pdf && String(pdf.workId) === place.workId)) return false;
     const c = pdf && pdf.annotationList;
     const searchPools = [];
     if (c && Array.isArray(c.allItems)) searchPools.push(c.allItems);
@@ -2508,6 +2658,7 @@ function prksWatchPdfPageLabels(ctx, work, runtime) {
         runtime.pageLabels = Array.isArray(labels) ? labels : null;
         prksShowPdfPageLabels(runtime);
         prksSyncAnnotationDrawer(ctx);
+        ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-page-labels'));
     });
 }
 
@@ -2980,7 +3131,7 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
     if (!owner) return;
     const generation = owner.generation;
     const pdf = prksPdfRuntime(owner);
-    const found = await prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
+    const found = await window.prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return;
     const row = found.row;
     if (!row) {
@@ -3005,7 +3156,7 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
 };
 
 /** Where a Passage is: this device's unsent changes and the pane's own Work first, then the server. */
-async function prksLocatePassage(id, workId) {
+window.prksLocatePassage = async function (id, workId) {
     let waiting = [];
     try {
         waiting = await window.prksSync.store.listOperations();
@@ -3030,7 +3181,7 @@ async function prksLocatePassage(id, workId) {
     } catch (_e) {
         return {};
     }
-}
+};
 
 function prksPdfPageLabelsRequest(work, runtime) {
     return function (info) {
@@ -3091,7 +3242,11 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
+        shortcutLetter: window.prksShortcutLetter,
+        singleKeyLetter: prksSingleKeyLetter,
+        coveredBelow: { read: () => prksPdfCoveredByNotes(ctx), subscribe: listener => prksWatchPdfPlace(ctx, listener) },
         pageColor: prksPdfPageColor,
+        documentMap: prksPdfDocumentMap,
         highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         initialSpread: (runtime.pageSession && runtime.pageSession.spread) || undefined,
@@ -3121,6 +3276,12 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
         passageProjectLabel: prksI18n.t('passages.capture.toProject'),
+        onLookUpRequest: (word, element, close) => window.prksOpenLookUp({ word, element, tabId: ctx.tabId, workId: work.id, close }),
+        lookUpLabels: {
+            action: word => prksI18n.t('dictionary.action', { word }),
+            card: word => prksI18n.t('dictionary.card', { word }),
+        },
+        readOnly: () => window.prksLibraryReadOnly?.() === true,
         onError: (err) => console.error('PDF viewer failed', err),
     };
     return { options, owner };
@@ -3152,6 +3313,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewerStoredExport = null;
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
+    ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-shown'));
     prksReadPdfPassageSource(work.file_path, runtime);
     prksWatchPdfPassageMarkers(runtime, work.file_path);
     runtime.viewerSetupToken = (runtime.viewerSetupToken || 0) + 1;
