@@ -934,7 +934,7 @@ class PageCollector:
         ``route_external`` blocks every off-origin request instead, for a
         browser launched without ``network_guard_proxy``."""
         self.origin = origin.rstrip("/")
-        # Only the synthetic WebKit pilot opts in; see WEBKIT_SELECT_STYLE_NOTICE.
+        # Only the synthetic WebKit smoke opts in; see WEBKIT_SELECT_STYLE_NOTICE.
         self._allow_webkit_select_style_notices = allow_webkit_select_style_notices
         # Kept here, not in the page, so a reload does not lose them.
         self.style_violations = []
@@ -948,7 +948,7 @@ class PageCollector:
         self.pageerror_names = []
         # WebKit may emit a spec-defined ResizeObserver notification when a
         # transient layout cycle is deferred to the next paint. Only the
-        # explicitly opted-in synthetic WebKit pilot can tolerate <=3 exact
+        # explicitly opted-in synthetic WebKit smoke can tolerate <=3 exact
         # notifications; continuous loops and all other errors still fail.
         self._allow_webkit_resize_notices = allow_webkit_resize_notices
         self._webkit_resize_notices = 0

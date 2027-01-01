@@ -19,7 +19,7 @@ const problem = computed(() => {
 <template>
   <div v-if="problem" class="new-file-library" data-library-problem>
     <PrksInlineMessage tone="warning">{{ t(PROBLEMS[problem]) }}</PrksInlineMessage>
-    <PrksButton v-if="problem === 'silent'" size="sm" data-library-again :disabled="state.busy.value" @click="emit('again')">{{ t('addSource.archive.again') }}</PrksButton>
+    <PrksButton v-if="problem === 'silent'" size="sm" data-library-again :disabled="state.busy.value" @click="emit('again')">{{ t('addSource.item.again') }}</PrksButton>
   </div>
   <p v-else-if="source" class="prks-field__help" data-library-stored>{{ t('addSource.library.stored') }}<template v-if="source.may_keep">{{ ' ' + t('addSource.library.mayKeep') }}</template><template v-if="source.left_out">{{ ' ' + t('addSource.library.leftOut', { count: source.left_out }) }}</template></p>
 </template>

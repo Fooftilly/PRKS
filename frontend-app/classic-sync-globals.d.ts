@@ -34,6 +34,7 @@ declare var prksArgumentListEditValue: ((name: 'sources' | 'targets', rows: unkn
 declare var prksAlertMessage: ((message: string, title?: string) => void) | undefined
 declare var prksI18n: { t: (key: string, params?: Record<string, unknown>) => string }
 declare var prksCanonicalWorkSource: ((url: unknown) => { source_url: string; provider: string } | null) | undefined
+declare var prksVideoSites: { videoKeepsDocType(provider: string): boolean } | undefined
 declare var PRKS_WORK_STATUSES: readonly string[] | undefined
 declare var prksPdfAnnotationsSemanticallyEqual: ((left: object, right: object) => boolean) | undefined
 declare var prksCanonicalConceptName: ((text: string) => string) | undefined
@@ -51,6 +52,10 @@ declare var prksIsWorkFolderStateShape: ((value: unknown, id: string) => value i
 declare var prksIsWorkPlaylistStateShape: ((value: unknown, id: string) => value is PrksWorkPlaylistState) | undefined
 declare var prksNewFolderState: ((id: string) => PrksRecord) | undefined
 declare var prksNewPositionState: ((id: string) => PrksRecord) | undefined
+/** `pdf-annotation-state.js`: what a list of highlights tells of an annotation; null for one that marks no text. */
+declare var prksHighlightFields:
+  | ((annotation: unknown) => { id: string; comment: string; color: string; meaning: string; place: string } | null)
+  | undefined
 declare var prksPassagesInServerOrder: ((a: PrksRow, b: PrksRow) => number) | undefined
 declare var prksNewConceptState: ((id: string, concept: PrksRow) => PrksRecord) | undefined
 declare var prksNewPlaylistState: ((id: string) => PrksRecord) | undefined

@@ -137,10 +137,8 @@ def profile_image(req: Request) -> Response:
         if not may_fetch or not url:
             return error_response(404, "Profile image not available")
         if req.same_origin_fetch():
-            # ``fetch_and_prepare`` is looked up when called, so the module's
-            # binding is the one used.
             fresh = person_commands.cache_portrait(database, ctx, store, person_id,
-                                                   lambda address: fetch_and_prepare(address))
+                                                   _fetched)
         else:
             fresh = _uncached(url)
     except LookupError:
@@ -160,8 +158,14 @@ def profile_image(req: Request) -> Response:
     return image_response(fresh["body"], fresh["subtype"])
 
 
+def _fetched(url: str) -> Any:
+    from backend.domain.sources.registry import limit_of
+
+    return fetch_and_prepare(url, limit=limit_of(url))
+
+
 def _uncached(url: str) -> Optional[dict[str, Any]]:
-    prepared = fetch_and_prepare(url)
+    prepared = _fetched(url)
     return None if prepared is None else {"body": prepared.body, "subtype": prepared.subtype}
 
 

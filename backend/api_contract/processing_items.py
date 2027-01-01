@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contract.pictures import PictureFormat
 from backend.api_contract.recordings import MediaFormat
+from backend.api_contract.sources import SourceItemRequest
 
 ProcessingDraftStatus = Literal["Planned", "In Progress", "Completed", "Paused", "Not Started"]
 
@@ -251,6 +252,11 @@ class ProcessingItemImported(BaseModel):
     created: bool
 
 
+class ProcessingSavedFrom(SourceItemRequest):
+    version: str = Field(default="", max_length=100)
+    rights: str = Field(default="", max_length=500, description="As the source stated them.")
+
+
 class ProcessingNewCredit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -273,6 +279,15 @@ class ProcessingNewPerson(BaseModel):
         return self
 
 
+class ProcessingPageItem(BaseModel):
+    """An item whose picture becomes a further page."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    id: str
+    revision: int = Field(ge=0, description="The revision the caller knows; refused when the item was edited since.")
+
+
 class ProcessingItemImportRequest(BaseModel):
     """POST /api/processing-items/{id}/import: what a form chose. The body may be left out."""
 
@@ -290,21 +305,25 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
-    page_item_ids: list[str] = Field(default=[], max_length=500, description=(
+    page_items: list[ProcessingPageItem] = Field(default=[], max_length=1999, description=(
         "Items whose pictures follow the picture of this one as further pages, in this order. All of them are "
         "imported, or none."))
     work_id: str | None = Field(default=None, description=(
         "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
-        "is dropped."))
+        "is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player."))
+    saved_from: ProcessingSavedFrom | None = Field(default=None, description=(
+        "Where the person got this PDF, for a source that lets no program take it. A PDF that PRKS downloaded keeps "
+        "what PRKS wrote down."))
 
 
-class ProcessingArchiveRequest(BaseModel):
-    """POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive."""
+class ProcessingSourceRequest(SourceItemRequest):
+    """POST /api/processing-items/from-source: one PDF of an item of an outside source."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    identifier: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", description="The item, as in its address.")
     file: str = Field(min_length=1, max_length=1000, description="The PDF's name inside the item.")
+
+
+# The browser sends a longer list in parts of this size (tests/test_contract_parity.py compares its copy).
+IMPORT_BATCH_MAX = 500
 
 
 class ProcessingImportRequest(BaseModel):
@@ -312,7 +331,7 @@ class ProcessingImportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    item_ids: list[str] = Field(min_length=1, max_length=500)
+    item_ids: list[str] = Field(min_length=1, max_length=IMPORT_BATCH_MAX)
 
 
 class ProcessingImportResult(BaseModel):

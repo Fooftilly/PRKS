@@ -1,0 +1,44 @@
+{
+ "records": {
+  "001509778": {
+   "recordURL": "https://catalog.hathitrust.org/Record/001509778",
+   "titles": [
+    "Hunting and adventure in the Arctic"
+   ],
+   "isbns": [],
+   "issns": [],
+   "oclcs": [
+    "560944"
+   ],
+   "lccns": [
+    "25007261"
+   ],
+   "publishDates": [
+    "1925"
+   ],
+   "marc-xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><collection xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"http://www.loc.gov/MARC21/slim\" xsi:schemaLocation=\"http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd\"><record><leader>01310nam a22003251  4500</leader><controlfield tag=\"001\">001509778</controlfield><controlfield tag=\"003\">MiAaHDL</controlfield><controlfield tag=\"005\">20250726000000.0</controlfield><controlfield tag=\"006\">m        d        </controlfield><controlfield tag=\"007\">cr bn ---auaua</controlfield><controlfield tag=\"008\">890828s1925    nyuabcf       000 0 eng d</controlfield><datafield tag=\"010\" ind1=\" \" ind2=\" \"><subfield code=\"a\">   25007261 </subfield><subfield code=\"z\">25007261</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(MiU)990015097780106381</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-miu.990015097780106381</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-nrlfGLAD50419460-B</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"z\">(MiU)MIU01000000000000001509778-goog</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(OCoLC)560944</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(SAZTEC)130001870</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(CaOTULAS)176500790</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"z\">(MiU)Aleph001509778</subfield></datafield><datafield tag=\"040\" ind1=\" \" ind2=\" \"><subfield code=\"c\">Ak</subfield></datafield><datafield tag=\"040\" ind1=\" \" ind2=\" \"><subfield code=\"a\">LC</subfield><subfield code=\"d\">UtOrBLW</subfield></datafield><datafield tag=\"043\" ind1=\" \" ind2=\" \"><subfield code=\"a\">r------</subfield></datafield><datafield tag=\"050\" ind1=\" \" ind2=\"0\"><subfield code=\"a\">SK265</subfield><subfield code=\"b\">.N3</subfield></datafield><datafield tag=\"100\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">Nansen, Fridtjof,</subfield><subfield code=\"d\">1861-1930.</subfield><subfield code=\"0\">http://id.loc.gov/authorities/names/n50053375</subfield><subfield code=\"1\">http://id.loc.gov/rwo/agents/n50053375</subfield></datafield><datafield tag=\"245\" ind1=\"1\" ind2=\"0\"><subfield code=\"a\">Hunting and adventure in the Arctic /</subfield><subfield code=\"c\">by Fridtjof Nansen; fully illustrated from drawings by the author.</subfield></datafield><datafield tag=\"260\" ind1=\" \" ind2=\" \"><subfield code=\"a\">New York :</subfield><subfield code=\"b\">Duffield and co.,</subfield><subfield code=\"c\">1925.</subfield></datafield><datafield tag=\"300\" ind1=\" \" ind2=\" \"><subfield code=\"a\">5 p. l., 3-462 p. :</subfield><subfield code=\"b\">front. (port.) illus. (incl. maps) plates. ;</subfield><subfield code=\"c\">24 cm</subfield></datafield><datafield tag=\"336\" ind1=\" \" ind2=\" \"><subfield code=\"a\">text</subfield><subfield code=\"b\">txt</subfield><subfield code=\"2\">rdacontent</subfield></datafield><datafield tag=\"337\" ind1=\" \" ind2=\" \"><subfield code=\"a\">unmediated</subfield><subfield code=\"b\">n</subfield><subfield code=\"2\">rdamedia</subfield></datafield><datafield tag=\"338\" ind1=\" \" ind2=\" \"><subfield code=\"a\">volume</subfield><subfield code=\"b\">nc</subfield><subfield code=\"2\">rdacarrier</subfield></datafield><datafield tag=\"538\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Mode of access: Internet.</subfield></datafield><datafield tag=\"650\" ind1=\" \" ind2=\"0\"><subfield code=\"a\">Hunting</subfield><subfield code=\"z\">Arctic regions.</subfield><subfield code=\"0\">http://id.loc.gov/authorities/subjects/sh2008122134</subfield></datafield><datafield tag=\"651\" ind1=\" \" ind2=\"0\"><subfield code=\"a\">Arctic regions.</subfield><subfield code=\"0\">http://id.loc.gov/authorities/subjects/sh85006955</subfield></datafield><datafield tag=\"899\" ind1=\" \" ind2=\" \"><subfield code=\"a\">39015067258833</subfield><subfield code=\"b\">Buhr B 437171</subfield></datafield><datafield tag=\"CID\" ind1=\" \" ind2=\" \"><subfield code=\"a\">001509778</subfield></datafield><datafield tag=\"DAT\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">20241217213151.0</subfield><subfield code=\"b\">20250726000000.0</subfield></datafield><datafield tag=\"DAT\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">20260311140653.0</subfield><subfield code=\"b\">2026-11-03T19:32:11Z</subfield></datafield><datafield tag=\"DAT\" ind1=\"2\" ind2=\" \"><subfield code=\"a\">2026-11-03T18:30:03Z</subfield></datafield><datafield tag=\"CAT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">SDR-MIU</subfield><subfield code=\"c\">miu</subfield><subfield code=\"d\">ALMA</subfield><subfield code=\"l\">prepare.pl-004-009</subfield></datafield><datafield tag=\"FMT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">BK</subfield></datafield><datafield tag=\"HOL\" ind1=\" \" ind2=\" \"><subfield code=\"0\">sdr-miu.990015097780106381</subfield><subfield code=\"a\">MiU</subfield><subfield code=\"b\">SDR</subfield><subfield code=\"c\">MIU</subfield><subfield code=\"f\">001509778</subfield><subfield code=\"p\">mdp.39015067258833</subfield><subfield code=\"s\">MIU</subfield><subfield code=\"1\">990015097780106381</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"b\">MIU</subfield><subfield code=\"c\">MIU</subfield><subfield code=\"d\">20261103</subfield><subfield code=\"s\">google</subfield><subfield code=\"u\">mdp.39015067258833</subfield><subfield code=\"y\">1925</subfield><subfield code=\"r\">pd</subfield><subfield code=\"q\">bib</subfield><subfield code=\"t\">US bib date1 &lt; 1931</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"b\">UC</subfield><subfield code=\"c\">NRLF</subfield><subfield code=\"d\">20260912</subfield><subfield code=\"s\">google</subfield><subfield code=\"u\">uc1.$b33751</subfield><subfield code=\"y\">1925</subfield><subfield code=\"r\">pd</subfield><subfield code=\"q\">bib</subfield><subfield code=\"t\">US bib date1 &lt; 1931</subfield></datafield></record></collection>"
+  }
+ },
+ "items": [
+  {
+   "orig": "University of Michigan",
+   "fromRecord": "001509778",
+   "htid": "mdp.39015067258833",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=mdp.39015067258833",
+   "rightsCode": "pd",
+   "lastUpdate": "20261103",
+   "enumcron": false,
+   "usRightsString": "Full view"
+  },
+  {
+   "orig": "University of California",
+   "fromRecord": "001509778",
+   "htid": "uc1.$b33751",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=uc1.$b33751",
+   "rightsCode": "pd",
+   "lastUpdate": "20260912",
+   "enumcron": false,
+   "usRightsString": "Full view"
+  }
+ ]
+}

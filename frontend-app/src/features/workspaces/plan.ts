@@ -34,7 +34,7 @@ type PaneKind = keyof typeof KINDS
 
 const ROUTE_KINDS: Partial<Record<keyof typeof ROUTE_META, PaneKind>> = {
   'research-graph': 'graph', person: 'person', 'person-group-detail': 'group', 'concept-detail': 'concept',
-  'position-detail': 'position', 'argument-detail': 'argument', 'project-detail': 'project',
+  'position-detail': 'position', 'argument-detail': 'argument', 'project-detail': 'project', 'note-detail': 'notes',
 }
 
 function paneKind({ route, surface }: PersistedTab): PaneKind {

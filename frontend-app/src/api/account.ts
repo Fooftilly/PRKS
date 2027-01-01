@@ -388,7 +388,7 @@ function pendingIds(rows: unknown, prefix: string): string[] | null {
   return ids
 }
 
-/** Queued changes, and changes kept for review after a restore: both exist only in this browser. */
+/** Pins, queued changes, and changes kept for review after a restore: all exist only in this browser. */
 async function unsentChanges(): Promise<string[] | null> {
   const store = window.prksSync?.store
   if (!store?.listOperations || !store.listRestored) return null
@@ -396,7 +396,7 @@ async function unsentChanges(): Promise<string[] | null> {
     const [queued, restored] = await Promise.all([store.listOperations(), store.listRestored()])
     const a = pendingIds(queued, '')
     const b = pendingIds(restored, 'restored:')
-    return a && b ? [...a, ...b] : null
+    return a && b ? [...a, ...b, ...(window.prksPins?.unsent() ?? []).map((pin) => 'pin:' + pin)] : null
   } catch {
     return null
   }

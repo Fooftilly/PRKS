@@ -63,7 +63,7 @@
     "subconceptOf": "Subconcept of",
     "respondsTo": "Responds to",
     "madeIn": "Made/taken in",
-    "mentionedInNotes": "Mentioned in research notes",
+    "mentionedInNotes": "Mentioned in notes",
     "linkedInProject": "Linked in Research Project",
     "subconcept": "Subconcept",
     "mentionCount": "Note mention ×{{count}}"

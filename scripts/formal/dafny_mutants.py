@@ -1,4 +1,4 @@
-"""Run the Dafny pilot's mutants (#1472). Each MUST fail verification.
+"""Run the Dafny model's mutants (#1472). Each MUST fail verification.
 
 Each mutant is one exact text edit of a model file. An edit that does not
 match exactly once is an error, so a model change cannot silently disarm it.

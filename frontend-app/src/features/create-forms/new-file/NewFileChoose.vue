@@ -5,6 +5,8 @@ import PrksButton from '../../../components/PrksButton.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import type { Identifier } from '../../../domain/identifiers'
+import { SOURCES } from '../../../domain/generated/sources'
+import type { SourceAddress } from '../../../domain/sources'
 import { t, type LiveText } from '../../../i18n'
 import I18nText from '../../../i18n/I18nText'
 import { siteVideo } from '../../../domain/player-sites'
@@ -24,8 +26,8 @@ const emit = defineEmits<{
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
   video: [url: string]
-  /** An item of the Internet Archive. */
-  archive: [url: string]
+  /** An item of an outside source. */
+  source: [url: string, item: SourceAddress]
   /** Pages at a library, by the address of a IIIF manifest. */
   library: [url: string]
   identifier: [identifier: Identifier]
@@ -53,7 +55,6 @@ const KINDS = [
   { icon: 'image', label: 'addSource.kind.pictures' },
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },
-  { icon: 'landmark', label: 'addSource.kind.archive' },
   { icon: 'scroll', label: 'addSource.kind.library' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
 ] as const
@@ -79,7 +80,7 @@ function look(): void {
     field.value?.focus()
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
-  else if (source.kind === 'archive') emit('archive', source.url)
+  else if (source.kind === 'source') emit('source', source.url, source.item)
   else if (source.kind === 'library') emit('library', source.url)
   else void lookAtPage(source)
 }
@@ -143,7 +144,7 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (['video', 'archive', 'library'].includes(readTypedSource(text)?.kind ?? '')) look()
+  if (['video', 'source', 'library'].includes(readTypedSource(text)?.kind ?? '')) look()
 }
 
 /** Not every address of a IIIF manifest looks like one. */
@@ -220,6 +221,7 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
 
     <ul class="new-file-choose__kinds" :aria-label="t('addSource.canAdd')">
       <li v-for="kind in KINDS" :key="kind.label"><PrksIcon :name="kind.icon" size="sm" /> {{ t(kind.label) }}</li>
+      <li v-for="source in SOURCES" :key="source.id"><PrksIcon name="landmark" size="sm" /> {{ source.name }}</li>
     </ul>
 
     <div class="new-file-choose__more">

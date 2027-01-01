@@ -1,0 +1,47 @@
+{
+ "records": {
+  "000578050": {
+   "recordURL": "https://catalog.hathitrust.org/Record/000578050",
+   "titles": [
+    "Infinite series"
+   ],
+   "isbns": [
+    "9780030110405",
+    "9780030110405"
+   ],
+   "issns": [],
+   "oclcs": [
+    "424023"
+   ],
+   "lccns": [
+    "62009520"
+   ],
+   "publishDates": [
+    "1962"
+   ],
+   "marc-xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><collection xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"http://www.loc.gov/MARC21/slim\" xsi:schemaLocation=\"http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd\"><record><leader>01229nam a22003251  4500</leader><controlfield tag=\"001\">000578050</controlfield><controlfield tag=\"003\">MiAaHDL</controlfield><controlfield tag=\"005\">20250726000000.0</controlfield><controlfield tag=\"006\">m        d        </controlfield><controlfield tag=\"007\">cr bn ---auaua</controlfield><controlfield tag=\"008\">880718s1962    nyua          000 0 eng  </controlfield><datafield tag=\"010\" ind1=\" \" ind2=\" \"><subfield code=\"a\">   62009520 </subfield></datafield><datafield tag=\"020\" ind1=\" \" ind2=\" \"><subfield code=\"a\">0030110408</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(MiU)990005780500106381</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-miu.990005780500106381</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">sdr-nrlfGLAD51077372-B</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"z\">(MiU)MIU01000000000000000578050-goog</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(OCoLC)424023</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(CaOTULAS)160428920</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"a\">(RLIN)MIUG86-B23522</subfield></datafield><datafield tag=\"035\" ind1=\" \" ind2=\" \"><subfield code=\"z\">(MiU)Aleph000578050</subfield></datafield><datafield tag=\"040\" ind1=\" \" ind2=\" \"><subfield code=\"a\">CPaHP</subfield><subfield code=\"c\">CPaHP</subfield><subfield code=\"d\">MiU</subfield><subfield code=\"d\">UtOrBLW</subfield></datafield><datafield tag=\"082\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">517.21</subfield></datafield><datafield tag=\"100\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">Hirschman, I. I.</subfield><subfield code=\"q\">(Isidore Isaac),</subfield><subfield code=\"d\">1922-1990.</subfield><subfield code=\"0\">http://id.loc.gov/authorities/names/n84806110</subfield><subfield code=\"1\">http://id.loc.gov/rwo/agents/n84806110</subfield></datafield><datafield tag=\"245\" ind1=\"1\" ind2=\"0\"><subfield code=\"a\">Infinite series.</subfield></datafield><datafield tag=\"260\" ind1=\" \" ind2=\" \"><subfield code=\"a\">New York :</subfield><subfield code=\"b\">Holt, Rinehart and Winston,</subfield><subfield code=\"c\">[c1962]</subfield></datafield><datafield tag=\"300\" ind1=\" \" ind2=\" \"><subfield code=\"a\">173 p. :</subfield><subfield code=\"b\">illus.</subfield></datafield><datafield tag=\"336\" ind1=\" \" ind2=\" \"><subfield code=\"a\">text</subfield><subfield code=\"b\">txt</subfield><subfield code=\"2\">rdacontent</subfield></datafield><datafield tag=\"337\" ind1=\" \" ind2=\" \"><subfield code=\"a\">unmediated</subfield><subfield code=\"b\">n</subfield><subfield code=\"2\">rdamedia</subfield></datafield><datafield tag=\"338\" ind1=\" \" ind2=\" \"><subfield code=\"a\">volume</subfield><subfield code=\"b\">nc</subfield><subfield code=\"2\">rdacarrier</subfield></datafield><datafield tag=\"490\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">Athena series; selected topics in mathematics</subfield></datafield><datafield tag=\"538\" ind1=\" \" ind2=\" \"><subfield code=\"a\">Mode of access: Internet.</subfield></datafield><datafield tag=\"650\" ind1=\" \" ind2=\"0\"><subfield code=\"a\">Series, Infinite.</subfield><subfield code=\"0\">http://id.loc.gov/authorities/subjects/sh85120243</subfield></datafield><datafield tag=\"899\" ind1=\" \" ind2=\" \"><subfield code=\"a\">39015025315527</subfield><subfield code=\"b\">Buhr B 1253589</subfield></datafield><datafield tag=\"CID\" ind1=\" \" ind2=\" \"><subfield code=\"a\">000578050</subfield></datafield><datafield tag=\"DAT\" ind1=\"0\" ind2=\" \"><subfield code=\"a\">20241217234319.0</subfield><subfield code=\"b\">20250726000000.0</subfield></datafield><datafield tag=\"DAT\" ind1=\"1\" ind2=\" \"><subfield code=\"a\">20260304140655.0</subfield><subfield code=\"b\">2026-12-06T18:48:23Z</subfield></datafield><datafield tag=\"DAT\" ind1=\"2\" ind2=\" \"><subfield code=\"a\">2026-12-06T18:30:03Z</subfield></datafield><datafield tag=\"CAT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">SDR-MIU</subfield><subfield code=\"c\">miu</subfield><subfield code=\"d\">ALMA</subfield><subfield code=\"l\">prepare.pl-004-009</subfield></datafield><datafield tag=\"FMT\" ind1=\" \" ind2=\" \"><subfield code=\"a\">BK</subfield></datafield><datafield tag=\"HOL\" ind1=\" \" ind2=\" \"><subfield code=\"0\">sdr-miu.990005780500106381</subfield><subfield code=\"a\">MiU</subfield><subfield code=\"b\">SDR</subfield><subfield code=\"c\">MIU</subfield><subfield code=\"f\">000578050</subfield><subfield code=\"p\">mdp.39015025315527</subfield><subfield code=\"s\">MIU</subfield><subfield code=\"1\">990005780500106381</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"b\">MIU</subfield><subfield code=\"c\">MIU</subfield><subfield code=\"d\">20261206</subfield><subfield code=\"s\">google</subfield><subfield code=\"u\">mdp.39015025315527</subfield><subfield code=\"y\">1962</subfield><subfield code=\"r\">ic</subfield><subfield code=\"q\">ren</subfield></datafield><datafield tag=\"974\" ind1=\" \" ind2=\" \"><subfield code=\"b\">UC</subfield><subfield code=\"c\">NRLF</subfield><subfield code=\"d\">20250226</subfield><subfield code=\"s\">google</subfield><subfield code=\"u\">uc1.b4405602</subfield><subfield code=\"y\">1962</subfield><subfield code=\"r\">ic</subfield><subfield code=\"q\">ren</subfield></datafield></record></collection>"
+  }
+ },
+ "items": [
+  {
+   "orig": "University of Michigan",
+   "fromRecord": "000578050",
+   "htid": "mdp.39015025315527",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=mdp.39015025315527",
+   "rightsCode": "ic",
+   "lastUpdate": "20261206",
+   "enumcron": false,
+   "usRightsString": "Limited (search-only)"
+  },
+  {
+   "orig": "University of California",
+   "fromRecord": "000578050",
+   "htid": "uc1.b4405602",
+   "itemURL": "https://babel.hathitrust.org/cgi/pt?id=uc1.b4405602",
+   "rightsCode": "ic",
+   "lastUpdate": "20250226",
+   "enumcron": false,
+   "usRightsString": "Limited (search-only)"
+  }
+ ]
+}

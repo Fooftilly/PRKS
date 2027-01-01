@@ -33,7 +33,7 @@
     const FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
-        'citation_style', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
+        'citation_style', 'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
         'quote_permission', 'archive_name', 'archive_collection', 'archive_box', 'archive_folder']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
@@ -45,6 +45,11 @@
         'chicago-notes-bibliography', 'modern-language-association',
         'harvard-cite-them-right', 'ieee', 'nlm-citation-sequence']);
     const IMPORTED_STYLE_ID = /^custom-[0-9a-f]{32}$/;
+    /* Mirrors `backend/domain/works/languages.LANGUAGES`. */
+    const WORK_LANGUAGES = Object.freeze([
+        'ar', 'bg', 'bs', 'ca', 'cs', 'cu', 'da', 'de', 'el', 'en', 'es', 'et', 'fa', 'fi',
+        'fr', 'grc', 'he', 'hi', 'hr', 'hu', 'it', 'ja', 'ko', 'la', 'lt', 'lv', 'mk', 'nl',
+        'no', 'pl', 'pt', 'ro', 'ru', 'sa', 'sk', 'sl', 'sq', 'sr', 'sv', 'tr', 'uk', 'zh']);
     /* Mirrors `metadata_rules.WORK_STATUSES`. Status is the first
      * synchronized field validated by an ALLOWLIST rather than a length: a
      * value outside it is not "too long", it is not a status at all. */
@@ -79,6 +84,7 @@
         } },
         citation_style: { has: value => value === '' || CITATION_STYLE_IDS.includes(value)
             || (typeof value === 'string' && IMPORTED_STYLE_ID.test(value)) },
+        language: { has: value => value === '' || WORK_LANGUAGES.includes(value) },
     });
     const LABELS = Object.freeze({
         title: 'fieldLabel.work.title', status: 'fieldLabel.work.status', doc_type: 'fieldLabel.work.docType',
@@ -90,6 +96,7 @@
         pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
         my_summary: 'fieldLabel.work.mySummary',
         source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
+        language: 'fieldLabel.work.language',
         copy_kind: 'fieldLabel.work.copyKind', copy_place: 'fieldLabel.work.copyPlace',
         borrowed_until: 'fieldLabel.work.borrowedUntil', quote_permission: 'fieldLabel.work.quotePermission',
         archive_name: 'fieldLabel.work.archiveName', archive_collection: 'fieldLabel.work.archiveCollection',
@@ -820,6 +827,9 @@
             { path: 'sources', key: 'work_id', columns: Object.freeze({ title: 'work_title' }) },
             { path: 'mentions', key: 'work_id', columns: Object.freeze({ title: 'title' }) },
         ],
+        // What the citation of a highlight says.
+        highlights: [{ path: 'works', key: 'id', columns: Object.freeze({
+            title: 'title', author_text: 'author_text', year: 'year', published_date: 'published_date' }) }],
     });
 
     /**
@@ -973,6 +983,7 @@
         prksCommitDurableWorkMetaBaseline: commitDurableWorkMetaBaseline,
         PRKS_SYNCED_WORK_FIELDS: FIELDS,
         PRKS_CITATION_STYLE_IDS: CITATION_STYLE_IDS,
+        PRKS_WORK_LANGUAGES: WORK_LANGUAGES,
         PRKS_ABSTRACT_EXCERPT_CODE_POINTS: EXCERPT_CODE_POINTS,
         prksAbstractExcerpt: abstractExcerpt,
         PRKS_SYNCED_WORK_FIELD_PROJECTIONS: FIELD_PROJECTIONS,
