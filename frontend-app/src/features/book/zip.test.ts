@@ -31,6 +31,18 @@ describe('Zip', () => {
     for (const name of ['a', 'b', 'c']) await expect(zip.bytes(name, 5000)).rejects.toMatchObject({ fault: 'damaged' })
   })
 
+  it('refuses a list of entries that is too long to read, before it reads it', async () => {
+    const archive = new Uint8Array(await zipOf([{ name: 'a', data: text }]).arrayBuffer())
+    const list = new Uint8Array(17 * 1024 * 1024)
+    const last = new Uint8Array(archive.slice(-22))
+    new DataView(last.buffer).setUint32(12, list.length, true)
+    new DataView(last.buffer).setUint32(16, 0, true)
+    const file = new Blob([list, last])
+    const slice = vi.spyOn(file, 'slice')
+    await expect(Zip.open(file)).rejects.toMatchObject({ fault: 'damaged' })
+    expect(slice).toHaveBeenCalledOnce()
+  })
+
   it('stops at an entry that inflates past the limit, whatever size the archive names', async () => {
     const zip = await Zip.open(zipOf([{ name: 'b', data: packed, method: 8, size: 10 }]))
     await expect(zip.bytes('b', 1000)).rejects.toMatchObject({ fault: 'damaged' })

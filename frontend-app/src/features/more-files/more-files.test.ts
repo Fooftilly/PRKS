@@ -126,6 +126,26 @@ it('keeps what was typed while the name was saved', async () => {
   expect(wrapper.find('form').exists()).toBe(false)
 })
 
+it.each(['a read', 'a refusal'])('tells a name that another member gave meanwhile, known from %s, before it is replaced', async (from) => {
+  const theirs = { changed: 5, files: [file(1, { name: 'Theirs.pdf' })] }
+  const wrapper = show([file(1)])
+  await choose(wrapper, 'file 1.pdf', 'rename')
+  await wrapper.get('input.prks-input').setValue('Mine.pdf')
+  if (from === 'a read') putFiles(work, theirs)
+  answer = (method) => (method === 'GET' ? json({ ...theirs, main: id(99) }) : json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: theirs }, 409))
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(requests.filter(({ method }) => method === 'PUT')).toHaveLength(from === 'a read' ? 0 : 1)
+  expect(wrapper.text()).toContain('Somebody named this file “Theirs.pdf” meanwhile.')
+  expect(wrapper.get<HTMLInputElement>('input.prks-input').element.value).toBe('Mine.pdf')
+  requests = []
+  answer = () => json({ changed: 6, files: [file(1, { name: 'Mine.pdf' })] })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(requests[0]!.body).toEqual({ name: 'Mine.pdf', changed: 5 })
+  expect(wrapper.find('form').exists()).toBe(false)
+})
+
 it('keeps a typed name while the Details show another source, and warns before the page goes', async () => {
   const wrapper = show([file(1), file(2)])
   await choose(wrapper, 'file 1.pdf', 'rename')
@@ -162,8 +182,11 @@ it('says what goes with a deleted file, and shows what another member changed fi
 
 it('puts a file in the place of the main one that the user saw', async () => {
   answer = () => json({ changed: 2, files: [file(99)] })
-  const wrapper = show([file(1)])
+  const cited = vi.fn()
+  vi.stubGlobal('prksMarkArgumentsDomainChanged', cited)
+  const wrapper = show([file(1, { passages: 1 })])
   await choose(wrapper, 'file 1.pdf', 'main')
+  expect(cited).toHaveBeenCalledOnce()
   expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99), changed: 1 } })
   expect(wrapper.text()).toContain('file 99.pdf')
 })

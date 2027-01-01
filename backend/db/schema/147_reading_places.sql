@@ -1,4 +1,4 @@
--- Reading places (#730): the page of a PDF, or the second of a recording, where each member stopped.
+-- Reading places (#730): the page of a PDF, or the second of a recording, or the letter of an e-book, where each member stopped.
 -- `backend/domain/works/reading_places.py` owns this file.
 --
 -- One row per member and Asset: page N means nothing in another file
@@ -8,7 +8,7 @@ CREATE TABLE prks.reading_places (
   library_id text        NOT NULL,
   asset_id   text        NOT NULL,
   user_id    text        NOT NULL REFERENCES prks.users,
-  page       integer     NOT NULL CHECK (page > 0),
+  page       bigint      NOT NULL CHECK (page > 0),
   read_at    timestamptz NOT NULL,
   PRIMARY KEY (asset_id, user_id),
   CONSTRAINT reading_places_asset_fkey FOREIGN KEY (library_id, asset_id)
