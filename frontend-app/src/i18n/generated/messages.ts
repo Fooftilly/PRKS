@@ -4066,6 +4066,7 @@ export interface MessageParams {
   'sound.time': never
   'sound.transcript.add': never
   'sound.transcript.addAnother': never
+  'sound.transcript.addApart': never
   'sound.transcript.badLetters': never
   'sound.transcript.changed': never
   'sound.transcript.choose': never

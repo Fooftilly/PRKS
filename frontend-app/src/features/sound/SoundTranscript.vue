@@ -64,6 +64,8 @@ interface Upload {
   readonly cues: readonly TranscriptCue[]
   readonly revision: number | null
   readonly failed?: true
+  /** The transcript that it should replace is another one now. */
+  readonly apart?: true
 }
 /** The files that the server did not confirm. It may have them: only the same request is safe to send again. */
 const unsaved = shallowRef<readonly Upload[]>([])
@@ -249,7 +251,9 @@ async function picked(): Promise<void> {
   }
   deleted.value = null
   const name = file.name.trim().slice(-255)
-  const same = unsaved.value.find((one) => one.name === name && JSON.stringify(one.cues) === JSON.stringify(added)
+  const sameWords = (one: Upload) => one.name === name && JSON.stringify(one.cues) === JSON.stringify(added)
+  unsaved.value = unsaved.value.filter((one) => !one.apart || !sameWords(one))
+  const same = unsaved.value.find((one) => sameWords(one)
     && one.revision === (instead?.revision ?? null) && (!instead || one.id === instead.id))
   await send(same ?? { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
 }
@@ -261,7 +265,11 @@ function discard(one: Upload): void {
 async function send(one: Upload): Promise<void> {
   if (!unsaved.value.includes(one)) unsaved.value = [...unsaved.value, one]
   const kept = await keep(one.id, one.name, one.cues, one.revision)
-  unsaved.value = unsaved.value.flatMap((other) => (other !== one ? [other] : kept || refused ? [] : [{ ...one, failed: true as const }]))
+  unsaved.value = unsaved.value.flatMap((other) => {
+    if (other !== one) return [other]
+    if (kept || (refused && one.revision === null)) return []
+    return [{ ...one, failed: true as const, ...(refused && { id: newTranscriptId(), revision: null, apart: true as const }) }]
+  })
   if (kept) void focus('[data-transcript-add]')
 }
 
@@ -316,7 +324,7 @@ async function undo(): Promise<void> {
     <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">{{ problem() }}</p>
     <p v-for="one in unsaved.filter(({ failed }) => failed)" :key="`${one.id} ${one.revision}`" class="sound-transcript__line" data-prks-edit data-transcript-unsaved>
       <span>{{ t('sound.transcript.waits', { name: one.name }) }}</span>
-      <PrksButton size="sm" :disabled="working" @click="send(one)">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" :disabled="working" @click="send(one)">{{ one.apart ? t('sound.transcript.addApart') : t('common.action.retry') }}</PrksButton>
       <PrksButton size="sm" variant="ghost" :disabled="working" @click="discard(one)">{{ t('sound.transcript.discardFile') }}</PrksButton>
     </p>
     <div class="sound-transcript__actions" data-prks-edit>

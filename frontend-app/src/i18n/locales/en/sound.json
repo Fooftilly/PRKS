@@ -64,6 +64,7 @@
     "saving": "Saving the transcript…",
     "notSaved": "The transcript was not saved. Try again when PRKS is online.",
     "waits": "Not saved: {{name}}",
+    "addApart": "Add as another transcript",
     "discardFile": "Discard",
     "notDeleted": "The transcript was not deleted. Try again when PRKS is online.",
     "changed": "This transcript was changed in another window. Look at it and try again.",

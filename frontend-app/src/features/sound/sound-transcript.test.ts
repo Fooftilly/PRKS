@@ -154,6 +154,12 @@ describe('the transcript of a recording', () => {
     await pick(page, 'mine.srt', '00:00:01,000 --> 00:00:02,000\nMine')
     expect(page.get('[role="alert"]').text()).toContain('changed in another window')
     expect(texts(page)).toEqual(['Theirs'])
+    expect(page.get('[data-transcript-unsaved]').text()).toContain('mine.srt')
+    refuse = null
+    await press(page, 'Add as another transcript')
+    expect(requests.at(-1)).toMatchObject({ method: 'PUT', body: { name: 'mine.srt', revision: null } })
+    expect(requests.at(-1)!.id).not.toBe('TR-A')
+    expect([texts(page), page.find('[data-transcript-unsaved]').exists()]).toEqual([['Mine'], false])
   })
 
   it('deletes one, shows the next, and Undo brings it back under a new id', async () => {
