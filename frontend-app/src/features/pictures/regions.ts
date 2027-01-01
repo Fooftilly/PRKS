@@ -2,9 +2,10 @@ import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
 import {
-  addPlaceLink, deleteRegion, newRegionId, PagesChanged, putSamePlace, removePlaceLink, saveRegion,
+  addPlaceLink, deleteRegion, newRegionId, PagesChanged, putSamePlace, readPages, removePlaceLink, saveRegion,
   type AnsweredPage, type PicturePage, type PictureRegion, type PlaceLink, type RegionDraft,
 } from '../../api/pictures'
+import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { mapPlacesChanged } from './map-places'
@@ -243,8 +244,23 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   function changePlace({ id }: PictureRegion, run: (assetId: string, id: string) => Promise<AnsweredPage[]>): Promise<boolean> {
     // The pane can show another page since the user began to choose.
     const { asset_id: assetId } = pageOf(id) ?? page.value
-    return write(assetId, id, () => run(assetId, id), () => t('pictures.place.notLinked'))
+    return write(assetId, id, () => run(assetId, id), () => t('pictures.place.notLinked')).then((kept) => {
+      if (!kept && !declined) void settle(id)
+      return kept
+    })
   }
+  /** Places whose change got no answer. PRKS can have joined them to places that this page does not know. */
+  const unsure = new Set<string>()
+  async function settle(id: string): Promise<void> {
+    unsure.add(id)
+    try {
+      const now = await readPages(workId)
+      unsure.delete(id)
+      if (now.length) putPages(workId, now)
+      for (const other of new Set(onOtherMaps(id))) refreshOpenPages(other)
+    } catch { /* The next connection asks again. */ }
+  }
+  useConnected(() => { for (const id of unsure) void settle(id) })
   const link = (region: PictureRegion, target: Pick<PlaceLink, 'kind' | 'id'>) => changePlace(region, (assetId, id) => addPlaceLink(assetId, id, target))
   const unlink = (region: PictureRegion, target: Pick<PlaceLink, 'kind' | 'id'>) => changePlace(region, (assetId, id) => removePlaceLink(assetId, id, target))
   /** `other` is the region of the same place on another map, or null when no other is the same. */
