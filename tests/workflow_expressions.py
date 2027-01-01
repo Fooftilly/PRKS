@@ -21,9 +21,11 @@ _CONTEXTS = (
 def evaluate(expression: str, *, event: str = "pull_request", action: str = "synchronize", labels: tuple[str, ...] = (),
              label: str = "", user: str = "Fooftilly", push_set: str = "", held: str = "",
              dispatched_push_set: bool = False, shard_count: str = "20",
-             processor: str = "") -> Any:
-    """The value of a workflow expression, with GitHub's operators as Python's."""
+             processor: str = "", values: dict[str, Any] | None = None) -> Any:
+    """The value of a workflow expression, with GitHub's operators as Python's. ``values`` names more contexts."""
     code = re.sub(r"^\$\{\{|\}\}$", "", " ".join(expression.split())).strip()
+    for source, value in (values or {}).items():
+        code = re.sub(rf"{re.escape(source)}(?![\w.-])", repr(value), code)
     for source, target in (*_CONTEXTS, ("&&", " and "), ("||", " or ")):
         code = code.replace(source, target)
     code = re.sub(r"!(?!=)", " not ", code)
