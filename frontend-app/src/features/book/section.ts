@@ -40,6 +40,7 @@ const BLOCKS = new Set(('address article aside blockquote dd div dl dt figcaptio
 const ROLES: readonly (readonly [string, string])[] = [
   ['noteref', 'doc-noteref'], ['footnote', 'doc-footnote'], ['endnote', 'doc-endnote'],
 ]
+const NOTES = ['footnote', 'endnote', 'footnotes', 'endnotes', 'rearnote', 'rearnotes']
 /** The server has the same number. A longer text is no page number: old HTML does not end `<span/>`. */
 const LONGEST_MARK = 40
 const PICTURES = /^image\/(jpeg|png|gif|webp|avif|svg\+xml)$/
@@ -333,7 +334,10 @@ export async function openSection(book: Book, number: number, pictures = true): 
     const role = ROLES.find(([type]) => isType(from, type))?.[1]
     if (role) made.setAttribute('role', role)
     // A book hides its notes for readers that open them in a box of their own. Here the number leads to the note.
-    if (role === 'doc-footnote' || role === 'doc-endnote') made.removeAttribute('hidden')
+    if (NOTES.some((type) => isType(from, type))) {
+      made.removeAttribute('hidden')
+      made.dataset.note = ''
+    }
     if (made instanceof HTMLAnchorElement) link(from, made)
     to.append(made)
     if (tag === 'br') broken = true
