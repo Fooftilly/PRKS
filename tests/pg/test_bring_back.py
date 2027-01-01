@@ -120,7 +120,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
                     "prks.time_marks", "prks.transcripts", "prks.picture_regions", "prks.picture_texts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
-                    "prks.picture_pages": ("updated_at",),
+                    "prks.works": ("files_changed_at",), "prks.picture_pages": ("updated_at",),
                     "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
@@ -192,6 +192,15 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         after = self.sql(query)[0]
         self.assertEqual(after["revision"], before["revision"] + 1)
         self.assertGreater(after["updated_at"], before["updated_at"])
+
+    def test_a_list_of_files_that_comes_back_is_newer_than_what_a_page_still_shows(self) -> None:
+        work = self.populate()["first"]
+        archive = self.backup()
+        query = "UPDATE prks.works SET files_changed_at = clock_timestamp() WHERE id = %s RETURNING files_changed_at"
+        shown = self.sql(query, (work,))[0]["files_changed_at"]
+        work_commands.delete(self.db, self.ctx, work)
+        self.bring(archive.path, ("work", work))
+        self.assertGreater(self.sql("SELECT files_changed_at FROM prks.works WHERE id = %s", (work,))[0]["files_changed_at"], shown)
 
     def test_a_map_that_comes_back_has_the_links_that_its_place_got_meanwhile(self) -> None:
         self.populate()

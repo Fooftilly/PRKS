@@ -190,7 +190,8 @@ WHERE t.library_id = %(library_id)s AND (
 
 # Parents before children, as the keys that are checked at once need them.
 _ROWS: tuple[_Copy, ...] = (
-    _own("prks.works", "work", changed={"citation_style": _KEEPS_STYLE}),
+    _own("prks.works", "work", changed={
+        "citation_style": _KEEPS_STYLE, "files_changed_at": "clock_timestamp()"}),
     _own("prks.manifestations", "work", "work_id"),
     _own("prks.assets", "work", "work_id", {
         "derived_from_asset_id": _KNOWN_ASSET,
