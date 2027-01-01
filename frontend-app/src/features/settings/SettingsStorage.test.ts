@@ -210,7 +210,7 @@ describe('SettingsStorage', () => {
 
 describe('Space by kind of file', () => {
   const use = {
-    kinds: [{ kind: 'pdf', files: 1, bytes: 2 * 1024 ** 2 }, { kind: 'sound', files: 2, bytes: 3 * 1024 ** 3 }],
+    kinds: [{ kind: 'pdf', files: 1, bytes: 2 * 1024 ** 3 }, { kind: 'sound', files: 2, bytes: 3 * 1024 ** 3 }],
     largest: [
       { work_id: 'W-1', title: 'Interview', kind: 'sound', bytes: 2 * 1024 ** 3 },
       { work_id: null, title: 'waiting.wav', kind: 'sound', bytes: 1024 ** 3 },
@@ -231,7 +231,7 @@ describe('Space by kind of file', () => {
   it('shows each kind, the sum, and links to the largest files', async () => {
     const panel = await open(() => new Response(JSON.stringify(use), { status: 200 }))
     expect(panel.get('[data-prks-storage-kind="sound"]').text()).toMatch(/Sound\s*2 files\s*3.0 GB/)
-    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('3.0 GB')
+    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('5.0 GB')
     expect(panel.findAll('#prks-storage-largest a').map((link) => link.attributes('href'))).toEqual(['#/works/W-1', '#/processing-files'])
   })
 

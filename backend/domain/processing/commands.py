@@ -28,7 +28,7 @@ from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, limits, uploads
 from backend.media import picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type
-from backend.storage.objects import PartialGone, PartialWrites, StorageBackend
+from backend.storage.objects import PartialGone, PartialWrites, StorageBackend, StorageObjectError
 
 LOGGER = logging.getLogger("prks.processing")
 
@@ -69,6 +69,8 @@ def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
 _PICTURE_REFUSALS = {picture_tiles.FAILED: uploads.PICTURE_UNREADABLE,
                      picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE,
                      picture_tiles.UNAVAILABLE: uploads.PICTURE_NOT_CHECKED}
+# The server cannot check the file now.
+_LATER = frozenset({uploads.PICTURE_NOT_CHECKED, malware_scan.INCOMPLETE_CODE})
 
 
 @dataclass(frozen=True)
@@ -215,22 +217,45 @@ def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_i
 
 def finish_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, generation: str, upload_key: str,
                  filename: str, size: int, folder_id: str, media_format: Optional[str], cache_dir: str) -> Uploaded:
-    """The complete upload into the queue, as :func:`upload` puts a body there."""
+    """The complete upload into the queue, as :func:`upload` puts a body there.
+
+    The parts stay until the item names the file, or the file is refused for good: when the database fails, the
+    same request makes the item later.
+    """
     from backend.domain.entity_ids import generate
 
     partial, upload_key = _partial(ctx, upload_id), uploads.check_upload_key(upload_key)
     generation, filename = _generation(generation), uploads.display_filename(filename)
     uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)))
-    return _keep(db, ctx, cast(StorageBackend, storage),
-                 lambda: uploads.store_parts(storage, partial, generation, filename, size, media_format),
-                 upload_key=upload_key, filename=filename, item_id=generate("PI"), folder_id=folder_id,
-                 media_format=media_format, cache_dir=cache_dir)
+    try:
+        done = _keep(db, ctx, cast(StorageBackend, storage),
+                     lambda: uploads.store_parts(storage, partial, generation, filename, size, media_format),
+                     upload_key=upload_key, filename=filename, item_id=generate("PI"), folder_id=folder_id,
+                     media_format=media_format, cache_dir=cache_dir)
+    except (malware_scan.MalwareRefused, uploads.UploadRefused) as refused:
+        if refused.code not in _LATER:
+            _drop_quietly(storage, partial, generation)
+        raise
+    _drop_quietly(storage, partial, generation)
+    return done
 
 
-def drop_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, generation: str) -> None:
+def _drop_quietly(storage: PartialWrites, partial: str, generation: str) -> None:
+    """What stays is removed by the stale sweep."""
+    try:
+        storage.drop_partial(partial, generation)
+    except (OSError, StorageObjectError) as exc:
+        LOGGER.warning("processing_parts_not_dropped error_type=%s", safe_error_type(exc))
+
+
+def drop_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, generation: str) -> Received:
+    """What is left: nothing, or what another request works on now."""
     partial, generation = _partial(ctx, upload_id), _generation(generation)
     _fenced(db, ctx)
-    storage.drop_partial(partial, generation)
+    if storage.drop_partial(partial, generation):
+        return Received(0, False, "")
+    size, held = storage.partial_state(partial)
+    return Received(size, True, held)
 
 
 # -- edit and delete ----------------------------------------------------------------

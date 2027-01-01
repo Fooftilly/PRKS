@@ -188,7 +188,62 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.assertEqual((info.size, info.sha256), (13, hashlib.sha256(b"one two three").hexdigest()))
         with backend.open_read(key) as handle:
             self.assertEqual(handle.read(), b"one two three")
+        # It stays until the caller has named the object, and never changes the object.
+        again = StorageKey(NAMESPACE_ASSET_OBJECTS, "again.mp3")
+        self.assertEqual(backend.put_partial(again, part, 13, _MINE, lambda _handle: None).sha256, info.sha256)
+        with self.assertRaises(PartialGone):
+            backend.append_partial(part, 13, b"x", _MINE)
+        backend.append_partial(part, 0, b"ONE", _MINE)
+        self.assertTrue(backend.drop_partial(part, _MINE))
+        with backend.open_read(key) as handle:
+            self.assertEqual(handle.read(), b"one two three")
         self.assertEqual((backend.partial_state(part)[0], backend.partial_busy(part)), (0, False))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "pdfs"))), ["again.mp3", "talk.mp3"])
+
+    def test_the_sweep_leaves_a_partial_write_that_a_request_works_on(self):
+        backend, part, key = self.make_backend(), "a" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"old", _MINE)
+        # A killed request leaves its lock file, whose time does not change when it is locked again.
+        pdfs = os.path.join(self.root, "pdfs")
+        names = [os.path.join(pdfs, f".prks-write-part-{part}-{name}.tmp") for name in ("data", "state", "lock")]
+        with open(names[2], "w"):
+            pass
+        for name in names:
+            os.utime(name, (1, 1))
+
+        def sweep(_handle):
+            self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 0)
+            self.assertFalse(backend.drop_partial(part, _MINE))
+
+        with patch("backend.storage.objects._PARTIAL_DROP_SECONDS", 0):
+            self.assertEqual(backend.put_partial(key, part, 3, _MINE, sweep).sha256, hashlib.sha256(b"old").hexdigest())
+        for name in names[:2]:
+            os.utime(name, (1, 1))
+        self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 2)
+        self.assertEqual(os.listdir(pdfs), ["talk.mp3"])
+
+    def test_a_partial_write_follows_no_link(self):
+        backend, part = self.make_backend(), "a" * 64
+        backend.append_partial(part, 0, b"one ", _MINE)
+        outside = os.path.join(self.root, "outside")
+        for name in ("data", "state", "next"):
+            with self.subTest(name=name):
+                backend.append_partial(part, 0, b"one ", _MINE)
+                with open(outside, "w") as handle:
+                    handle.write(f"4 {_MINE}")
+                path = os.path.join(self.root, "pdfs", f".prks-write-part-{part}-{name}.tmp")
+                if os.path.lexists(path):
+                    os.remove(path)
+                os.symlink(outside, path)
+                if name == "next":
+                    self.assertEqual(backend.append_partial(part, 4, b"two", _MINE), 7)
+                else:
+                    self.assertEqual(backend.partial_state(part), (0, ""))
+                    with self.assertRaises(PartialGone):
+                        backend.append_partial(part, 4, b"two", _MINE)
+                    self.assertEqual(backend.append_partial(part, 0, b"new", _MINE), 3)
+                with open(outside) as handle:
+                    self.assertEqual(handle.read(), f"4 {_MINE}")
 
     def test_a_partial_write_starts_again_or_is_dropped(self):
         backend, part = self.make_backend(), "b" * 64
@@ -215,6 +270,7 @@ objects.LocalFilesystemStorage(sys.argv[1]).append_partial(sys.argv[2], 4, b"a l
         self.assertEqual(backend.append_partial(part, 4, b"two", _MINE), 7)
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
         self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).sha256, hashlib.sha256(b"one two").hexdigest())
+        backend.drop_partial(part, _MINE)
         self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), ["talk.mp3"])
 
     def test_a_partial_write_belongs_to_one_generation(self):

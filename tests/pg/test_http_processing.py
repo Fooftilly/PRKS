@@ -369,7 +369,7 @@ class FromArchiveTests(ProcessingHttpTestCase):
             self.refused(self.take("k3"), 409, "ARCHIVE_FILE_NOT_FREE")
         with self.archive(b"<html>Sign in"):
             self.refused(self.take("k3"), 415, "PROCESSING_NOT_A_PDF")
-        with self.archive(pdf(), limits.DEFAULT_MAX_BYTES + 1):
+        with self.archive(pdf(), limits.max_bytes("pdf") + 1):
             self.refused(self.take("k3"), 413, "PROCESSING_UPLOAD_TOO_LARGE")
         with self.archive(pdf()):
             for body in ({"identifier": "../x", "file": "a.pdf"}, {"identifier": "x", "file": ""}, {"identifier": "x"},
