@@ -858,7 +858,8 @@
                 entity: pin.type,
                 entityId: pin.id,
                 label: pin.title || T('pins.untitled'),
-                icon: pins.icon(pin),
+                icon: (pin.type === 'folder' && pin.symbol) || pins.icon(pin),
+                color: pin.type === 'folder' ? pin.color : '',
                 hash: pins.hash(pin),
                 section: 'pinned',
             };

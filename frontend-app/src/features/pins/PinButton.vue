@@ -3,20 +3,23 @@ import { computed, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { t } from '../../i18n'
-import { pinned, PINS_MAX, samePin, type PinType } from './pins'
+import { lookOf } from '../looks/looks'
+import { pinned, PINS_MAX, samePin, type Pin, type PinType } from './pins'
 
-const props = defineProps<{ type: PinType; id: string; title: string }>()
+/** `record`: the folder or Research Project, which can have an own color and symbol. */
+const props = defineProps<{ type: PinType; id: string; title: string; record?: { color?: unknown; symbol?: unknown } }>()
 
-const isPinned = computed(() => pinned.value.some((pin) => samePin(pin, props)))
+const pin = computed((): Pin => ({ type: props.type, id: props.id, title: props.title, ...lookOf(props.record) }))
 
-watch([() => props.type, () => props.id, () => props.title, isPinned], () => {
-  if (isPinned.value && props.title) window.prksPins?.named({ type: props.type, id: props.id, title: props.title })
+const isPinned = computed(() => pinned.value.some((other) => samePin(other, pin.value)))
+
+watch([pin, isPinned], () => {
+  if (isPinned.value && props.title) window.prksPins?.named(pin.value)
 }, { immediate: true })
 
 function toggle(): void {
-  const { type, id, title } = props
-  if (isPinned.value) window.prksPins?.unpin({ type, id, title })
-  else if (window.prksPins?.pin({ type, id, title }) === false) {
+  if (isPinned.value) window.prksPins?.unpin(pin.value)
+  else if (window.prksPins?.pin(pin.value) === false) {
     void window.prksAlertDialog?.({ title: t('pins.pin'), message: t('pins.full', { max: PINS_MAX }) })
   }
 }

@@ -53,11 +53,16 @@ class PinTests(ServerApiTestCase):
         self.assertEqual(set(records), set(pins.TYPES))
         for kind, record in records.items():
             self.pin(kind, record)
-        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {"title": "Harbours"}))
+        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {
+            "title": "Harbours", "color": "green", "symbol": "globe"}))
+        self.ok(self.send("PATCH", f"/api/projects/{records['project']}", {
+            "base_revision": 0, "color": "crimson"}))
         listed = self.ok(self.get("/api/pins"))["pins"]
         self.assertEqual([(row["type"], row["title"]) for row in listed], [
             ("folder", "Harbours"), ("work", "Book"), ("project", "Thesis"), ("person", "Ada Byron"),
             ("playlist", "Talks"), ("saved_view", "To read")])
+        self.assertEqual([(row["color"], row["symbol"]) for row in listed],
+                         [("green", "globe"), ("", ""), ("crimson", ""), ("", ""), ("", ""), ("", "")])
 
     def test_a_place_moves_before_another_or_to_the_end(self) -> None:
         self.pin("folder", self.folder)

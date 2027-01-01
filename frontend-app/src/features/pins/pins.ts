@@ -13,6 +13,7 @@ import { fetchPins, sendPinChanges } from '../../api/pins'
 import { newRequestId } from '../../api/request-id'
 import type { Pins, PinsUpdated } from '../../api/generated/openapi'
 import { t } from '../../i18n'
+import { lookOf, type Look } from '../looks/looks'
 import { savedViewRecords } from '../saved-views/records'
 
 const STORE_PREFIX = 'prks.pins.v1:'
@@ -37,7 +38,8 @@ export interface PinPlace {
   readonly id: string
 }
 
-export interface Pin extends PinPlace {
+/** The own color and symbol of a folder or a Research Project; without one, the icon of its kind. */
+export interface Pin extends PinPlace, Partial<Look> {
   readonly title: string
 }
 
@@ -63,7 +65,7 @@ export interface OwnPins {
   pin(pin: Pin): boolean
   unpin(pin: Pin): void
   move(pin: Pin, before: PinPlace | null): void
-  /** A page shows the name that the record has now. */
+  /** A page shows the name and the look that the record has now. */
   named(pin: Pin): void
   /** One text for each change that only this browser holds. */
   unsent(): string[]
@@ -105,14 +107,18 @@ function readHeld(value: unknown): Held {
 
 /** The same rule as `_applied` of the server. */
 function applied(pins: readonly Pin[], change: PinChange): readonly Pin[] {
-  const { type, id, title, before } = change
+  const { before } = change
   const others = pins.filter((pin) => !samePin(pin, change))
   if (!change.pinned) return others
   if (before === undefined && others.length < pins.length) return pins
   const place = before ? others.findIndex((pin) => samePin(pin, before)) : -1
   const at = place < 0 ? others.length : place
-  return [...others.slice(0, at), { type, id, title }, ...others.slice(at)]
+  return [...others.slice(0, at), shown(change), ...others.slice(at)]
 }
+
+/** What a row shows. The copy of this browser is text from storage, so its look is checked. */
+const shown = (pin: Pin): Pin => ({ type: pin.type, id: pin.id, title: pin.title, ...lookOf(pin) })
+const sameShown = (one: Pin, other: Pin): boolean => JSON.stringify(shown(one)) === JSON.stringify(shown(other))
 
 const allApplied = (pins: readonly Pin[], changes: readonly PinChange[]) =>
   changes.reduce((now, change) => applied(now, change), pins)
@@ -176,7 +182,7 @@ export function registerPins(target: Window): () => void {
   }
 
   function view(): readonly Pin[] {
-    return allApplied(read().pins, changes()).filter((pin) => !waits('DELETE', pin))
+    return allApplied(read().pins, changes()).filter((pin) => !waits('DELETE', pin)).map(shown)
   }
 
   function show(): void {
@@ -284,26 +290,26 @@ export function registerPins(target: Window): () => void {
 
   target.prksPins = {
     view,
-    pin({ type, id, title }) {
+    pin(pin) {
       if (view().length >= PINS_MAX) return false
       // At the end, also when an older change placed it elsewhere.
-      change({ type, id, title, pinned: true, before: null })
+      change({ ...shown(pin), pinned: true, before: null })
       return true
     },
-    unpin({ type, id, title }) {
-      change({ type, id, title, pinned: false })
+    unpin(pin) {
+      change({ ...shown(pin), pinned: false })
     },
-    move({ type, id, title }, before) {
-      change({ type, id, title, pinned: true, before })
+    move(pin, before) {
+      change({ ...shown(pin), pinned: true, before })
     },
     named(pin) {
       const held = read()
       const old = view().find((row) => samePin(row, pin))
-      if (old && old.title !== pin.title) {
+      if (old && !sameShown(old, pin)) {
         for (const { name, change: waits } of readChanges()) {
-          if (samePin(waits, pin)) keepChange(name, { ...waits, title: pin.title })
+          if (samePin(waits, pin)) keepChange(name, { ...waits, ...shown(pin) })
         }
-        write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? { ...row, title: pin.title } : row) })
+        write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? shown(pin) : row) })
       }
     },
     unsent: () => changes().map((waits) => JSON.stringify(waits)),
