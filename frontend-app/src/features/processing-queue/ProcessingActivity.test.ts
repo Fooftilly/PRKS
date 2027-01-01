@@ -54,7 +54,7 @@ describe('Processing activity', () => {
     const { view, state } = await activity()
     const large = { ...note('d'), state: 'sending' as const, itemId: null, percent: 10 }
     state.uploads.push(large, { ...large, key: 'small', percent: 32 })
-    largeUploads.push({ file: new File(['x'], large.filename), key: large.key, sent: 0, waiting: false, after: null, from: null, stop: () => {} })
+    largeUploads.push({ file: new File(['x'], large.filename), key: large.key, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
     try {
       await flushPromises()
       expect(view.findAll('[data-processing-upload-progress]').map((one) => one.attributes('value'))).toEqual(['32'])

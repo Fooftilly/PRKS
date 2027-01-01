@@ -1,4 +1,4 @@
-import type { MapPlace, PicturePage, PlaceLink } from '../../api/pictures'
+import type { PicturePage, PlaceElsewhere, PlaceLink } from '../../api/pictures'
 import { projectHref } from '../../routing/route-model'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -38,7 +38,7 @@ export function registerMapPlaces(target: Window): void {
 const workHref = (id: string) => `#/works/${encodeURIComponent(id)}`
 
 /** What a link to a place needs: its map, and where the map opens. */
-export const placeLinkOf = ({ work_id: id, page, region_id: region }: MapPlace) => ({
+export const placeLinkOf = ({ work_id: id, page, region_id: region }: PlaceElsewhere) => ({
   href: workHref(id), 'data-prks-place': placeFragment({ kind: 'page', page, region }),
 })
 
@@ -53,6 +53,6 @@ export const recordOf = ({ kind, id }: PlaceLink) => ({ icon: RECORDS[kind].icon
 /** The region whose name or comment the search found, or another one with these words when it is gone. */
 export function foundRegion(pages: readonly PicturePage[], { texts, region }: Pick<FoundPlace, 'texts' | 'region'>): PagePlace | null {
   const all = pages.flatMap(({ regions }, at) => regions.map(({ id, name, comment }) => ({ page: at + 1, id, text: `${name}\n${comment}` })))
-  const found = all.find(({ id }) => id === region) ?? all[foundOn(all.map(({ text }) => text), texts)?.at ?? -1]
+  const found = all.find(({ id }) => id === region) ?? all[foundOn(all.map(({ text }) => text), texts)]
   return found ? { kind: 'page', page: found.page, region: found.id } : null
 }
