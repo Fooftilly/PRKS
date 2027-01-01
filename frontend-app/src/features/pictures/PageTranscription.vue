@@ -171,12 +171,13 @@ function keepMine(): void {
   void save()
 }
 async function cancel(): Promise<void> {
-  const one = draft.value
+  const [assetId, one] = [id.value, draft.value]
   if (one && changed(one) && !(await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.text.discard') }))) return
-  drop()
+  drop(assetId)
 }
-function drop(): void {
-  drafts.delete(id.value)
+function drop(assetId: string): void {
+  drafts.delete(assetId)
+  if (assetId !== id.value) return
   problem.value = null
   void focus('[data-transcribe]')
 }
@@ -199,7 +200,7 @@ defineExpose({ write })
         <p class="prks-status prks-status--danger">{{ t('pictures.text.changed') }}</p>
         <blockquote class="page-text__other" dir="auto">{{ clash.text || t('pictures.text.empty') }}</blockquote>
         <PrksButton size="sm" :busy="busy" @click="keepMine">{{ t('pictures.text.keepMine') }}</PrksButton>
-        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="drop">{{ t('pictures.text.takeTheirs') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="drop(id)">{{ t('pictures.text.takeTheirs') }}</PrksButton>
       </div>
       <p v-else-if="problem" :id="problemId" class="prks-status prks-status--danger" role="alert">{{ problem() }}</p>
       <div v-if="!clash" class="page-text__actions">
