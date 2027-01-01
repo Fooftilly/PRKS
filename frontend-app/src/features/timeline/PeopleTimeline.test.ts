@@ -115,6 +115,34 @@ describe('PeopleTimeline', () => {
     wrapper.unmount()
   })
 
+  it('keeps the answer of the first read when a later one fails', async () => {
+    const answers: ((value: typeof records | null) => void)[] = []
+    window.prksPeopleAndWorks = () => new Promise((resolve) => { answers.push(resolve) })
+    const wrapper = await open(['P-1'])
+    await wrapper.setProps({ people: ['P-2'] })
+    await wrapper.setProps({ people: ['P-1'] })
+    expect(answers).toHaveLength(3)
+    answers[2]!(null)
+    await flushPromises()
+    answers[1]!(records)
+    await flushPromises()
+    answers[0]!({ people: [], works: [] })
+    await flushPromises()
+    expect([wrapper.find('.timeline__mark').exists(), wrapper.find('[data-timeline-retry]').exists()]).toEqual([true, false])
+    wrapper.unmount()
+  })
+
+  it('reads again when it gets a person that it does not know', async () => {
+    const read = vi.fn(async () => records)
+    window.prksPeopleAndWorks = read
+    const wrapper = await open(['P-1'])
+    await wrapper.setProps({ people: ['P-2'] })
+    expect(read).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ people: ['P-9'] })
+    expect(read).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('says that the timeline can be out of date when it cannot read again', async () => {
     let tell = (_event?: unknown) => {}
     window.prksPeopleAndWorks = async () => records

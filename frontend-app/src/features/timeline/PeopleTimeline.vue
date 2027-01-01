@@ -34,7 +34,8 @@ const scroller = ref<HTMLElement | null>(null)
 
 const records = shallowRef<{ people: Record<string, unknown>[]; works: Record<string, unknown>[] } | null>(null)
 const failed = ref(false)
-let reading = 0
+/** The newest read that began, and the newest one that answered. */
+let [reading, answered] = [0, 0]
 
 async function read(): Promise<void> {
   const own = ++reading
@@ -45,11 +46,12 @@ async function read(): Promise<void> {
   } catch {
     // The message says it.
   }
-  if (own !== reading) return
-  if (answer) {
+  if (answer && own > answered) {
+    answered = own
+    failed.value = false
     closeTip()
     records.value = answer
-  } else failed.value = true
+  } else if (own === reading) failed.value = !answer
 }
 onMounted(read)
 useConnected(() => void read())
@@ -63,7 +65,10 @@ const stopHearing = window.prksSync?.subscribe?.((event) => {
   if (!op || op.entity_type === 'person' || op.entity_type === 'work') readSoon()
 })
 onBeforeUnmount(() => stopHearing?.())
-watch(() => [...props.people, ...props.works ?? []].join(), (now, before) => { if (now.length > before.length) void read() })
+watch(() => [props.people, props.works ?? []].join(), () => {
+  const held = records.value && new Set([...records.value.people, ...records.value.works].map((row) => String(row.id)))
+  if (!held || [...props.people, ...props.works ?? []].some((one) => !held.has(one))) void read()
+})
 
 const sort = ref<TimelineSort>('birth')
 const table = ref(false)
