@@ -168,12 +168,19 @@ class PinTests(ServerApiTestCase):
         self.assertEqual(self.ok(self.get("/api/pins")), mine)
 
     def test_another_library_neither_reads_nor_changes_them(self) -> None:
-        self.pin("work", self.work)
+        project = self.ok(self.send("POST", "/api/projects", {"title": "Thesis"}), 201)["id"]
+        self.ok(self.send("PATCH", f"/api/projects/{project}", {"base_revision": 0, "symbol": "map"}))
+        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {"color": "green"}))
+        records = (("work", self.work), ("folder", self.folder), ("project", project))
+        for kind, record in records:
+            self.pin(kind, record)
         mine = self.ok(self.get("/api/pins"))
+        self.assertEqual([(row["color"], row["symbol"]) for row in mine["pins"]], [("", ""), ("green", ""), ("", "map")])
         foreign = provision_actor(self.db).context
         assert foreign.user_id is not None
         self.assertEqual(pins.listed(self.db, foreign), _nothing(foreign.user_id))
-        theirs = pins.update(self.db, foreign, foreign.user_id, [{"key": "k", "type": "work", "id": self.work, "pinned": True}])
+        theirs = pins.update(self.db, foreign, foreign.user_id, [
+            {"key": kind, "type": kind, "id": record, "pinned": True} for kind, record in records])
         self.assertEqual(theirs["pins"], [])
         self.assertEqual(self.ok(self.get("/api/pins")), mine)
 

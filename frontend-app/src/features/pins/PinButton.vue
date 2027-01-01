@@ -14,7 +14,7 @@ const pin = computed((): Pin => ({ type: props.type, id: props.id, title: props.
 const isPinned = computed(() => pinned.value.some((other) => samePin(other, pin.value)))
 
 watch([pin, isPinned], () => {
-  if (isPinned.value && props.title) window.prksPins?.named(pin.value)
+  if (isPinned.value && props.title) window.prksPins?.changed(pin.value)
 }, { immediate: true })
 
 function toggle(): void {

@@ -65,8 +65,8 @@ export interface OwnPins {
   pin(pin: Pin): boolean
   unpin(pin: Pin): void
   move(pin: Pin, before: PinPlace | null): void
-  /** A page shows the name and the look that the record has now. */
-  named(pin: Pin): void
+  /** The name or the look that the record has now, also when its page is closed. */
+  changed(place: PinPlace & Partial<Pin>): void
   /** One text for each change that only this browser holds. */
   unsent(): string[]
   /** The same changes in words. */
@@ -215,8 +215,9 @@ export function registerPins(target: Window): () => void {
       again = true
       if (sent.length) write({ ...now, pins: allApplied(now.pins, sent) })
     } else if (answer.changed_at >= now.changedAt) {
+      const here = allApplied(now.pins, changes())
       write({
-        pins: answer.pins.map((pin) => edited(pin) ? now.pins.find((row) => samePin(row, pin)) ?? pin : pin),
+        pins: answer.pins.map((pin) => edited(pin) ? here.find((row) => samePin(row, pin)) ?? pin : pin),
         changedAt: answer.changed_at,
       })
     }
@@ -310,14 +311,15 @@ export function registerPins(target: Window): () => void {
     move(pin, before) {
       change({ ...shown(pin), pinned: true, before })
     },
-    named(pin) {
+    changed(place) {
       const held = read()
-      const old = view().find((row) => samePin(row, pin))
-      if (old && !sameShown(old, pin)) {
+      const old = view().find((row) => samePin(row, place))
+      const pin = old && shown({ ...old, ...place })
+      if (old && pin && !sameShown(old, pin)) {
         for (const { name, change: waits } of readChanges()) {
-          if (samePin(waits, pin)) keepChange(name, { ...waits, ...shown(pin) })
+          if (samePin(waits, pin)) keepChange(name, { ...waits, ...pin })
         }
-        write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? shown(pin) : row) })
+        write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? pin : row) })
       }
     },
     unsent: () => changes().map((waits) => JSON.stringify(waits)),

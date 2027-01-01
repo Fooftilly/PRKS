@@ -358,6 +358,15 @@ describe('the pin beside a title', () => {
     wrapper.unmount()
   })
 
+  it('keeps the new look of a record that is pinned before the server has it', async () => {
+    queue = [{ operation: 'SET_FOLDER_FIELD', entity_id: 'F-8', status: 'pending' }]
+    server = { ...server, pins: [...server.pins, place('folder', 'F-8', 'Ports')], changed_at: at(2) }
+    own().pin({ ...place('folder', 'F-8', 'Ports'), color: 'green' })
+    await settled()
+    expect(own().unsent()).toEqual([])
+    expect(pinned.value.at(-1)).toEqual({ ...place('folder', 'F-8', 'Ports'), color: 'green' })
+  })
+
   it('draws no color or symbol that PRKS does not have', async () => {
     const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
     const held = JSON.parse(localStorage.getItem(name)!)
