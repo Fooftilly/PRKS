@@ -798,6 +798,17 @@ describe('places on a map', () => {
     expect([written('/links/')[1]!.method, pane.find('[data-place-target]').exists()]).toEqual(['DELETE', false])
   })
 
+  it('offers also the places that the server sends in a second part', async () => {
+    const place = (id: string) => ({ region_id: ID(id), name: `Place ${id}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 2 })
+    answer = ({ path, query }) => path === '/api/map-places' ? json({ places: query === 'offset=2' ? [place('D')] : [place('B'), place('C')], total: 3 }) : null
+    const picker = picks('Place D')
+    vi.stubGlobal('prksOpenResearchPicker', picker)
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-same]')
+    expect(picker.mock.calls[0]![0].items().map(({ label }) => label)).toEqual(['Place B', 'Place C', 'Place D'])
+  })
+
   it('says that two places are the same one, the equal name first', async () => {
     const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
     const far = { ...other, region_id: ID('C'), name: 'Harbour', title: 'Old map' }
