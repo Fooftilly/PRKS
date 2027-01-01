@@ -337,6 +337,21 @@ INSERT INTO prks.sync_tag_lifecycle (library_id, tag_id, state)
 SELECT %(library_id)s, id, 'active' FROM _entry WHERE kind = 'tag' AND added
 ON CONFLICT (tag_id) DO UPDATE SET state = 'active', target_tag_id = NULL, changed_at = now()
 """
+# The regions of the Library's own maps whose links changed, or whose place is on a map that came back.
+_CHANGED_PLACES: LiteralString = """
+SELECT r.id FROM prks.picture_regions r
+  JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+ WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM _entry m WHERE m.kind = 'work' AND m.added AND m.id = a.work_id)
+   AND (r.id = ANY (%(levelled)s)
+     OR EXISTS (SELECT 1 FROM prks.place_links l
+                  JOIN _entry e ON e.added AND e.id = coalesce(l.work_id, l.person_id, l.concept_id, l.project_id)
+                 WHERE l.library_id = r.library_id AND l.region_id = r.id)
+     OR EXISTS (SELECT 1 FROM prks.picture_regions o
+                  JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+                  JOIN _entry m ON m.kind = 'work' AND m.added AND m.id = b.work_id
+                 WHERE o.library_id = r.library_id AND o.place_id = r.place_id))
+"""
 _RAISE_REVISIONS: LiteralString = """
 WITH named AS (
   SELECT array_agg(id) AS ids FROM (
@@ -464,7 +479,8 @@ class _Rows:
         for rows in _ROWS:
             self.copy(rows, _ids(plan))
         self._scope.execute(_OLDER_LINKS)
-        map_places.level_links(self._scope)
+        levelled = list(map_places.level_links(self._scope))
+        map_places.renew(self._scope, [str(row["id"]) for row in self._scope.execute(_CHANGED_PLACES, {"levelled": levelled})])
         self.execute(sql.SQL(_RAISE_REVISIONS).format(s=self._schema))
         lists = self._scope.execute(_CHANGED_LISTS, {
             "folder": folder_rules.WORK_SCOPE_TYPE, "playlist": playlist_rules.WORK_SCOPE_TYPE,
