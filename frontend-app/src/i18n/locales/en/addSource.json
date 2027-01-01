@@ -108,7 +108,16 @@
       "noPdf": "There is no PDF of this item at {{site}}.",
       "notByProgram": "No program may download this PDF from {{site}}. You can download it yourself and give it to PRKS.",
       "notPublic": "{{site}} does not say that this item is in the public domain, so PRKS does not save its PDF.",
-      "issue": "This address is a whole periodical, not one document. To save one issue, open it at {{site}} and use its address."
+      "issue": "This address is a whole periodical, not one document. To save one issue, open it at {{site}} and use its address.",
+      "volume": "This record has several volumes or copies. To save one, open it at {{site}} and use its address.",
+      "members": "No program may download this PDF from {{site}}. Members of its libraries can download the whole PDF there; everybody else gets single pages. If you have the PDF, give it to PRKS.",
+      "searchOnly": "{{site}} lets you search in this volume but not read it, so there is no PDF to save."
+    },
+    "view": {
+      "full": "Full view",
+      "us": "Full view only in the United States",
+      "notUs": "Full view only outside the United States",
+      "search": "Search only"
     }
   },
   "playsHere": "Videos of {{site}} play in PRKS.",

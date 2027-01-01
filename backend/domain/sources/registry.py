@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from backend.domain.sources import arxiv, gallica, internet_archive
+from backend.domain.sources import arxiv, gallica, hathitrust, internet_archive
 from backend.domain.sources.interface import Item, NotOffered, Source, Unavailable, Wait
 from backend.domain.works.identifiers import doi_key
 from backend.runtime import outbound, security_events
@@ -23,7 +23,8 @@ from backend.runtime.socket_deadline import certificate_refused
 
 LOGGER = logging.getLogger("prks.sources")
 
-SOURCES: dict[str, Source] = {source.id: source for source in (internet_archive.SOURCE, arxiv.SOURCE, gallica.SOURCE)}
+SOURCES: dict[str, Source] = {
+    source.id: source for source in (internet_archive.SOURCE, arxiv.SOURCE, gallica.SOURCE, hathitrust.SOURCE)}
 
 
 def _part(text: str) -> str:
@@ -48,7 +49,7 @@ def read_address(address: object) -> Optional[tuple[str, str]]:
     try:
         parsed = urlsplit(str(address or "").strip())
         host = (parsed.hostname or "").lower()
-        query = parse_qs(parsed.query, keep_blank_values=True)
+        query = parse_qs(parsed.query.replace(";", "&"), keep_blank_values=True)
     except ValueError:
         return None
     if parsed.scheme not in ("http", "https"):
