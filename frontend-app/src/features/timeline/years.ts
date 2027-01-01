@@ -1,3 +1,4 @@
+import { isoYear, readDate } from '../../domain/dates'
 import { t } from '../../i18n'
 
 /** A date as text holds it. `year` counts as a calendar does: 0 is 1 BC, -398 is 399 BC. */
@@ -9,10 +10,12 @@ export interface YearOf {
   readonly uncertain: boolean
 }
 
-const AROUND = /^(?:circa|around|about|approx\.?|ca?\.|~)\s*(?=[-\d])/i
-const FULL = /^(-?\d{1,5})-(\d{1,2})-(\d{1,2})$/
-/** A year or the first year of a range, with an era after it. */
-const YEAR = /^(-?\d{1,5})(?:\s*[-–—/]\s*\d{1,4})?(?:\s*(BCE|BC|CE|AD))?$/i
+/** The first date of a value, as the shared reader writes it. */
+const FIRST = /^\[?(-?\d{4})(?:-(\d{2})(?:-(\d{2}))?)?[?~%]?(?:$|\/|\.\.)/
+/** The year of the last date of a value. */
+const LAST = /(?:^|\/|\.\.)(-?\d{4})[^/.]*$/
+/** A day that the shared reader refuses: one that no calendar has, or one of a year with less than four digits. */
+const FULL = /^(-?\d{1,4})-(\d{1,2})-(\d{1,2})$/
 
 /** A text field can hold a day that no calendar has, as 1950-02-31. */
 function calendarDay(year: number, month: number, day: number): readonly [number, number] | null {
@@ -22,24 +25,20 @@ function calendarDay(year: number, month: number, day: number): readonly [number
   return days && day >= 1 && day <= days ? [month, day] : null
 }
 
-/** Null for no text, and for a text that names no single year, as "19th century". */
+/** Null for no text, and for a text that names no single year, as "19th century". Of a range it is the first year. */
 export function readYear(value: string): YearOf | null {
-  let text = value.trim()
-  const around = AROUND.test(text)
-  const asked = /\?$/.test(text)
-  text = text.replace(AROUND, '').replace(/\s*\?$/, '')
-  const full = FULL.exec(text)
-  const match = full ?? YEAR.exec(text)
-  if (!match) return null
-  let named = Number(match[1])
-  if (!full && /^bce?$/i.test(match[2] ?? '')) named = -Math.abs(named)
-  if (!named) return null
-  const year = named < 0 ? named + 1 : named
-  return {
-    year,
-    day: full ? calendarDay(year, Number(full[2]), Number(full[3])) : null,
-    uncertain: around || asked,
+  const date = readDate(value)
+  if (date) {
+    const first = date.first !== null && date.last !== null ? FIRST.exec(date.edtf) : null
+    if (!first || (date.kind === 'between' && LAST.exec(date.edtf)?.[1] !== first[1])) return null
+    const day = date.kind === 'date' && first[3] ? [Number(first[2]), Number(first[3])] as const : null
+    return { year: Number(first[1]), day, uncertain: date.approximate || date.uncertain }
   }
+  const full = FULL.exec(value.trim())
+  const named = Number(full?.[1])
+  if (!full || !named) return null
+  const year = isoYear(Math.abs(named), named < 0)
+  return { year, day: calendarDay(year, Number(full[2]), Number(full[3])), uncertain: false }
 }
 
 export function yearText(year: number): string {

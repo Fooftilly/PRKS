@@ -14,20 +14,21 @@ describe('readYear', () => {
     ['1974', 1974, false], ['1937-07-04', 1937, false], ['-428', -427, false], ['-384-03-15', -383, false],
     ['399 BCE', -398, false], ['400-350 BC', -399, false], ['950 CE', 950, false], ['1998-99', 1998, false],
     ['1739–1740', 1739, false], ['2020-05', 2020, false], ['c. 1844', 1844, true], ['ca. 350 BC', -349, true],
-    ['around 1844', 1844, true], ['1844?', 1844, true],
+    ['around 1844', 1844, true], ['1844?', 1844, true], ['1844~', 1844, true], ['12 May 1844', 1844, false], ['May 1844', 1844, false],
+    ['early 1844', 1844, false], ['1 May - 3 June 1844', 1844, false],
   ])('reads %s', (value, year, uncertain) => {
     expect(readYear(value)).toMatchObject({ year, uncertain })
   })
 
-  it.each(['', '0', '19th century', 'late period', 'spring 1900', '1844 or later'])('names no year for "%s"', (value) => {
+  it.each(['', '0', '19th century', 'late period', 'spring 1900', '1844 or later', 'since 1844', 'before 1844', 'between 1840 and 1844', '1840s', 'early 19th century'])('names no year for "%s"', (value) => {
     expect(readYear(value)).toBeNull()
   })
 
   it.each([
     ['1950-02-31', null], ['1950-13-01', null], ['1950-01-00', null], ['1950-00-10', null], ['1900-02-29', null],
-    ['2000-02-29', [2, 29]], ['1500-02-29', [2, 29]], ['1950-12-31', [12, 31]],
+    ['2000-02-29', [2, 29]], ['12 May 1844', [5, 12]], ['May 1844', null], ['1500-02-29', [2, 29]], ['1950-12-31', [12, 31]],
   ])('knows the day of %s only when the calendar has it', (value, day) => {
-    expect(readYear(value)).toMatchObject({ year: Number(value.slice(0, 4)), day })
+    expect(readYear(value)).toMatchObject({ year: Number(/\d{4}/.exec(value)![0]), day })
   })
 
   it('writes years before our era with their era', () => {
