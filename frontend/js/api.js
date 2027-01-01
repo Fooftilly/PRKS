@@ -493,7 +493,9 @@ async function fetchFoundNotes(query, options = {}) {
         const data = await prksParseJsonResponse(res, null, 'search', errorOwner);
         return Array.isArray(data?.notes) ? data.notes : [];
     } catch (e) {
-        if (!prksAbortFallback(e)) prksSetApiError('search', 'Search request failed.', '', errorOwner);
+        if (prksAbortFallback(e)) return [];
+        prksSetApiError('search', 'Search request failed.', '', errorOwner);
+        prksReportApiClientError('search');
         return [];
     }
 }

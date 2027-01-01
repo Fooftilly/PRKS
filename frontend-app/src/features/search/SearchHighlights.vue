@@ -14,8 +14,8 @@ import HighlightChip from '../work/HighlightChip.vue'
 import { highlightMeanings, meaningById } from '../work/highlight-meanings'
 
 /** The highlights and the saved Passages of the Library that hold the words of a search. */
-/** `search` can have bangs. */
-const props = defineProps<{ search: string; open: (row: Highlight, event: MouseEvent) => void }>()
+/** `search` can have bangs. `any`: it is a search in all fields. */
+const props = defineProps<{ search: string; any: boolean; open: (row: Highlight, event: MouseEvent) => void }>()
 /** How many the search finds with any meaning; null while that is not known. */
 const count = defineModel<number | null>('count', { required: true })
 
@@ -30,8 +30,8 @@ const limited = computed(() => {
 })
 const query = shallowRef<HighlightQuery | null>(null)
 watch(() => props.search, () => { meaning.value = '' }, { flush: 'sync' })
-watch([() => props.search, meaning], ([search, meaning]) => {
-  query.value = { scope: { kind: 'library' }, words: words.value, meaning, passages: true, ...(limited.value ? { search } : {}) }
+watch([() => props.search, () => props.any, meaning], ([search, any, meaning]) => {
+  query.value = { scope: { kind: 'library' }, words: words.value, meaning, passages: true, ...(limited.value ? { search, any } : {}) }
 }, { immediate: true })
 const { phase, visible, works, count: found, stored, hasMore, more, showMore, read } = useHighlights(query, ref(true))
 useConnected(() => void read())

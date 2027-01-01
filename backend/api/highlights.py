@@ -39,7 +39,7 @@ def highlight_list(req: Request) -> Response:
             raise ValueError("A filter is not valid.")
         found = highlights.highlights(
             *req.actor, where=scopes[0] if scopes else None, q=req.query_value("q"),
-            search=req.query_value("search"), meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
+            search=req.query_value("search"), any_mode=_whole(req, "any", 0, 0, 1) == 1, meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
             limit=_whole(req, "limit", highlights.DEFAULT_LIMIT, 1, highlights.MAX_LIMIT),
             offset=_whole(req, "offset", 0, 0))
     except QueryRefused as refused:
@@ -63,6 +63,8 @@ ROUTES = (
                 Param("search", description="In place of ``q``: the text of a search with its bangs, as for ``/api/search``. "
                                             "The highlights hold the words of ``!h``, else those of the text. The other "
                                             "parts limit the Works."),
+                Param("any", description="With ``search``: 1 is the mode ``any`` of ``/api/search``.",
+                      schema={"type": "integer", "minimum": 0, "maximum": 1, "default": 0}),
                 Param("meaning", description="The id of a meaning."),
                 Param("passages", description="1 adds the saved Passages. The Passage of a found highlight goes with its "
                                                 "highlight, and each other one is an entry of the type passage. "

@@ -2078,13 +2078,13 @@
     }
 
     function noteRows(notes) {
-        return notes.filter(function (note) { return note.kind === 'note'; }).slice(0, MAX_NOTES).map(function (note) {
+        return notes.filter(function (note) { return note && note.kind === 'note' && note.id; }).slice(0, MAX_NOTES).map(function (note) {
             return {
                 id: 'open-note-' + note.id,
                 kind: 'open',
                 entity: 'note',
                 entityId: note.id,
-                label: root.prksNoteName ? root.prksNoteName(note) : note.title,
+                label: root.prksNoteName ? root.prksNoteName({ title: note.title, excerpt: note.excerpt }) : note.title,
                 subtitle: '',
                 icon: 'notebook-pen',
                 hash: '#/notes/' + encodeURIComponent(note.id),

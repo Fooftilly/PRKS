@@ -11,6 +11,8 @@ export interface HighlightQuery {
   meaning: string
   /** The search with bangs that `words` come from, when it also says in which files. Only the server can read that. */
   search?: string
+  /** The mode of `search`: all fields. */
+  any?: boolean
   /** Also the saved Passages. */
   passages?: boolean
 }
@@ -28,9 +30,10 @@ function invalid(): PrksApiError {
   return new PrksApiError('The highlights could not be read.', 200, 'invalid_response')
 }
 
-async function fromServer({ scope, words, meaning, search, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+async function fromServer({ scope, words, meaning, search, any, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
   const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
   if (search) query.search = search
+  if (search && any) query.any = '1'
   else if (words) query.q = words
   if (meaning) query.meaning = meaning
   if (passages) query.passages = '1'

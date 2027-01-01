@@ -7403,6 +7403,18 @@
             "description": "In place of ``q``: the text of a search with its bangs, as for ``/api/search``. The highlights hold the words of ``!h``, else those of the text. The other parts limit the Works."
           },
           {
+            "name": "any",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "description": "With ``search``: 1 is the mode ``any`` of ``/api/search``."
+          },
+          {
             "name": "meaning",
             "in": "query",
             "required": false,
@@ -18003,6 +18015,15 @@
               "type": "string"
             },
             "description": "The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out."
+          },
+          {
+            "name": "any",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The mode of the search, as for ``/api/search``."
           }
         ],
         "responses": {
@@ -28613,9 +28634,14 @@
             "type": "string"
           },
           "text": {
-            "description": "The first line of the text that holds the most of the words, as written.",
+            "description": "The first line of the text that holds the most of the words, as written. Of a long line, a part with them.",
             "title": "Text",
             "type": "string"
+          },
+          "in_text": {
+            "description": "Whether the text holds any of them, and not only the title.",
+            "title": "In Text",
+            "type": "boolean"
           }
         },
         "required": [
@@ -28623,7 +28649,8 @@
           "id",
           "title",
           "excerpt",
-          "text"
+          "text",
+          "in_text"
         ],
         "type": "object"
       },

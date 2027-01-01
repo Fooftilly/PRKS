@@ -478,6 +478,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       role="tabpanel"
       :aria-labelledby="`${domId}-highlights`"
       :search="request.q"
+      :any="request.any"
       :open="intents.openHighlight"
     />
     <SearchNotes
@@ -488,6 +489,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       role="tabpanel"
       :aria-labelledby="`${domId}-notes`"
       :search="request.q"
+      :any="request.any"
     />
     <div
       v-if="submitted"

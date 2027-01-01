@@ -6,6 +6,7 @@ Note must hold it too; any other bang leaves the free Notes out.
 
 from __future__ import annotations
 
+import re
 from typing import Any, LiteralString
 
 from backend.db.database import Database
@@ -18,10 +19,12 @@ from backend.domain.search import bangs, queries, search_commands
 LIMIT = 200
 # As much of a text is searched for the line to show.
 _READ_CHARS = 200_000
+# A longer line is shown in parts, each of which starts with the end of the one before it.
 _LINE_CHARS = 4_000
+_SHARED_CHARS = queries.MAX_QUERY_CHARS
 
 _PAGE_SQL: LiteralString = bangs.PART + """, phrased AS MATERIALIZED (
-  SELECT phrase FROM part WHERE phrase IS NOT NULL
+  SELECT prks.phrase_patterns(p) AS phrase FROM unnest(%(every_phrase)s::text[]) AS p WHERE prks.phrase_patterns(p) IS NOT NULL
 ), found AS (
   SELECT 'note' AS kind, n.id, n.title, n.body, n.updated_at
   FROM prks.notes n
@@ -37,42 +40,52 @@ _PAGE_SQL: LiteralString = bangs.PART + """, phrased AS MATERIALIZED (
 ), page AS (
   SELECT *, count(*) OVER () AS total FROM found ORDER BY updated_at DESC, kind, id COLLATE "C" LIMIT %(limit)s
 )
-SELECT page.kind, page.id, page.title, left(page.body, %(excerpt)s) AS excerpt, page.total, coalesce(best.line, '') AS text
+SELECT page.kind, page.id, page.title, left(page.body, %(excerpt)s) AS excerpt, page.total, coalesce(best.line, '') AS text,
+       best.line IS NOT NULL OR EXISTS (
+         SELECT 1 FROM part WHERE CASE WHEN part.phrase IS NULL THEN prks.search_spellings(page.body) LIKE ANY (part.needle)
+                                       ELSE prks.search_phrase(page.body) LIKE ANY (part.phrase) END) AS in_text
 FROM page
 LEFT JOIN LATERAL (
-  SELECT left(l.line, %(line)s) AS line
+  SELECT piece.line
   FROM regexp_split_to_table(left(page.body, %(read)s), E'[\\r\\n]+') WITH ORDINALITY AS l (line, at)
+  CROSS JOIN LATERAL generate_series(1, greatest(length(l.line) - %(shared)s, 1), %(line)s - %(shared)s) AS start
+  CROSS JOIN LATERAL (SELECT substr(l.line, start, %(line)s) AS line) piece
   CROSS JOIN LATERAL (SELECT count(*) AS held FROM part
-                      WHERE prks.search_holds(prks.search_spellings(l.line), part.needle, part.tq, part.phrase)) words
+                      WHERE prks.search_holds(prks.search_spellings(piece.line), part.needle, part.tq, part.phrase)) words
   WHERE words.held > 0
-  ORDER BY words.held DESC, l.at
+  ORDER BY words.held DESC, l.at, start
   LIMIT 1
 ) best ON true
 ORDER BY page.updated_at DESC, page.kind, page.id COLLATE "C"
 """
 
 
-def _read(scope: LibraryScope, search: str) -> dict[str, Any]:
-    words, allowed = search_commands.part_of(scope, search, "notes")
+def _words(query: queries.Query) -> list[str]:
+    """All words of the query. A phrase does not hold the punctuation between its own."""
+    return query.words + [word for phrase in query.phrases for word in re.split(r"[\W_]+", phrase) if word]
+
+
+def _read(scope: LibraryScope, search: str, any_mode: bool) -> dict[str, Any]:
+    words, allowed = search_commands.part_of(scope, search, "notes", any_mode)
     parsed = bangs.parse(search)
     query = queries.parse_query(words)
     works = bangs.work_ids(scope, [bangs.Clause("notes", words)]) if query.tokens else set()
-    everywhere = words if words == parsed.text else f"{parsed.text} {words}".strip()
+    everywhere = queries.parse_query(words if words == parsed.text else f"{parsed.text} {words}".strip())
     only_notes = all(clause.kind == "notes" for clause in parsed.clauses)
     rows = scope.execute(_PAGE_SQL, {
-        "words": query.words, "phrases": queries.parse_query(everywhere).phrases,
-        "notes": index.search(scope, everywhere) if only_notes else [],
+        "words": query.words, "phrases": query.phrases, "every_phrase": everywhere.phrases,
+        "notes": index.with_words(scope, _words(everywhere)) if only_notes else [],
         "works": sorted(works if allowed is None else works & allowed),
-        "limit": LIMIT, "excerpt": EXCERPT_CHARS, "line": _LINE_CHARS, "read": _READ_CHARS,
+        "limit": LIMIT, "excerpt": EXCERPT_CHARS, "line": _LINE_CHARS, "shared": _SHARED_CHARS, "read": _READ_CHARS,
     }).fetchall()
     return {"total": int(rows[0]["total"]) if rows else 0,
-            "notes": [{name: row[name] for name in ("kind", "id", "title", "excerpt", "text")} for row in rows]}
+            "notes": [{name: row[name] for name in ("kind", "id", "title", "excerpt", "text", "in_text")} for row in rows]}
 
 
-def found_notes(db: Database, ctx: RequestContext, search: str) -> dict[str, Any]:
+def found_notes(db: Database, ctx: RequestContext, search: str, any_mode: bool = False) -> dict[str, Any]:
     """The first :data:`LIMIT` notes of a search with bangs, the one changed last first, and how many there are.
 
     Raises :class:`~backend.domain.search.queries.QueryRefused` for a search past a limit.
     """
     queries.split_query(search)
-    return library_query(db, ctx, lambda scope: _read(scope, search))
+    return library_query(db, ctx, lambda scope: _read(scope, search, any_mode))

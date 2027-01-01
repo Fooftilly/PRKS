@@ -57,7 +57,7 @@ def found_notes(req: Request) -> Response:
     from backend.domain.search import found_notes, queries
 
     try:
-        data = found_notes.found_notes(*req.actor, req.query_value("q"))
+        data = found_notes.found_notes(*req.actor, req.query_value("q"), req.query_value("any") in _ANY_ON)
     except queries.QueryRefused as refused:
         return json_response(req, 400, {"error": str(refused), "code": refused.code})
     return json_response(req, 200, dump_response(FoundNotes, data))
@@ -99,7 +99,7 @@ ROUTES = (
          400: error("The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).")},
         params=(_filter("q", "The text of a search with its bangs, as for ``/api/search``. The notes hold the words of "
                              "``!n``, else those of the text. The other parts limit the files, and leave the free "
-                             "Notes out."),))),
+                             "Notes out."), _filter("any", "The mode of the search, as for ``/api/search``.")))),
     route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, outcome=Outcome.UNPROTECTED, contract=Operation(
         "queuePdfTextRebuild", "Queue the rebuild of the PDF text index", "works",
         {200: ok(TextRebuildQueued, "Queued, or one already was; the counters are zero.")},

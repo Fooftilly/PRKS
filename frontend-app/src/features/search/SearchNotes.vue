@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
-import type { FoundNotes } from '../../api/generated/openapi'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -12,9 +11,10 @@ import { noteName } from '../notes/view'
 import { textToFindIn } from './bangs'
 import { textsToFind, type FoundPlace } from './found-place'
 import { foundExcerpt, matchParts } from './found-text'
+import { isFoundNotes, type FoundNotes } from './found-notes'
 
-/** The free Notes and the notes of files that hold the words of a search. `search` can have bangs. */
-const props = defineProps<{ search: string }>()
+/** The free Notes and the notes of files that hold the words of a search. `search` can have bangs. `any`: it is a search in all fields. */
+const props = defineProps<{ search: string; any: boolean }>()
 /** How many the search finds; null while that is not known. */
 const count = defineModel<number | null>('count', { required: true })
 
@@ -29,9 +29,9 @@ async function read(): Promise<void> {
   reading?.abort()
   const mine = (reading = new AbortController())
   try {
-    const answer = await prksApiRequest('/api/search/notes', { query: { q: props.search }, signal: mine.signal }) as FoundNotes | null
+    const answer = await prksApiRequest('/api/search/notes', { query: { q: props.search, ...(props.any ? { any: '1' } : {}) }, signal: mine.signal })
     if (reading !== mine) return
-    if (!Array.isArray(answer?.notes)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
+    if (!isFoundNotes(answer)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
     found.value = answer
     count.value = answer.total
     phase.value = 'ready'
@@ -44,7 +44,7 @@ async function read(): Promise<void> {
   }
 }
 
-watch(() => props.search, () => {
+watch([() => props.search, () => props.any], () => {
   phase.value = 'loading'
   count.value = null
   drawn.value = STEP
@@ -68,9 +68,9 @@ const rows = computed(() => found.value.notes.slice(0, drawn.value).map((row) =>
     href: `#/${free ? 'notes' : 'works'}/${encodeURIComponent(row.id)}`,
     icon: free ? 'notebook-pen' : 'file-text',
     kind: t(free ? 'search.notes.free' : 'search.notes.file'),
-    title: matchParts((free ? noteName(row) : row.title) || t('common.untitled'), words.value),
+    title: matchParts((free ? noteName({ title: row.title, excerpt: row.excerpt }) : row.title) || t('common.untitled'), words.value),
     text: foundExcerpt(text, words.value, 280),
-    place: row.text ? JSON.stringify({ ownerId: row.id, field: 'notes', texts: textsToFind(words.value) } satisfies FoundPlace) : undefined,
+    place: row.in_text ? JSON.stringify({ ownerId: row.id, field: 'notes', texts: textsToFind(words.value) } satisfies FoundPlace) : undefined,
   }
 }))
 

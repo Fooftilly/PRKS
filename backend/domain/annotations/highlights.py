@@ -183,7 +183,7 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional
 
 
 def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, str]] = None, q: str = "",
-               search: str = "", meaning: str = "", passages: bool = False, limit: int = DEFAULT_LIMIT,
+               search: str = "", any_mode: bool = False, meaning: str = "", passages: bool = False, limit: int = DEFAULT_LIMIT,
                offset: int = 0) -> dict[str, Any]:
     """One part of the highlights in ``where`` (a field of :data:`_SCOPES` and its id), with the total count.
 
@@ -192,6 +192,7 @@ def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, 
 
     ``search`` stands for ``q``: the text of a search with its bangs, which say
     what the highlights hold (``!h``, else the text) and which Works they are in.
+    ``any_mode`` is its mode, as in ``search_commands.search``.
 
     An unknown record has no highlights. Raises ``search.queries.QueryRefused``
     for a search past a limit.
@@ -199,7 +200,7 @@ def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, 
     queries.split_query(search)
 
     def read(scope: LibraryScope) -> dict[str, Any]:
-        words, among = search_commands.part_of(scope, search, "highlights") if search.strip() else (q, None)
+        words, among = search_commands.part_of(scope, search, "highlights", any_mode) if search.strip() else (q, None)
         asked = queries.parse_query(words) if words.strip() or search.strip() else None
         return _read(scope, where, asked, meaning, passages, limit, offset, among)
 

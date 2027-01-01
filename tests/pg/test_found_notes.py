@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from unittest import mock
 from urllib.parse import quote
 
+from backend.domain.annotations import highlights
 from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import library_command
+from backend.domain.identity.library_scope import library_command, library_query
+from backend.domain.identity.request_context import RequestContext
 from backend.domain.notes import notes
-from backend.domain.search import found_notes, search_commands
+from backend.domain.search import bangs, found_notes, search_commands, text
+from backend.domain.search.queries import QueryRefused
 from backend.domain.works import work_commands
 from tests.pg import test_highlights
 from tests.pg.test_highlights import HighlightTestCase, mark
@@ -17,19 +21,19 @@ from tests.pg.test_search_fields import SearchFieldsTestCase
 
 
 class FoundNotesTests(SearchFieldsTestCase):
-    def note(self, title: str, text: str) -> str:
+    def note(self, title: str, written: str) -> str:
         note_id = "N-" + uuid.uuid4().hex.upper()
         library_command(self.db, self.ctx, Capability.EDIT_LIBRARY,
-                        lambda scope: notes.create(scope, note_id, {"title": title, "text": text}))
+                        lambda scope: notes.create(scope, note_id, {"title": title, "text": written}))
         return note_id
 
-    def file(self, title: str, text: str, **fields: Any) -> str:
+    def file(self, title: str, written: str, **fields: Any) -> str:
         work = self.work(title, **fields)
-        work_commands.update_metadata(self.db, self.ctx, work, {"text_content": text})
+        work_commands.update_metadata(self.db, self.ctx, work, {"text_content": written})
         return work
 
-    def read(self, search: str) -> dict[str, Any]:
-        return found_notes.found_notes(self.db, self.ctx, search)
+    def read(self, search: str, any_mode: bool = False) -> dict[str, Any]:
+        return found_notes.found_notes(self.db, self.ctx, search, any_mode)
 
     def check(self, cases: dict[str, list[str]]) -> None:
         for search, wanted in cases.items():
@@ -51,6 +55,49 @@ class FoundNotesTests(SearchFieldsTestCase):
         self.assertEqual((row["kind"], row["title"], row["text"]), ("note", "", "The moon and the SEA"))
         self.note("Only the title says ebb", "Other text")
         self.assertEqual([row["text"] for row in self.read("!n ebb")["notes"]], [""])
+
+    def test_a_row_shows_words_of_the_notes_and_not_of_the_text_before_them(self) -> None:
+        self.note("", "blue sky\nthe tide")
+        self.assertEqual([row["text"] for row in self.read('"blue sky" !n tide')["notes"]], ["the tide"])
+
+    def test_a_long_line_is_shown_where_the_words_are(self) -> None:
+        for before in (3_600, 3_996, 5_000, 12_345):
+            with self.subTest(before=before):
+                note = self.note("", "x" * before + " high tide")
+                (row,) = [row for row in self.read('!n "high tide"')["notes"] if row["id"] == note]
+                self.assertIn("high tide", row["text"])
+                self.assertLessEqual(len(row["text"]), 4_000)
+
+    def test_a_row_says_whether_the_text_holds_a_word(self) -> None:
+        self.note("Ebb", "Other text")
+        self.note("", "high\ntide")
+        self.assertEqual([(row["text"], row["in_text"]) for row in self.read("!n ebb")["notes"]], [("", False)])
+        self.assertEqual([(row["text"], row["in_text"]) for row in self.read('!n "high tide"')["notes"]], [("", True)])
+        self.assertEqual([row["in_text"] for row in self.read("!n tide")["notes"]], [True])
+
+    def test_a_phrase_with_punctuation_finds_both_kinds(self) -> None:
+        free = self.note("", "The sea moon")
+        file = self.file("Shores", "sea moon")
+        self.note("", "moon and sea")
+        self.check({'!n "sea,moon"': [file, free], '"sea, moon"': [file, free]})
+
+    def test_the_text_before_finds_files_in_the_mode_of_the_search(self) -> None:
+        in_text = self.file("Shores", "tide")
+        in_title = self.file("Ocean", "tide")
+        with mock.patch.object(text, "file_text_matches", return_value={in_text: "pdf_text"}):
+            for any_mode, wanted in ((True, [in_title, in_text]), (False, [in_title])):
+                with self.subTest(any_mode=any_mode):
+                    self.assertEqual([row["id"] for row in self.read("ocean !n tide", any_mode)["notes"]], wanted)
+                    files = search_commands.search(self.db, self.ctx, q="ocean !n tide", any_mode=any_mode)
+                    self.assertEqual({row["id"] for row in files}, set(wanted))
+
+    def test_more_bangs_than_a_search_can_have_are_refused(self) -> None:
+        self.read("!n a " * bangs.MAX_CLAUSES)
+        for kind in ("n", "h"):
+            with self.subTest(kind=kind), self.assertRaises(QueryRefused):
+                self.read(f"!{kind} a " * (bangs.MAX_CLAUSES + 1))
+        with self.assertRaises(QueryRefused):
+            highlights.highlights(self.db, self.ctx, search="!h a " * (bangs.MAX_CLAUSES + 1))
 
     def test_other_parts_of_the_search_limit_the_files_and_leave_free_notes_out(self) -> None:
         file = self.file("Shores", "the gap", author_text="Nagel")
@@ -109,6 +156,11 @@ class HighlightBangTests(HighlightTestCase):
         self.refused(400, "INVALID_FILTER", "GET", "/api/highlights?q=a&search=b")
 
     def test_another_library_has_none_of_them(self) -> None:
-        self.work("Bats", mark(contents="Nagel"))
+        work = self.work("Bats", mark(contents="Nagel"))
         other = self.other_actor().context
         self.assertEqual(search_commands.search(self.db, other, q="!h nagel", any_mode=True), [])
+
+        def works(context: RequestContext) -> set[str]:
+            return library_query(self.db, context, lambda scope: highlights.work_ids_with(scope, "nagel"))
+
+        self.assertEqual((works(self.ctx), works(other)), ({work}, set()))

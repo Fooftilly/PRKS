@@ -5823,6 +5823,11 @@ export interface components {
              */
             id: string;
             /**
+             * In Text
+             * @description Whether the text holds any of them, and not only the title.
+             */
+            in_text: boolean;
+            /**
              * Kind
              * @description ``note``: a free Note. ``work``: the notes of a file.
              * @enum {string}
@@ -5830,7 +5835,7 @@ export interface components {
             kind: "note" | "work";
             /**
              * Text
-             * @description The first line of the text that holds the most of the words, as written.
+             * @description The first line of the text that holds the most of the words, as written. Of a long line, a part with them.
              */
             text: string;
             /**
@@ -17483,6 +17488,8 @@ export interface operations {
     listHighlights: {
         parameters: {
             query?: {
+                /** @description With ``search``: 1 is the mode ``any`` of ``/api/search``. */
+                any?: number;
                 /** @description Only the Works in this Folder, without the Folders inside it. */
                 folder_id?: string;
                 limit?: number;
@@ -23300,6 +23307,8 @@ export interface operations {
     searchNotes: {
         parameters: {
             query?: {
+                /** @description The mode of the search, as for ``/api/search``. */
+                any?: string;
                 /** @description The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out. */
                 q?: string;
             };

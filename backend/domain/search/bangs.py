@@ -251,10 +251,15 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
     return {str(row["work_id"]) for row in rows}
 
 
-def work_ids(scope: LibraryScope, clauses: list[Clause]) -> set[str]:
-    """The Works that hold every clause; ``clauses`` is not empty."""
+def check_number(clauses: list[Clause]) -> None:
+    """Raises :class:`~backend.domain.search.queries.QueryRefused` for more clauses than a search can have."""
     if len(clauses) > MAX_CLAUSES:
         raise queries.QueryRefused(f"The search has more than {MAX_CLAUSES} limits.", "QUERY_TOO_COMPLEX")
+
+
+def work_ids(scope: LibraryScope, clauses: list[Clause]) -> set[str]:
+    """The Works that hold every clause; ``clauses`` is not empty."""
+    check_number(clauses)
     groups: dict[str, set[str]] = {}
     for at, clause in enumerate(clauses):
         group = clause.kind if clause.kind in SINGLE else str(at)

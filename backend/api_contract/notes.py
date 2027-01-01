@@ -38,7 +38,9 @@ class FoundNote(BaseModel):
     id: str = Field(description="The Note, or the Work whose notes they are.")
     title: str = Field(description="Empty for a Note or a Work without a title.")
     excerpt: str = Field(description="The start of the text, as written.")
-    text: str = Field(description="The first line of the text that holds the most of the words, as written.")
+    text: str = Field(description="The first line of the text that holds the most of the words, as written. "
+                                  "Of a long line, a part with them.")
+    in_text: bool = Field(description="Whether the text holds any of them, and not only the title.")
 
 
 class FoundNotes(BaseModel):

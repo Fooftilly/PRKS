@@ -7,12 +7,12 @@ const request = vi.hoisted(() => vi.fn())
 vi.mock('../../api/http', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api/http')>()), prksApiRequest: request }))
 import SearchNotes from './SearchNotes.vue'
 
-const note = (id: string, more: object = {}) => ({ kind: 'note', id, title: `Title ${id}`, excerpt: 'Start', text: 'The sand moves', ...more })
+const note = (id: string, more: object = {}) => ({ kind: 'note', id, title: `Title ${id}`, excerpt: 'Start', text: 'The sand moves', in_text: true, ...more })
 let page: VueWrapper | null = null
 const count = vi.fn()
 
-async function open(search = '!n sand') {
-  page = mount(SearchNotes, { props: { search, count: null, 'onUpdate:count': count } })
+async function open(search = '!n sand', any = false) {
+  page = mount(SearchNotes, { props: { search, any, count: null, 'onUpdate:count': count } })
   await flushPromises()
   return page
 }
@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { page?.unmount(); page = null })
 
 it('shows both kinds with the words marked, and the link opens the note there', async () => {
-  request.mockResolvedValue({ total: 2, notes: [note('N-1'), note('W-1', { kind: 'work', title: 'Sand dunes', text: '' })] })
+  request.mockResolvedValue({ total: 2, notes: [note('N-1'), note('W-1', { kind: 'work', title: 'Sand dunes', text: '', in_text: false })] })
   const wrapper = await open()
   expect(request.mock.calls[0]).toMatchObject(['/api/search/notes', { query: { q: '!n sand' } }])
   expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual(['#/notes/N-1', '#/works/W-1'])
@@ -33,6 +33,26 @@ it('shows both kinds with the words marked, and the link opens the note there', 
   expect(JSON.parse(places[0]!)).toMatchObject({ ownerId: 'N-1', field: 'notes', texts: expect.arrayContaining(['sand']) })
   expect(places[1]).toBeUndefined()
   expect(count).toHaveBeenLastCalledWith(2)
+})
+
+it('names a note by the start of its text, and opens Find also without a line to show', async () => {
+  window.prksNoteName = (each) => each.title || (each.text ?? each.excerpt ?? '')
+  request.mockResolvedValue({ total: 1, notes: [note('N-1', { title: '', excerpt: 'Meeting notes', text: '' })] })
+  const wrapper = await open('!n "sand moves"', true)
+  expect(request.mock.calls[0]![1]).toMatchObject({ query: { any: '1' } })
+  expect(wrapper.get('.search-note__title').text()).toBe('Meeting notes')
+  expect(wrapper.get('li').attributes('data-prks-found')).toBeDefined()
+  await wrapper.setProps({ any: false })
+  await flushPromises()
+  expect(request.mock.calls[1]![1].query).toEqual({ q: '!n "sand moves"' })
+  delete window.prksNoteName
+})
+
+it.each([{ total: 1, notes: [null] }, { total: '1', notes: [] }, { total: 0, notes: [note('N-1')] }, { total: 1, notes: [note('N-1', { kind: 'x' })] }, null])('refuses a bad answer: %j', async (answer) => {
+  request.mockResolvedValue(answer)
+  const wrapper = await open()
+  expect(wrapper.text()).toContain('could not be searched')
+  expect(count.mock.calls.flat().filter((each) => each !== null)).toEqual([])
 })
 
 it('draws the rows in steps and says when the server has more', async () => {
