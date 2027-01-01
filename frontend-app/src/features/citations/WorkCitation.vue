@@ -78,6 +78,8 @@ const CHANGES_CITATION = /^SET_WORK_|PERSON/
 const stopFollowing = window.prksSync?.subscribe?.((event) => {
   if (!CHANGES_CITATION.test(String(acknowledgedOperation(event) ?? ''))) return
   loaded = ''
+  resetFeedback()
+  controller?.abort()
   void load()
 })
 
