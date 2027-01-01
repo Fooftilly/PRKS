@@ -2369,6 +2369,7 @@ export interface MessageParams {
   'pictures.frames': { count: number }
   'pictures.fullSize': { zoom: string | number }
   'pictures.fullSizeTitle': never
+  'pictures.kept': never
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
@@ -2388,6 +2389,7 @@ export interface MessageParams {
   'pictures.refused': { name: string | number; reason: string | number }
   'pictures.sending': { count: string | number; number: string | number }
   'pictures.short': { count: number }
+  'pictures.tooMany': { count: number }
   'pictures.toolbar': never
   'pictures.turnLeft': never
   'pictures.turnRight': never

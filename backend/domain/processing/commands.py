@@ -154,7 +154,7 @@ def delete(db: Database, ctx: RequestContext, item_id: str, revision: Optional[i
 
 def import_one(db: Database, ctx: RequestContext, storage: StorageBackend, item_id: str,
                chosen: imports.Chosen = imports.Chosen()) -> imports.Imported:
-    ids = imports.NewIds.mint(len(chosen.new_people), len(chosen.page_item_ids))
+    ids = imports.NewIds.mint(len(chosen.new_people), len(chosen.page_items))
     return _command(db, ctx, lambda scope: imports.import_item(scope, storage, item_id, ids, chosen),
                     serializable=True)
 

@@ -175,8 +175,8 @@ def _for_screen(picture: Picture) -> Picture:
     ImageOps.exif_transpose(picture, in_place=True)
     if picture.mode.startswith("I;16") or picture.mode in ("I", "F"):
         low, high = cast(tuple[float, float], picture.getextrema())
-        scale = 255 / 65535 if 255 < high <= 65535 else 255 / max(high - low, 1)
-        base = 0 if high <= 65535 else low
+        whole = 255 < high <= 65535
+        scale, base = (255 / 65535, 0) if whole else (255 / max(high - low, 1), low)
         return picture.convert("F").point(lambda value: value * scale - base * scale).convert("RGB")
     if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
         clear = picture.convert("RGBA")

@@ -31,18 +31,15 @@ JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
-_COUNT_SQL: LiteralString = """
-SELECT count(*) AS n FROM prks.picture_pages p
+_ROOM_SQL: LiteralString = """
+SELECT count(*) AS n, coalesce(max(p.position) + 1, 0) AS position FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 """
 # clock_timestamp(), because the Work is locked by now: of two writes, the later one has the later time.
 _ADD_SQL: LiteralString = """
 INSERT INTO prks.picture_pages (library_id, asset_id, position, name, updated_at)
-SELECT %(library_id)s, %(asset_id)s, coalesce(max(p.position) + 1, 0), %(name)s, clock_timestamp()
-FROM prks.picture_pages p
-JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
-WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+VALUES (%(library_id)s, %(asset_id)s, %(position)s, %(name)s, clock_timestamp())
 """
 _PLACE_SQL: LiteralString = """
 UPDATE prks.picture_pages p SET position = wanted.position, turn = wanted.turn, updated_at = clock_timestamp()
@@ -124,15 +121,15 @@ def cover(db: Database, ctx: RequestContext, work_id: str) -> Optional[tuple[str
     return library_query(db, ctx, read)
 
 
-def full(scope: LibraryScope, manifestation_id: str) -> bool:
-    """Whether the source has no room for another page. The caller holds the Work."""
-    row = scope.execute(_COUNT_SQL, {"manifestation_id": manifestation_id}).fetchone()
-    return row is not None and row["n"] >= PAGES_MAX
+def room(scope: LibraryScope, manifestation_id: str, more: int) -> Optional[int]:
+    """The position of the first of ``more`` new pages, or None when they are too many. The caller holds the Work."""
+    (row,) = scope.execute(_ROOM_SQL, {"manifestation_id": manifestation_id})
+    return None if row["n"] + more > PAGES_MAX else int(row["position"])
 
 
-def add_page(scope: LibraryScope, manifestation_id: str, asset_id: str, name: str) -> None:
-    """Make the new Asset the last page. The caller holds the Work, or has just made it."""
-    scope.execute(_ADD_SQL, {"manifestation_id": manifestation_id, "asset_id": asset_id, "name": name})
+def add_page(scope: LibraryScope, asset_id: str, position: int, name: str) -> None:
+    """Make the new Asset a page. The caller holds the Work, or has just made it."""
+    scope.execute(_ADD_SQL, {"asset_id": asset_id, "position": position, "name": name})
 
 
 def _arrangement(value: Any, what: str) -> list[tuple[str, int]]:

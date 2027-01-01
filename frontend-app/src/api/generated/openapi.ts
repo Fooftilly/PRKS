@@ -9320,11 +9320,11 @@ export interface components {
              */
             new_people?: components["schemas"]["ProcessingNewPerson"][];
             /**
-             * Page Item Ids
+             * Page Items
              * @description Items whose pictures follow the picture of this one as further pages, in this order. All of them are imported, or none.
              * @default []
              */
-            page_item_ids?: string[];
+            page_items?: components["schemas"]["ProcessingPageItem"][];
             /**
              * Person Ids
              * @description People the draft's roles must still credit; refused when a Person was deleted.
@@ -9635,6 +9635,16 @@ export interface components {
              * @default
              */
             last_name?: string;
+        };
+        /** @description An item whose picture becomes a further page. */
+        ProcessingPageItem: {
+            /** Id */
+            id: string;
+            /**
+             * Revision
+             * @description The revision the caller knows; refused when the item was edited since.
+             */
+            revision: number;
         };
         ProcessingSavedFrom: {
             /**
@@ -13024,6 +13034,7 @@ export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemU
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
 export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
 export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
+export type ProcessingPageItem = components['schemas']['ProcessingPageItem'];
 export type ProcessingSavedFrom = components['schemas']['ProcessingSavedFrom'];
 export type ProcessingSourceRequest = components['schemas']['ProcessingSourceRequest'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
@@ -21242,7 +21253,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside source (PROCESSING_NOT_A_PDF). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a further page that was edited (PROCESSING_PAGE_CHANGED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside source (PROCESSING_NOT_A_PDF). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

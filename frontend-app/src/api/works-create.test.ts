@@ -49,7 +49,7 @@ it('makes one Work of several pictures, in their order', async () => {
   const numbers: number[] = []
   await expect(createWorkFromPdf(files[0]!, keys(files[0]!), DRAFT, [], null, files.slice(1).map((file) => ({ file, keys: keys(file) })), (number) => { numbers.push(number) }))
     .resolves.toBe('W')
-  expect([bodies[0]!.page_item_ids, numbers]).toEqual([['I-2', 'I-3'], [1, 2, 3]])
+  expect([bodies[0]!.page_items, numbers]).toEqual([[{ id: 'I-2', revision: 0 }, { id: 'I-3', revision: 0 }], [1, 2, 3]])
 })
 
 describe('an upload that begins when the PDF is chosen', () => {
