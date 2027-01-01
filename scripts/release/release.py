@@ -182,7 +182,10 @@ def sbom_file(processor: str) -> str:
 
 def _tested_images(pairs: list[str]) -> dict[str, str]:
     """``PROCESSOR=DIGEST`` arguments, one for each processor of a release."""
-    images = dict(pair.partition("=")[::2] for pair in pairs)
+    images: dict[str, str] = {}
+    for pair in pairs:
+        processor, _, digest = pair.partition("=")
+        images[processor] = digest
     if sorted(images) != sorted(PROCESSORS) or len(pairs) != len(PROCESSORS):
         raise ReleaseError(f"a release needs one tested image for each of {', '.join(PROCESSORS)}, not {pairs}")
     for processor, digest in images.items():
