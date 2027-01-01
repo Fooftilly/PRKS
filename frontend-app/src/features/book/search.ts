@@ -140,5 +140,14 @@ export function useBookSearch() {
     running.value = false
   }
 
-  return { hits, running, words, find }
+  /** Finds as `find`. Null also when `wishes` changed or another search began meanwhile: the reader went on without it. */
+  async function findFirst(book: Book, wanted: readonly string[], wishes: () => number): Promise<Hit | null> {
+    const before = wishes()
+    const done = find(book, wanted)
+    const mine = turn
+    await done
+    return mine === turn && before === wishes() ? hits.value[0] ?? null : null
+  }
+
+  return { hits, running, words, find, findFirst }
 }

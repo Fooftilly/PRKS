@@ -34,6 +34,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
   let printed: PrintedPages | null = null
   let starts: number[] = []
   let turn = 0
+  let moves = 0
   let labels = 0
   let asked = 0
   const end = new AbortController()
@@ -136,6 +137,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     if (canMove(by)) void show({ section: number() + by, at: 0 }, atEnd)
   }
   function move(way: Move): void {
+    moves += 1
     if (opening.value || view.value?.move(way)) return
     const on = way === 'forward' || way === 'down'
     // An arrow that stays down would leave the section before the reader sees its end.
@@ -184,7 +186,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     section.value?.close()
   })
 
-  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, starts: () => starts, move, nextSection, canMove, toEnd, pageLabel, paged, printedPage }
+  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, wishes: () => turn + moves, starts: () => starts, move, nextSection, canMove, toEnd, pageLabel, paged, printedPage }
 }
 
 export type Reading = ReturnType<typeof useReading>
