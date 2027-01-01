@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import os
 import unittest
+import zipfile
+from xml.etree import ElementTree
 
 from tests.e2e.fixtures import seed_library
 from tests.e2e.harness import wait_for_async, AppServer, open_app_page, require_chromium
+from tests.narrowing import require
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -30,9 +33,45 @@ def tearDownModule():
 MAIN = ".prks-tile--main"
 
 
+def seed_project(storage_root):
+    """A Project with a question and one below it, a file, a passage and a Note."""
+    from backend.domain.identity.authorization import Capability
+    from backend.domain.identity.library_scope import library_command
+    from backend.domain.notes import notes
+    from backend.domain.passages import commands as passages
+    from backend.domain.projects import commands as projects
+    from backend.domain.works import work_commands
+    from backend.storage.config import StorageConfig
+    from backend.storage.objects import LocalFilesystemStorage
+    from tests.e2e.fixtures import current_context, open_library
+    from tests.request_keys import test_key
+
+    ids = seed_library(storage_root)
+    config = StorageConfig.for_testing(storage_root)
+    ctx, db = current_context(), open_library(config).database
+    storage = LocalFilesystemStorage.for_config(config)
+    asset = require(work_commands.detail(db, ctx, ids["work_a"]))["primary_asset_id"]
+    passage = passages.create(db, ctx, storage, {
+        "asset_id": asset, "base_document_version": require(passages.pages(db, ctx, storage, asset))["document_version"],
+        "page_index_start": 0, "page_index_end": 0, "quote": "The sea rises", "title": "Tides",
+        "geometry": [{"page_index": 0, "rects": [[40, 45, 120, 65]]}], "capture_method": "pdf_text",
+    }, test_key("POST /api/passages"))
+    note = "N-%032X" % 1
+    library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: notes.create(scope, note, {
+        "title": "Water marks", "text": "# What I saw\n\nSee [[work:%s|Old]].[^1]\n\n[^1]: By hand." % ids["work_b"]}))
+    project = projects.create(db, ctx, {"title": "Coast", "purpose": "Why it moves"}, test_key("POST /api/projects"))["id"]
+    asked = projects.create_question(db, ctx, project, {"statement": "How fast?"}, test_key("POST /api/projects/{id}/questions"))["id"]
+    projects.create_question(db, ctx, project, {"statement": "Since when?", "parent_question_id": asked}, test_key("POST /api/projects/{id}/questions"))
+    for kind, target, role in (
+        ("work", ids["work_b"], "supports"), ("passage", passage["id"], "supports"), ("note", note, "related"),
+    ):
+        projects.add_link(db, ctx, project, {"target": {"type": kind, "id": target}, "question_id": asked, "role": role})
+    return {**ids, "project": project}
+
+
 class ProjectsRouteSurfaceTests(unittest.TestCase):
-    def start(self):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, seed=seed_library):
+        server = AppServer(seed_fn=seed)
         self.addCleanup(server.stop_later)
         server.start()
         page, context, collector = open_app_page(
@@ -99,6 +138,42 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         wait_for_async(page, "async () => (await window.prksDurableOperationsOrNone()).length === 0")
         page.reload()
         expect(rows).to_have_count(2)
+
+    def test_a_whole_project_becomes_one_word_file(self):
+        server, page = self.start(seed_project)
+        page.evaluate("id => { prksNavigate('#/projects/' + id); }", server.ids["project"])
+        tool = page.locator(f"{MAIN} [data-prks-role='project-document']")
+        tool.click()
+        panel = page.locator("[data-notes-export]")
+        panel.get_by_text("Bibliography of the cited files (2)").wait_for()
+        with page.expect_download() as download:
+            panel.get_by_role("button", name="Save", exact=True).click()
+        self.assertEqual(download.value.suggested_filename, "Coast.docx")
+        with zipfile.ZipFile(download.value.path()) as archive:
+            body = ElementTree.fromstring(archive.read("word/document.xml"))
+            self.assertIn("By hand.", "".join(ElementTree.fromstring(archive.read("word/footnotes.xml")).itertext()))
+        word = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        lines = []
+        for paragraph in body.iter(f"{word}p"):
+            style = paragraph.find(f"{word}pPr/{word}pStyle")
+            lines.append(("" if style is None else style.get(f"{word}val"), "".join(t.text or "" for t in paragraph.iter(f"{word}t"))))
+        self.assertEqual([line for line in lines if (line[0] or "").startswith("Heading")], [
+            ("Heading1", "How fast?"), ("Heading2", "Water marks"), ("Heading3", "What I saw"), ("Heading2", "Since when?"),
+            ("Heading1", "Bibliography")])
+        text = "\n".join(line[1] for line in lines)
+        self.assertIn("The sea rises", text)
+        self.assertIn("See (E2E Related Work, n.d.).", text)
+        self.assertNotIn("[[", text)
+
+        page.keyboard.press("Escape")
+        panel.wait_for(state="hidden")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.context.set_offline(True)
+        tool.click()
+        panel.get_by_text("PRKS does not answer. The citations need a connection.").wait_for()
+        box = require(panel.bounding_box())
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], 390)
 
     def test_create_edit_link_and_delete_round_trip(self):
         server, page = self.start()

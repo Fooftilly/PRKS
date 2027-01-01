@@ -4,7 +4,7 @@ import { parseBangs } from './bangs'
 import { matchParts, type MatchPart } from './found-text'
 import type { SearchResultRow } from './types'
 
-type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription' | 'book' | 'text'>
+type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription' | 'book' | 'text' | 'highlights'>
 const LABELS: Record<Named, PlainMessageKey> = {
   journal: 'search.match.journal',
   tag: 'search.match.tag',
@@ -28,6 +28,7 @@ const PLACES: Record<Exclude<SearchMatch['field'], Named>, PlainMessageKey> = {
   transcription: 'search.match.transcription',
   book: 'search.match.book',
   text: 'search.match.text',
+  highlights: 'search.match.highlights',
 }
 
 /** Where the search found a file: a named field with its value, or a longer text without it. */
