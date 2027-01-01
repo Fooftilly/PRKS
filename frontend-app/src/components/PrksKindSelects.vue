@@ -12,9 +12,12 @@ const props = defineProps<{
 const format = defineModel<string>('format', { required: true })
 const type = defineModel<string>('type', { required: true })
 
-const known = (choices: readonly { value: string; label: string }[], counts: ReadonlyMap<string, number> | undefined, chosen: string) =>
-  choices.filter(({ value }) => !counts || counts.has(value) || value === chosen)
-    .map(({ value, label }) => ({ value, label: counts ? `${label} (${formatters().number(counts.get(value) ?? 0)})` : label }))
+function known(choices: readonly { value: string; label: string }[], counts: ReadonlyMap<string, number> | undefined, chosen: string) {
+  // Read without counts too: the labels of the document types do not follow the language by themselves.
+  const write = formatters()
+  return choices.filter(({ value }) => !counts || counts.has(value) || value === chosen)
+    .map(({ value, label }) => ({ value, label: counts ? `${label} (${write.number(counts.get(value) ?? 0)})` : label }))
+}
 
 const formats = computed(() =>
   known(WORK_FORMATS.map((value) => ({ value, label: workFormatLabel(value) })), props.counts?.formats, format.value))
