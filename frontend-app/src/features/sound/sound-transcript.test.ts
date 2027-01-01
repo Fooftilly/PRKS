@@ -193,6 +193,12 @@ describe('the transcript of a recording', () => {
     expect(texts(await show({ found: ['art history'] }))).toEqual(['A course in art-history'])
   })
 
+  it('shows the row of a phrase that is written with other signs', async () => {
+    const page = await show({ found: ['says: "thirty"'] })
+    expect(texts(page)).toEqual(['Later Đorđe says thirty.'])
+    expect(page.get('mark').text()).toBe('says thirty')
+  })
+
   it('stays at the first match when the recording opens at a later one', async () => {
     const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return new DOMRect(0, Number(this.dataset.cue ?? 0) * 500, 100, 100)

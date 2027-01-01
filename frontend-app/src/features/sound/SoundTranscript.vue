@@ -135,7 +135,7 @@ function choice(id: string): void {
 const search = computed(() => query.value.trim())
 const rows = computed(() => cues.value
   .map((cue, at) => ({ cue, at }))
-  .filter(({ cue }) => !search.value || nameMatches(cue.text, search.value)))
+  .filter(({ cue }) => !search.value || nameMatches(cue.text, search.value) || holdsPhrase(cue.text, search.value)))
 const now = computed(() => cueAt(cues.value, props.time))
 
 const rowOf = (at: number) => list.value?.querySelector<HTMLElement>(`[data-cue="${at}"]`) ?? null
