@@ -58,13 +58,15 @@ const MAX_CHARS = 2048
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Surrogate}/u
 const SPACES = ' \t\r\n\u00a0'
 const SEPARATORS = /[- \u00a0\u2010-\u2015]/g
-const ADDRESS = /^(?:https?:\/\/)?([A-Za-z0-9.-]+)(?::(?:80|443))?\/([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i
+const ADDRESS = /^(?:https?:\/\/)?([A-Za-z0-9.-]+)(?::(?:80|443))?\/([^?#\\]*)(?:\?([^#]*))?(?:#.*)?$/i
 const WEB = /^(https?):\/\/([^/?#@\\:[\]<>^|%\s.]+(?:\.[^/?#@\\:[\]<>^|%\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?$/i
 /** A host that ends like this is an IPv4 address or, for a browser, no address at all. */
 const NUMERIC = /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\.?$/
 const BYTE = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 const IPV4 = new RegExp(`^${BYTE}(?:\\.${BYTE}){3}\\.?$`)
 
+/** A browser opens another path than such an address names. */
+const STEP = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
 /** A browser would leave out a part `.` or `..` of a path, so the slash before it is no separator. */
 const SEPARATOR = /%2F(?!\.\.?(?:%2F|$))/g
 
@@ -171,7 +173,7 @@ const filled = (template: string, value: (name: string) => string | undefined) =
 /** The service of an address and the number in it, which can be none of the service's. */
 function inAddress(text: string): { scheme: Scheme; number: string } | null {
   const parts = ADDRESS.exec(text)
-  const path = parts ? decoded(parts[2]!) : ''
+  const path = parts && !STEP.test(parts[2]!) ? decoded(parts[2]!) : ''
   if (!parts || !path) return null
   const place = `${lower(parts[1]!)}/${path}`
   for (const scheme of schemes) {

@@ -87,13 +87,15 @@ SCHEMES = {rule["key"]: _scheme(rule) for rule in rules()}
 _HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff]")
 _SPACES = " \t\r\n\u00a0"
 _SEPARATORS = re.compile("[- \u00a0\u2010-\u2015]")
-_ADDRESS = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z0-9.-]+)(?::(?:80|443))?/([^?#]*)(?:\?([^#]*))?(?:#.*)?")
+_ADDRESS = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z0-9.-]+)(?::(?:80|443))?/([^?#\\]*)(?:\?([^#]*))?(?:#.*)?")
 _WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]<>^|%\s.]+(?:\.[^/?#@\\:\[\]<>^|%\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?")
 #: A host that ends like this is an IPv4 address or, for a browser, no address at all.
 _NUMERIC = re.compile(r"(?:.*\.)?(?:[0-9]+|0x[0-9a-f]*)\.?")
 _BYTE = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
 _IPV4 = re.compile(rf"{_BYTE}(?:\.{_BYTE}){{3}}\.?")
 _ISBN = re.compile("[0-9]{9}[0-9Xx]|97[89][0-9]{10}")
+#: A browser opens another path than such an address names.
+_STEP = re.compile(r"(?:^|/)(?:\.|%2[Ee]){1,2}(?:/|$)")
 #: A browser would leave out a part `.` or `..` of a path, so the slash before it is no separator.
 _DOT_PART = re.compile(r"/(?=\.\.?(?:/|$))")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
@@ -224,7 +226,7 @@ def _groups(match: re.Match[str]) -> dict[str, str]:
 def _in_address(text: str) -> Optional[tuple[str, str]]:
     """The service of an address and the number in it, which can be none of the service's."""
     parts = _ADDRESS.fullmatch(text)
-    path = _decoded(parts[2]) if parts else ""
+    path = _decoded(parts[2]) if parts and not _STEP.search(parts[2]) else ""
     if not parts or not path:
         return None
     place = f"{parts[1].translate(_LOWER)}/{path}"
