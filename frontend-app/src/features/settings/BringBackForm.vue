@@ -14,6 +14,7 @@ import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { focusField } from '../create-forms/keyboard'
 import { nameHasWords } from '../name-filter'
+import { recordsBroughtBack } from '../pictures/pages'
 import { byKindAndTitle, countKinds, countsText, entryKey, KIND_ICONS, kindName, neededBy, stateName } from './backup-entries'
 import { formatBackupCreated } from './backup-format'
 import { restoreSession } from './restore-session'
@@ -114,6 +115,7 @@ async function showMore(): Promise<void> {
 }
 
 function refreshPages(): void {
+  recordsBroughtBack()
   window.prksOfflineMarkRecordsAdded?.()
   void queryClient.invalidateQueries()
   window.prksRefreshOpenPages?.()
