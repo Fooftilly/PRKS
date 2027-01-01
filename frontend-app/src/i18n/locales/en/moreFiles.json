@@ -32,6 +32,7 @@
   "mainTitle": "Use “{{name}}” as the main file?",
   "mainMessage": "The two files change places. Highlights and Passages stay with the file on which they were made. The old main file stays under More files, and you can change the two back.",
   "mainMessageNone": "This entry then opens with the file.",
+  "renamed": "Somebody named this file “{{name}}” meanwhile. Save again to use your name instead.",
   "changed": "Somebody changed the files meanwhile. This is what they are now. Try again.",
   "notAdded": "PRKS could not add the file. Check the connection and try again.",
   "addedNotRead": "The file was added. PRKS could not get the new list. Check the connection and try again.",

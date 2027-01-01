@@ -21,7 +21,7 @@ from backend.domain.objects.status import object_counts
 from backend.domain.objects.usage import storage_use
 from backend.domain.processing import commands as processing
 from backend.domain.works import work_commands
-from backend.storage.objects import StorageKey
+from backend.storage.objects import StorageKey, StorageObjectError
 from tests.pg.test_restore_commit import RestoreTestCase
 
 SOUND = b"ID3\x04" + b"\0" * 60
@@ -324,11 +324,37 @@ class WithoutRecordingsTests(RestoreTestCase):
         for data, recorded in ((SOUND[:-1] + b"?", [self.key.name]), (SOUND, [])):
             with self.subTest(recorded=recorded):
                 self.objects.put_new(self.key, lambda stream, data=data: stream.write(data))
-                self.sql("INSERT INTO prks.restore_runs (library_id, locked_until) VALUES (%s, now() - interval '1 s')",
-                         (self.actor.library_id,))
+                self.stopped_run()
                 recovered = backup_jobs.recover_now(self.conninfo, self.storage.root, self.objects)
                 self.assertEqual((recovered.restores_failed, self.recorded()), (1, recorded))
                 self.objects.delete(self.key)
+
+    def stopped_run(self) -> str:
+        [row] = self.sql("INSERT INTO prks.restore_runs (library_id, locked_until) VALUES (%s, now() - interval '1 s') RETURNING id",
+                         (self.actor.library_id,))
+        return str(row["id"])
+
+    def test_recovery_removes_a_file_that_a_stopped_restore_stored_and_no_record_names(self) -> None:
+        self.moved(self.backup(without_recordings=True))
+        self.objects.put_new(self.key, lambda stream: stream.write(SOUND[:-1] + b"?"))
+        self.sql("INSERT INTO prks.restore_run_objects (run_id, namespace, name) VALUES (%s, %s, %s)",
+                 (self.stopped_run(), self.key.namespace, self.key.name))
+        with mock.patch.object(type(self.objects), "verify", return_value=None):
+            backup_jobs.recover_now(self.conninfo, self.storage.root, self.objects)
+        self.assertIsNotNone(self.objects.stat(self.key))
+        self.sql("UPDATE prks.restore_runs SET state = 'running', finished_at = NULL, error_code = NULL, error_message = NULL"
+                 " WHERE error_code = 'lease_expired'")
+        backup_jobs.recover_now(self.conninfo, self.storage.root, self.objects)
+        self.assertEqual((self.objects.stat(self.key), self.recorded()), (None, [self.key.name]))
+
+    def test_recovery_ends_the_runs_when_a_file_cannot_be_looked_at(self) -> None:
+        self.moved(self.backup(without_recordings=True))
+        for problem in (StorageObjectError("no regular file"), OSError("bad disk")):
+            self.stopped_run()
+            with self.subTest(problem=type(problem).__name__), mock.patch.object(type(self.objects), "stat", side_effect=problem), \
+                    self.assertLogs("prks.maintenance", "WARNING"):
+                self.assertEqual(backup_jobs.recover_now(self.conninfo, self.storage.root, self.objects).restores_failed, 1)
+            self.assertEqual(self.recorded(), [self.key.name])
 
     def test_a_request_never_follows_a_backup_with_other_contents(self) -> None:
         library, lines = mock.Mock(database=self.db), []

@@ -19,6 +19,7 @@ import MetadataLookup from '../work/MetadataLookup.vue'
 import { pictureFormatName } from '../pictures/formats'
 import { formatName } from '../sound/formats'
 import { videoFormatName } from '../video-file/formats'
+import { soundIsThere } from '../../api/recordings'
 import { previewPlays } from '../sound/player'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
 
@@ -105,7 +106,28 @@ async function openPreview(): Promise<void> {
   }
 }
 
+/** Why the browser does not play the sound or the video. `sound`: it shows no picture. */
+const mediaProblem = ref<'offline' | 'unplayable' | 'sound' | null>(null)
+const media = ref<HTMLMediaElement | null>(null)
+let place = 0
+async function mediaFailed(): Promise<void> {
+  const url = processingItemSoundUrl(props.item.id)
+  place = media.value?.currentTime ?? 0
+  mediaProblem.value = await soundIsThere(url) ? 'unplayable' : 'offline'
+}
+function mediaKnown(): void {
+  mediaProblem.value = media.value instanceof HTMLVideoElement && !media.value.videoWidth ? 'sound' : null
+  if (place && media.value) media.value.currentTime = place
+  place = 0
+}
+function mediaAgain(): void {
+  mediaProblem.value = null
+  media.value?.load()
+}
+
 watch(previewing, (on) => {
+  mediaProblem.value = null
+  place = 0
   if (on && !props.item.media_format) void openPreview()
   else closePreview()
 }, { immediate: true })
@@ -412,10 +434,20 @@ watch(draft, () => {
       >
         <p class="meta-row" :class="{ 'prks-sr-only': beside || !taken() }" role="status" data-processing-taken>{{ taken() }}</p>
         <PrksInlineMessage v-if="previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
+        <div v-if="mediaProblem" class="prks-processing-card__problem" role="alert" data-processing-media-problem>
+          <template v-if="mediaProblem === 'offline'">
+            <span>{{ videoName ? t('video.offlineText') : t('sound.offlineText') }}</span>
+            <PrksButton size="sm" @click="mediaAgain">{{ t('common.action.retry') }}</PrksButton>
+          </template>
+          <template v-else>
+            <span>{{ mediaProblem === 'sound' ? t('video.onlySoundText') : videoName ? t('video.unplayableText', { format: videoName }) : t('sound.unplayableText', { format: formatName(item.media_format!) }) }}</span>
+            <a class="prks-btn prks-btn--secondary prks-btn--sm" :href="processingItemSoundUrl(item.id)" :download="item.original_filename">{{ videoName ? t('video.download') : t('sound.download') }}</a>
+          </template>
+        </div>
         <p v-if="bookProblem" class="meta-row" data-processing-book-problem>{{ bookProblem }}</p>
         <img v-else-if="pictureName || isBook" class="prks-processing-card__picture" :src="processingItemThumbnailUrl(item.id)" :alt="item.original_filename" data-processing-picture @error="noCover = isBook">
-        <video v-else-if="videoName" class="prks-processing-card__video" controls playsinline preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-video @play="previewPlays($event.target as HTMLMediaElement)"></video>
-        <audio v-else-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
+        <video v-else-if="videoName" ref="media" class="prks-processing-card__video" controls playsinline preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-video @error="mediaFailed" @loadedmetadata="mediaKnown" @play="previewPlays($event.target as HTMLMediaElement)"></video>
+        <audio v-else-if="item.media_format" ref="media" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @error="mediaFailed" @loadedmetadata="mediaKnown" @play="previewPlays($event.target as HTMLMediaElement)"></audio>
         <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
       </div>
     </div>
@@ -574,5 +606,6 @@ watch(draft, () => {
 }
 .prks-processing-card__picture { display: block; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .prks-processing-card__sound { display: block; width: 100%; }
+.prks-processing-card__problem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-block: var(--space-sm); }
 .prks-processing-card__video { display: block; width: 100%; max-height: 60vh; background: #000; }
 </style>

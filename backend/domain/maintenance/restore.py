@@ -74,7 +74,7 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection, release_locks
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
-from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, holds, stage, still_absent, with_absent
+from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage, still_absent, with_absent
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import left_out, remote_images
 from backend.domain.objects.left_out import LeftOut
@@ -83,7 +83,7 @@ from backend.domain.page_labels import materialize as page_labels
 from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild
 from backend.runtime.log_safety import safe_error_type
-from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
+from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, StorageObjectError, WriteSink
 
 LOGGER = logging.getLogger("prks.maintenance")
 
@@ -741,17 +741,38 @@ def _expire_restore(conn: psycopg.Connection[Any], run_id: uuid.UUID, library_id
         return True, cleared
 
 
-def _forget_stored(conn: psycopg.Connection[Any], storage: StorageBackend, library_id: str) -> None:
-    """A run that stopped after it stored a file left the row that calls the file absent."""
+_STAGED_BY_SQL: LiteralString = "SELECT 1 FROM prks.restore_run_objects WHERE run_id = %s AND namespace = %s AND name = %s"
+
+
+def _settle_stored(conn: psycopg.Connection[Any], storage: StorageBackend, run_id: uuid.UUID, library_id: str) -> None:
+    """A run that stopped after it stored a file left the row that calls the file absent, or a file that is not that of the row."""
     with _across_libraries(conn):
         recorded = left_out.recorded(conn.execute, library_id)
     for key, file in recorded.items():
-        if storage.stat(key) is None or not holds(storage, key, file):
-            continue
-        with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
-            conn.execute(OBJECT_LOCK_SQL, (str(key),))
-            if storage.stat(key) is not None and left_out.recorded(conn.execute, library_id, [key]).get(key) == file:
-                left_out.forget(conn.execute, library_id, [key])
+        try:
+            _settle_file(conn, storage, run_id, library_id, key, file)
+        except (OSError, StorageObjectError) as exc:
+            LOGGER.warning("restore_left_out_not_checked error_type=%s", safe_error_type(exc))
+
+
+def _settle_file(conn: psycopg.Connection[Any], storage: StorageBackend, run_id: uuid.UUID, library_id: str,
+                 key: StorageKey, file: LeftOut) -> None:
+    found = storage.stat(key)
+    if found is None:
+        return
+    same = storage.verify(key, file.sha256) if found.size == file.size else False
+    if same is None:
+        return
+    with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+        conn.execute(OBJECT_LOCK_SQL, (str(key),))
+        now = storage.stat(key)
+        if now is None or now.version != found.version or left_out.recorded(conn.execute, library_id, [key]).get(key) != file:
+            return
+        if same:
+            left_out.forget(conn.execute, library_id, [key])
+        elif conn.execute(_STAGED_BY_SQL, (run_id, key.namespace, key.name)).fetchone() is not None:
+            # No live record has these bytes, and the right ones could never be restored beside them.
+            storage.delete(key)
 
 
 def recover(conn: psycopg.Connection[Any], storage: Optional[StorageBackend] = None) -> Recovered:
@@ -761,7 +782,7 @@ def recover(conn: psycopg.Connection[Any], storage: Optional[StorageBackend] = N
         expired = conn.execute(_EXPIRED_RESTORES_SQL).fetchall()
     for run_id, library_id in expired:
         if storage is not None:
-            _forget_stored(conn, storage, library_id)
+            _settle_stored(conn, storage, run_id, library_id)
         did_fail, did_clear = _expire_restore(conn, run_id, library_id)
         failed += did_fail
         cleared += did_clear
