@@ -6,6 +6,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.api_contract.reading_places import ReadingPlace
 from backend.api_contract.recordings import Recording
 
 
@@ -26,6 +27,7 @@ class MoreFile(BaseModel):
     made: str = Field(description="Another text when other highlights or Passages belong to the file.")
     may_be_main: bool = Field(description="Whether a file of this kind can be the main file.")
     recording: Optional[Recording] = Field(description="For a sound file or a video.")
+    reading_place: Optional[ReadingPlace] = Field(description="Where the signed-in user stopped in a sound file or a video. Null when they did not play it.")
 
 
 class MoreFiles(BaseModel):

@@ -14,6 +14,7 @@ import io
 import logging
 import os
 from typing import TYPE_CHECKING, Optional
+from urllib.parse import quote
 
 from backend.api.common import objects, typed_body
 from backend.api.thumbnails import image_answer
@@ -182,24 +183,48 @@ def small_page(req: Request, asset_id: str, turn: int) -> Optional[Response]:
     page = iiif_sources.page(*req.actor, asset_id)
     if page is None:
         return None
-    stem = prks_thumb_cache_stem(page.work_id, 1 + turn, asset_id, source=page.picture.address)
-    root = req.app.thumbs_dir
-    for media_format in _TYPES:
-        try:
-            with open(os.path.join(root, f"{stem}.{media_format}"), "rb") as cached:
-                return image_answer(cached.read(), _TYPES[media_format])
-        except OSError:
-            continue
+    cached = _cached(req, page, asset_id, turn)
+    if cached is not None:
+        return cached
     try:
         found = iiif_images.small(page.picture, turn)
     except iiif_images.Unavailable:
         return None
     if not found.original:
         try:
-            publish_derived_cache_bytes(root, f"{stem}.{found.format}", found.data)
+            publish_derived_cache_bytes(req.app.thumbs_dir, f"{_stem(page, asset_id, turn)}.{found.format}", found.data)
         except OSError as failed:
             LOGGER.warning("iiif_small_cache_failed error_type=%s", safe_error_type(failed))
     return image_answer(found.data, _TYPES[found.format])
+
+
+def cover(req: Request, asset_id: str, turn: int) -> Optional[Response]:
+    """The cached small copy of a page, else the address that fetches it; None for no such page.
+
+    Only the route of that address waits for a place for outbound requests:
+    the covers of files in PRKS never wait for a slow library.
+    """
+    from backend.domain.works import iiif_sources
+
+    page = iiif_sources.page(*req.actor, asset_id)
+    if page is None:
+        return None
+    return _cached(req, page, asset_id, turn) or Response(
+        307, [("Location", f"/api/assets/{quote(asset_id, safe='')}/iiif-picture/small?turn={turn}")])
+
+
+def _stem(page: Page, asset_id: str, turn: int) -> str:
+    return prks_thumb_cache_stem(page.work_id, 1 + turn, asset_id, source=page.picture.address)
+
+
+def _cached(req: Request, page: Page, asset_id: str, turn: int) -> Optional[Response]:
+    for media_format in _TYPES:
+        try:
+            with open(os.path.join(req.app.thumbs_dir, f"{_stem(page, asset_id, turn)}.{media_format}"), "rb") as cached:
+                return image_answer(cached.read(), _TYPES[media_format])
+        except OSError:
+            continue
+    return None
 
 
 def keep(req: Request) -> Response:
