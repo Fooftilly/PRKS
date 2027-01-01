@@ -1766,7 +1766,7 @@ describe('pages that stay at a library', () => {
     answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502)
       : path.endsWith('/transcriptions') ? json({ transcriptions: [{ asset_id: 'A', text: 'Domine labia mea', revision: 1 }] }) : null)
     const pictures = picturesOfWork({ id: 'W-silent', pictures_from: library, pictures: [page('A', { url: null, transcription_revision: 1, regions: [region('A', { comment: 'A gilded letter' })] })] })!
-    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', pictures, place: null } })
+    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', title: 'Hours', pictures, place: null } })
     await flushPromises()
     expect(pane.get('.work-pictures__problem').text()).toContain('can still be read')
     const panel = pane.get('[data-picture-panel]')
