@@ -1,7 +1,7 @@
 import { t, type PlainMessageKey } from '../../i18n'
 import type { SearchMatch } from '../../api/generated/openapi'
 import { parseBangs } from './bangs'
-import { matchParts, type MatchPart } from './found-text'
+import { foundExcerpt, matchParts, type MatchPart } from './found-text'
 import type { SearchResultRow } from './types'
 
 type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription' | 'book' | 'highlights'>
@@ -42,7 +42,8 @@ export function searchMatches(work: SearchResultRow, query: string): MatchFact[]
     if (field in PLACES) return [{ label: t(PLACES[field as keyof typeof PLACES]), parts: [] }]
     if (!(field in LABELS) || !text) return []
     const value = alias ? t('search.match.alias', { name: text, alias }) : text
-    const parts = matchParts(value, parseBangs(query).text)
+    const words = parseBangs(query).text
+    const parts = field === 'region' ? foundExcerpt(value, words, 200) : matchParts(value, words)
     // An ISBN is also found by its digits written together, which run over its groups.
     if (field === 'isbn' && !parts.some((part) => part.hit)) return [{ label: t(LABELS.isbn), parts: [{ text: value, hit: true }] }]
     return [{ label: t(LABELS[field as Named]), parts }]
