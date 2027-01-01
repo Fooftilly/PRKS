@@ -12,8 +12,10 @@ Commands::
 - ``build``: no nightly image of this commit exists;
 - ``publish``: every gate of master CI passed on exactly this commit, and the tag
   ``nightly`` is not on its image yet;
+- ``first``: no image has the tag ``nightly``;
 - ``delete``: the package versions of nightly images older than ``KEEP_DAYS``. The image
-  with the tag ``nightly``, and each version that a tag of another form reaches, stay.
+  with the tag ``nightly``, the image of this commit, and each version that a tag of
+  another form reaches, stay. Nothing is deleted when a gate did not pass.
 
 The registry holds the only state: each image has a tag with its date and commit.
 """
@@ -76,6 +78,7 @@ class Plan(NamedTuple):
     publish: bool
     tag: str
     version: str
+    first: bool
     delete: tuple[int, ...]
     why: str
 
@@ -110,11 +113,13 @@ def _named(manifest: dict[str, Any]) -> set[str]:
     return {str(entry["digest"]) for entry in manifest.get("manifests") or []}
 
 
-def expired(stored: list[Stored], today: date, read: Callable[[str], dict[str, Any]]) -> tuple[int, ...]:
+def expired(stored: list[Stored], today: date, commit: str,
+            read: Callable[[str], dict[str, Any]]) -> tuple[int, ...]:
     """Ids of the nightly lists older than ``KEEP_DAYS``, then of the images that only they name."""
     oldest = today - timedelta(days=KEEP_DAYS)
     old = [entry for entry in stored
-           if entry.nightly and entry.nightly[0] < oldest and all(TAG.match(tag) for tag in entry.tags)]
+           if entry.nightly and entry.nightly[0] < oldest and entry.nightly[1] != commit
+           and all(TAG.match(tag) for tag in entry.tags)]
     if not old:
         return ()
     kept = [entry for entry in stored if entry.tags and entry not in old]
@@ -144,16 +149,17 @@ def make_plan(sha: str, today: date, stored: list[Stored], refusal: str | None,
     assert core is not None
     day = f"{today:%Y%m%d}"
     tag, version = f"{LATEST}-{day}-{commit}", f"{core[0]}.dev{day}+{commit}"
-    delete = expired(stored, today, read)
+    first = not any(LATEST in entry.tags for entry in stored)
     if refusal:
-        return Plan(False, False, tag, version, delete, refusal)
+        return Plan(False, False, tag, version, first, (), refusal)
+    delete = expired(stored, today, commit, read)
     same = next((entry for entry in stored if entry.nightly and entry.nightly[1] == commit), None)
     if same is None:
-        return Plan(True, True, tag, version, delete, f"{commit} has no nightly image")
+        return Plan(True, True, tag, version, first, delete, f"{commit} has no nightly image")
     tag = next(name for name in same.tags if TAG.match(name))
     if LATEST in same.tags:
-        return Plan(False, False, tag, version, delete, f"{tag} is the newest nightly image already")
-    return Plan(False, True, tag, version, delete, f"{tag} exists without the tag {LATEST}")
+        return Plan(False, False, tag, version, first, delete, f"{tag} is the newest nightly image already")
+    return Plan(False, True, tag, version, first, delete, f"{tag} exists without the tag {LATEST}")
 
 
 def stamp(version: str, root: Path = ROOT) -> None:
@@ -215,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
                 made = make_plan(args.sha, today, stored_versions(_transport()), failed_gate(client, args.sha),
                                  read_manifest)
             lines = (f"build={str(made.build).lower()}\npublish={str(made.publish).lower()}\ntag={made.tag}\n"
-                     f"version={made.version}\ndelete={' '.join(map(str, made.delete))}\n")
+                     f"version={made.version}\nfirst={str(made.first).lower()}\ndelete={' '.join(map(str, made.delete))}\n")
             if path := os.environ.get("GITHUB_OUTPUT"):
                 with open(path, "a", encoding="utf-8") as handle:
                     handle.write(lines)

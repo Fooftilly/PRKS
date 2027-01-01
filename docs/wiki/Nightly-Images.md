@@ -23,7 +23,15 @@ The version reads `X.Y.Z.dev<date>+<commit>`. PRKS writes it in its log at each 
 
 This is the safe way. Your own PRKS does not change.
 
-1. Make a second folder with the `docker-compose.yml` and the `.env.example` of the same commit, and create its own secrets and data folder ([README](https://github.com/Fooftilly/PRKS/blob/master/README.md), "Docker"). Set another `PRKS_PUBLISH_PORT`.
+1. Clone PRKS into a second folder, on the commit that `nightly.json` names. The Compose file needs other files of that commit:
+
+   ```sh
+   git clone https://github.com/Fooftilly/PRKS.git prks-nightly
+   cd prks-nightly
+   git checkout <commit>
+   ```
+
+   Create its own `.env`, secrets and data folder there ([README](https://github.com/Fooftilly/PRKS/blob/master/README.md), "Docker"). Set another `PRKS_PUBLISH_PORT`.
 2. Create `compose.nightly.yml` in it. Take the digest from `nightly.json`:
 
    ```yaml

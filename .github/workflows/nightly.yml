@@ -45,6 +45,7 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
+      first: ${{ steps.plan.outputs.first }}
       delete: ${{ steps.plan.outputs.delete }}
     steps:
       - name: Checkout PRKS
@@ -97,6 +98,7 @@ jobs:
       group: nightly-image
       cancel-in-progress: false
     permissions:
+      contents: read # compare this commit with the one of the newest image
       packages: write # push the image and delete old nightly images
       id-token: write # sign the provenance attestations
       attestations: write # store them
@@ -106,6 +108,23 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           [[ "$TAG" =~ ^nightly-[0-9]{8}-[0-9a-f]{12}$ ]] || { echo "::error::$TAG is no nightly tag."; exit 1; }
+
+      # Checked under the lock of this job: another run can publish after the plan.
+      - name: Refuse to move nightly back to an older commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST: ${{ needs.plan.outputs.first }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          if ! skopeo inspect --raw "docker://$IMAGE:nightly" > "$RUNNER_TEMP/newest.json"; then
+            [[ "$FIRST" == "true" ]] && exit 0
+            echo "::error::Cannot read which commit nightly is on."
+            exit 1
+          fi
+          newest="$(jq -er '.annotations["org.opencontainers.image.revision"]' "$RUNNER_TEMP/newest.json")"
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$newest...$GITHUB_SHA" --jq .status)"
+          [[ "$status" == "ahead" || "$status" == "identical" ]] || { echo "::error::nightly is on $newest already, which is newer than $GITHUB_SHA."; exit 1; }
 
       - name: Download both images and their list
         if: needs.plan.outputs.build == 'true'

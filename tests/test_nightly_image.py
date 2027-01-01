@@ -80,8 +80,23 @@ class PlanTests(unittest.TestCase):
         plan = self.registry.plan()
         self.assertEqual((plan.build, plan.publish, plan.tag), (False, True, _tag("20270119", HEAD)))
 
+    def test_an_old_image_that_gets_the_tag_nightly_now_is_not_deleted(self) -> None:
+        self.registry.add_list(_tag("20260101", HEAD))
+        old = self.registry.add_list(_tag("20260102"))
+        self.registry.add_list(_tag("20270119", "c" * 40), "nightly")
+        plan = self.registry.plan()
+        self.assertEqual((plan.publish, plan.tag), (True, _tag("20260101", HEAD)))
+        self.assertEqual(plan.delete, tuple(entry.id for entry in old))
+
+    def test_the_first_image_is_known(self) -> None:
+        self.assertTrue(self.registry.plan().first)
+        self.registry.add_list(_tag("20270119"), "nightly")
+        self.assertFalse(self.registry.plan().first)
+
     def test_a_red_gate_publishes_nothing_and_the_last_image_stays(self) -> None:
+        self.registry.add_list(_tag("20261130"))
         self.registry.add_list(_tag("20261201"), "nightly")
+        self.assertNotEqual(self.registry.plan().delete, ())
         plan = self.registry.plan("test-gate.yml: failure")
         self.assertEqual((plan.build, plan.publish, plan.delete), (False, False, ()))
 
@@ -246,7 +261,7 @@ class WorkflowTests(unittest.TestCase):
                           'inspect) cat "$HELD/${last##*:}" ;;\n'
                           'copy) from="${@: -2:1}"; if [[ "$from" == oci-archive:* ]]; then printf %s "$BUILT_LIST"; '
                           'else cat "$HELD/${from##*:}"; fi > "$HELD/new"; mv "$HELD/new" "$HELD/${last##*:}" ;; esac',
-                "gh": ":"}.items():
+                "gh": 'printf %s "${STATUS-}"'}.items():
                 path = Path(tmp) / tool
                 path.write_text(f'#!/bin/bash\necho "{tool} $*" >> "$CALLS"\n{script}\n', encoding="utf-8")
                 path.chmod(0o755)
@@ -254,7 +269,7 @@ class WorkflowTests(unittest.TestCase):
             calls.write_text("", encoding="utf-8")
             values = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", CALLS=str(calls), HELD=str(held),
                           RUNNER_TEMP=tmp, IMAGE="ghcr.io/o/r", GH_TOKEN="t", GITHUB_ACTOR="a",
-                          GITHUB_REPOSITORY_OWNER="o", BUILT_LIST="the list", **env)
+                          GITHUB_REPOSITORY_OWNER="o", GITHUB_REPOSITORY="o/r", GITHUB_SHA=HEAD, BUILT_LIST="the list", **env)
             done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=values, capture_output=True,
                                   text=True, check=False)
             self.held = {path.name: path.read_text(encoding="utf-8") for path in held.iterdir()}
@@ -267,6 +282,23 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(tag):
                 self.assertNotEqual(self._run(name, TAG=tag)[0], 0)
         self.assertEqual(self.jobs["publish"]["steps"][0]["name"], name)
+
+    def test_nightly_never_moves_back_to_an_older_commit(self) -> None:
+        name = "Refuse to move nightly back to an older commit"
+        held = {"nightly": json.dumps({"annotations": {"org.opencontainers.image.revision": OTHER}})}
+        for status, allowed in (("ahead", True), ("identical", True), ("behind", False), ("diverged", False), ("", False)):
+            with self.subTest(status):
+                code, calls = self._run(name, held, FIRST="false", STATUS=status)
+                self.assertEqual(code == 0, allowed)
+                self.assertIn(f"gh api repos/o/r/compare/{OTHER}...{HEAD} --jq .status", calls)
+        # A run that planned the first image still finds the one of another run.
+        self.assertNotEqual(self._run(name, held, FIRST="true", STATUS="behind")[0], 0)
+        self.assertEqual(self._run(name, FIRST="true")[0], 0)
+        self.assertNotEqual(self._run(name, FIRST="false")[0], 0)
+        self.assertNotEqual(self._run(name, {"nightly": "{}"}, FIRST="false", STATUS="ahead")[0], 0)
+        steps = [step["name"] for step in self.jobs["publish"]["steps"]]
+        self.assertLess(steps.index(name), steps.index("Push the tested image and move the tag nightly to it"))
+        self.assertLess(steps.index(name), steps.index("Delete the old nightly images"))
 
     def test_nightly_moves_to_the_tested_list_only_after_the_registry_holds_it(self) -> None:
         name = "Push the tested image and move the tag nightly to it"

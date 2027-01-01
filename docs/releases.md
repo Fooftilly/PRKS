@@ -109,10 +109,10 @@ One-time setup before the first publish:
 
 [Nightly Images](wiki/Nightly-Images.md) is the page for users. `.github/workflows/nightly.yml` is the last job of `master-ci.yml`. It runs only when that night's checks passed.
 
-1. A job without write rights decides (`scripts/release/nightly.py plan`). It reads the newest run of each gate on exactly this commit, and the versions of the package. It refuses a commit that a gate did not pass. It builds nothing when this commit has a nightly image.
+1. A job without write rights decides (`scripts/release/nightly.py plan`). It reads the newest run of each gate on exactly this commit, and the versions of the package. It refuses a commit that a gate did not pass. It builds nothing when this commit has a nightly image. When it refuses, nothing is published or deleted.
 2. `image.yml` builds, tests and combines both images, as for a release. It makes no archives and no notes. The build writes the version `X.Y.Z.dev<date>+<commit>` into `backend/version.py`, and the tests compare the version of the image with it.
-3. The publish job attests the list and both images. It pushes the list under `nightly-<date>-<commit>` and compares its digest. Then it moves `nightly` to it. It refuses each tag of another form, so it cannot write the tag of a release. No person approves this: an image gets here only from `master` and only after all gates.
-4. It deletes the nightly lists older than 14 days and the images that only they name. The list with the tag `nightly` stays at any age. A version with a tag of another form, and each version that it names, stays.
+3. The publish job attests the list and both images. It pushes the list under `nightly-<date>-<commit>` and compares its digest. Then it moves `nightly` to it. It refuses each tag of another form, so it cannot write the tag of a release. It also refuses a commit older than the one that `nightly` is on, for example when a person runs an old workflow run again. No person approves this: an image gets here only from `master` and only after all gates.
+4. It deletes the nightly lists older than 14 days and the images that only they name. The list with the tag `nightly` and the list of this commit stay at any age. A version with a tag of another form, and each version that it names, stays.
 
 The CI statistics site has `nightly.json`. The `site` job of `ci-stats.yml` writes it each morning from the package.
 
