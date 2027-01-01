@@ -11,7 +11,7 @@ import type { SourcePlace } from '../places/place'
 import { PAGES_MAX, picturesOf } from './add'
 import { foundRegion, registerMapPlaces } from './map-places'
 import OnMapsSection from './OnMapsSection.vue'
-import { picturesOfWork, putPages } from './pages'
+import { picturesOfWork, putPages, recordsBroughtBack } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
 
@@ -573,6 +573,15 @@ describe('marked regions', () => {
     expect(pane.text()).not.toContain('Record 1')
     expect(pane.text()).toContain('Record 2')
     expect([pane.text().includes('Map 1'), pane.text().includes('Map 2')]).toEqual([kind !== 'work', true])
+    // A read from before the deletion answers only now.
+    const late = () => putPages(`W-${number}`, [page('A', { regions: [region('A', { links, same })] })])
+    late()
+    await flushPromises()
+    expect([pane.text().includes('Record 1'), pane.text().includes('Record 2')]).toEqual([false, true])
+    recordsBroughtBack()
+    late()
+    await flushPromises()
+    expect(pane.text()).toContain('Record 1')
   })
 
   it('reads the links of the open maps again after another page merged two records', async () => {

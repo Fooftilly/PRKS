@@ -108,12 +108,17 @@ class ManifestTests(unittest.TestCase):
             manifest["rights"] = source
             canvas = manifest["items"][0]
             annotation = canvas["items"][0]["items"][0]
-            {"canvas": canvas, "annotation": annotation, "body": annotation["body"]}[place]["rights"] = terms
+            around: dict[str, Any] = {"type": "SpecificResource", "source": {"type": "Choice", "items": [annotation["body"]]}}
+            {"canvas": canvas, "annotation": annotation, "body": annotation["body"], "around": around,
+             "choice": around["source"]}[place]["rights"] = terms
+            if place in ("around", "choice"):
+                annotation["body"] = around
             found = iiif_manifest.read(manifest)
             return [iiif_manifest.may_keep(found.rights_url, page.rights) for page in found.pages]
 
         for source, place, terms, expected in (
                 (FREE, "canvas", closed, [False, True]), (FREE, "annotation", closed, [False, True]), (FREE, "body", closed, [False, True]),
+                (FREE, "around", closed, [False, True]), (FREE, "choice", closed, [False, True]), (FREE, "around", FREE, [True, True]),
                 (FREE, "body", FREE, [True, True]), (FREE, "canvas", "Ask us\0 first", [False, True]), (FREE, "canvas", {"note": 1}, [False, True]),
                 (FREE, "body", [FREE, closed], [False, True]), (None, "canvas", FREE, [True, False]), (closed, "canvas", FREE, [False, False]),
                 ("Ask us first", "canvas", FREE, [False, False]), ([FREE, "Ask us first"], "canvas", FREE, [False, False])):
