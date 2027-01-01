@@ -2356,6 +2356,7 @@ export interface MessageParams {
   'pictures.compare.keys': never
   'pictures.compare.line': never
   'pictures.compare.nextOf': { name: string | number }
+  'pictures.compare.noList': never
   'pictures.compare.noOther': never
   'pictures.compare.notRead': never
   'pictures.compare.pageOf': { count: string | number; page: string | number }
