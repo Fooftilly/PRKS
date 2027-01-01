@@ -24,7 +24,11 @@ def tearDownModule():
 
 
 def _seed(root: str) -> dict:
+    from backend.domain.identity.authorization import Capability
+    from backend.domain.identity.library_scope import library_command
+    from backend.domain.notes import notes
     from backend.domain.organization import tag_commands
+    from backend.domain.works import work_commands
     from backend.storage.config import StorageConfig
     from tests import works_fixtures
     from tests.acting_context import current_context
@@ -44,6 +48,10 @@ def _seed(root: str) -> dict:
     }
     tag = tag_commands.create(db.database, ctx, "qualia")["id"]
     tag_commands.tag_work(db.database, ctx, ids["bat"], tag)
+    work_commands.update_metadata(db.database, ctx, ids["bat"], {"text_content": "First line.\n\nThe explanatory gap stays open."})
+    ids["note"] = "N-%032X" % 1
+    library_command(db.database, ctx, Capability.EDIT_LIBRARY, lambda scope: notes.create(scope, ids["note"], {
+        "title": "Against the gap", "text": "Nothing yet.\n\nIs the explanatory gap *real*?"}))
     return ids
 
 
@@ -77,7 +85,7 @@ class SearchBangTests(unittest.TestCase):
         self.expect_files("bat", "nowhere", "explained")
         self.field.press("End")
         self.field.press_sequentially(" !")
-        expect(self.list.get_by_role("option")).to_have_count(8)
+        expect(self.list.get_by_role("option")).to_have_count(9)
         expect(self.field).to_have_attribute("aria-expanded", "true")
         self.field.press("ArrowDown")
         active = self.list.locator("[aria-selected=true]")
@@ -143,6 +151,29 @@ class SearchBangTests(unittest.TestCase):
         self.main.get_by_role("link", name="Open as Search").click()
         expect(self.field).to_have_value("!t qualia !s planned")
 
+    def test_notes_of_both_kinds_open_where_the_words_are(self):
+        from playwright.sync_api import expect
+
+        self.go("#/search?any=1&q=!n%20explanatory%20gap")
+        tab = self.main.get_by_role("tab", name="Notes")
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(tab).to_have_text("Notes 2")
+        rows = self.main.locator(".search-note")
+        expect(rows.first).to_contain_text("Against the gap")
+        expect(rows.first.locator("mark")).to_have_text(["gap", "explanatory gap"])
+        expect(rows.nth(1).locator(".search-note__text")).to_have_text("The explanatory gap stays open.")
+        for at, editor in ((0, "[data-prks-note-page]"), (1, ".work-notes-pane")):
+            rows.nth(at).get_by_role("link").click()
+            found = self.main.locator(f"{editor} .notes-find-hit").first
+            expect(found).to_be_visible()
+            self.page.go_back()
+            expect(tab).to_have_attribute("aria-selected", "true")
+        tab.press("ArrowRight")
+        expect(self.main.get_by_role("tab", name="Files")).to_be_focused()
+        self.expect_files("bat")
+        self.go("#/search?any=1&q=!n%20gap%20!a%20nagel")
+        expect(rows).to_have_count(1)
+
     def test_an_exclamation_mark_that_is_no_bang_is_text(self):
         from playwright.sync_api import expect
 
@@ -164,7 +195,7 @@ class SearchBangTests(unittest.TestCase):
         field = palette.get_by_role("combobox")
         field.press_sequentially("!")
         options = palette.get_by_role("option")
-        expect(options).to_have_count(8)
+        expect(options).to_have_count(9)
         self.page.locator('.prks-command-palette [role="option"]').filter(has_text="!y").click()
         expect(field).to_have_value("!y ")
         expect(field).to_be_focused()
@@ -180,6 +211,12 @@ class SearchBangTests(unittest.TestCase):
         expect(field).to_be_focused()
         field.press_sequentially("dennett")
         expect(options).to_have_count(2)
+        expect(options.first).to_contain_text("Consciousness Explained")
+        field.fill("!n explanatory gap")
+        note = options.filter(has_text="Against the gap")
+        expect(note).to_be_visible()
+        expect(options.filter(has_text="What Is It Like")).to_be_visible()
+        field.fill("!a dennett")
         expect(options.first).to_contain_text("Consciousness Explained")
         field.press("End")
         field.press("Enter")

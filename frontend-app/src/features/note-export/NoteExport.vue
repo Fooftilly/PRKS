@@ -11,9 +11,15 @@ import type { IncompleteCitation } from '../citations/export'
 import { CITATION_STYLES, effectiveCitationStyle, importedStyles, loadImportedStyles } from '../citations/styles'
 import { placeNotesPopover } from '../work/notes-popover'
 import { checkNote, DOCUMENT_FORMATS, saveNote, type CheckedNote, type DocumentFormat } from './save'
-import type { NoteSource } from './source'
+import { NotesUnavailable } from '../notes/records'
+import { partsOf, type DocumentSource } from './source'
 
-const props = defineProps<{ source: () => NoteSource | null }>()
+const props = withDefaults(defineProps<{
+  source: (signal: AbortSignal) => DocumentSource | null | Promise<DocumentSource>
+  /** The button that opens the panel, and the part of the page that has it. */
+  button?: string
+  within?: string
+}>(), { button: '.prks-notes-export', within: '.work-notes-pane' })
 
 const id = newDomId()
 const menu = ref<HTMLElement | null>(null)
@@ -64,7 +70,7 @@ async function run(kind: 'check' | 'save', work: (signal: AbortSignal) => Promis
   } catch (failure) {
     if (own.signal.aborted) return
     // A request without an answer fails with a TypeError.
-    error.value = failure instanceof PrksApiError || failure instanceof TypeError
+    error.value = failure instanceof PrksApiError || failure instanceof TypeError || failure instanceof NotesUnavailable
       ? requestFailureText(failure, () => t('work.notes.export.offline')) : () => t('work.notes.export.failed')
   } finally {
     if (running === own) stop()
@@ -72,8 +78,9 @@ async function run(kind: 'check' | 'save', work: (signal: AbortSignal) => Promis
 }
 
 async function read(signal: AbortSignal): Promise<CheckedNote | null> {
-  const source = props.source()
-  if (!source?.text.trim()) {
+  const source = await props.source(signal)
+  signal.throwIfAborted()
+  if (!source || !partsOf(source).some(({ text }) => text.trim())) {
     checked.value = null
     error.value = () => t('work.notes.export.empty')
     return null
@@ -101,14 +108,14 @@ async function toggled(event: ToggleEvent): Promise<void> {
   checked.value = null
   loadImportedStyles().catch(() => { /* The styles of PRKS are still there. */ })
   void check()
-  if (await placeNotesPopover(event, menu.value, '.prks-notes-export')) {
+  if (await placeNotesPopover(event, menu.value, props.button, props.within)) {
     menu.value?.querySelector<HTMLElement>('input:checked')?.focus({ preventScroll: true })
   }
 }
 
 // The panel grows with what it tells, also upwards when it stands above its button.
 watch([checked, error, done], () => {
-  if (menu.value?.matches(':popover-open')) void placeNotesPopover({ newState: 'open' } as ToggleEvent, menu.value, '.prks-notes-export')
+  if (menu.value?.matches(':popover-open')) void placeNotesPopover({ newState: 'open' } as ToggleEvent, menu.value, props.button, props.within)
 }, { flush: 'post' })
 
 onBeforeUnmount(stop)
