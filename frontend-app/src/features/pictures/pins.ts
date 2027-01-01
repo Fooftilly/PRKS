@@ -4,10 +4,16 @@ import { onScreen, pointsOf, type Matrix, type Point, type RegionShape } from '.
 const NEAR = 28
 /** From the point to the far edge of its pin. */
 const HIGH = 34
+/** From the point to the middle of the label. */
+export const MIDDLE = 21
 /** The digits and the dots of a label. */
 const LETTER = 7
 
 export const hangs = ({ y }: Point): boolean => y >= 0 && y < HIGH
+
+/** Whether the pins of two points would hide each other's numbers. One that hangs can meet one that stands. */
+const meet = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) < NEAR
+  || Math.hypot(a.x - b.x, a.y - b.y + (hangs(a) ? MIDDLE : -MIDDLE) - (hangs(b) ? MIDDLE : -MIDDLE)) < NEAR
 
 /** The points of a map that one pin shows. */
 export interface Pin<T extends RegionShape> {
@@ -32,7 +38,7 @@ export function pinsOf<T extends Numbered>(m: Matrix, regions: readonly T[], sel
   for (const region of points) {
     if (region.id === selected) continue
     const at = onScreen(m, pointsOf(region)[0]!)
-    const near = groups.find((group) => Math.hypot(group.at.x - at.x, group.at.y - at.y) < NEAR)
+    const near = groups.find((group) => meet(group.at, at))
     if (near) near.regions.push(region)
     else groups.push({ at, regions: [region] })
   }
@@ -56,7 +62,11 @@ export function pinAt<T extends Numbered>(pins: readonly Pin<T>[], selected: str
 /** Whether a zoom to the size `ratio` (now 1) parts the points of a pin. */
 export function parts<T extends RegionShape>(m: Matrix, { regions }: Pin<T>, ratio: number): boolean {
   const [first, ...others] = regions.map((region) => onScreen(m, pointsOf(region)[0]!))
-  return others.some((at) => Math.hypot(at.x - first!.x, at.y - first!.y) * ratio >= NEAR)
+  return others.some((at) => {
+    const apart = Math.hypot(at.x - first!.x, at.y - first!.y)
+    // Points this far apart share a pin only when one hangs towards the other, which the zoom can leave so.
+    return apart * ratio >= (apart < NEAR ? NEAR : NEAR + 2 * MIDDLE)
+  })
 }
 
 /** The next of the regions that one pin shows, so that every one of them can be reached. */

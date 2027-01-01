@@ -1058,6 +1058,7 @@ interface PrksClassicGlobals {
     role_type: string
     credit_name: string
   }) => Promise<import('./src/features/create-forms/role-link/save').RoleLinkResult>
+  prksMarkArgumentsDomainChanged?: () => void
   prksMarkFoldersDomainChanged?: () => void
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void

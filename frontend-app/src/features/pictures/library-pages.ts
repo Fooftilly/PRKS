@@ -1,4 +1,4 @@
-import { PrksApiError } from '../../api/http'
+import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { addLibraryPages } from '../../api/pictures'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { triedManifests } from './tried-manifests'
@@ -15,7 +15,9 @@ export async function giveLibraryPages(workId: string, manifest: string): Promis
   } catch (error) {
     if (answered(error)) throw error
     await addLibraryPages(workId, manifest).catch((again: unknown) => {
-      throw answered(again) ? again : new PagesNotKnown('No answer', { cause: error })
+      if (answered(again)) throw again
+      noteFinalPrksTransportFailure(again)
+      throw new PagesNotKnown('No answer', { cause: error })
     })
   }
   triedManifests.delete(workId)
