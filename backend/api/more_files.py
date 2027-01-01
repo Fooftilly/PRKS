@@ -35,20 +35,21 @@ def _answer(req: Request, change: "Callable[[], dict[str, Any]]") -> Response:
 def rename(req: Request) -> Response:
     from backend.domain.works import more_files
 
+    changed = req.data.get("changed")
+    if type(changed) is not int:
+        return json_response(req, 400, {"error": "changed must be a number."})
     return _answer(req, lambda: more_files.rename(
-        *req.actor, req.params["work_id"], req.params["asset_id"], req.data.get("name")))
+        *req.actor, req.params["work_id"], req.params["asset_id"], req.data.get("name"), changed))
 
 
 def remove(req: Request) -> Response:
     from backend.domain.works import more_files
 
-    seen: dict[str, int] = {}
-    for name in ("changed", "highlights", "passages"):
-        value = req.query_value(name)
-        if not value.isascii() or not value.isdigit() or len(value) > 18:
-            return json_response(req, 400, {"error": f"{name} must be a number."})
-        seen[name] = int(value)
-    return _answer(req, lambda: more_files.remove(*req.actor, req.params["work_id"], req.params["asset_id"], **seen))
+    changed = req.query_value("changed")
+    if not changed.isascii() or not changed.isdigit() or len(changed) > 18:
+        return json_response(req, 400, {"error": "changed must be a number."})
+    return _answer(req, lambda: more_files.remove(
+        *req.actor, req.params["work_id"], req.params["asset_id"], int(changed), req.query_value("made")))
 
 
 def use_as_main(req: Request) -> Response:
@@ -71,14 +72,15 @@ _NOT_FOUND = error("The Library has no such Work, or the Work no such file.")
 ROUTES = (
     route("PUT", _FILE, rename, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "renameMoreFile", "Rename a further file of a Work", "works",
-        {200: _NOW, 400: error("The name is empty or too long."), 404: _NOT_FOUND}, request=body(MoreFileName))),
+        {200: _NOW, 400: error("The name is empty or too long, or no ``changed``."), 404: _NOT_FOUND,
+         409: error("The files changed after ``changed``. Nothing is changed.", MoreFilesConflict)}, request=body(MoreFileName),
+        description="The name that the file has already changes nothing.")),
     route("DELETE", _FILE, remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteMoreFile", "Delete a further file of a Work, with its highlights and Passages", "works",
-        {200: _NOW, 400: error("A parameter is not a number."), 404: error("The Library has no such Work."),
+        {200: _NOW, 400: error("``changed`` is not a number."), 404: error("The Library has no such Work."),
          409: error("The files are not what the parameters say. Nothing is deleted.", MoreFilesConflict)},
         params=(Param("changed", required=True, description="The ``changed`` of the files that the client shows."),
-                Param("highlights", required=True, description="How many highlights the user was told go with the file."),
-                Param("passages", required=True, description="How many Passages the user was told go with the file.")),
+                Param("made", required=True, description="The ``made`` of the file that the client shows.")),
         description="Deleting a file that is gone changes nothing.")),
     route("PUT", "/api/works/{work_id}/main-file", use_as_main, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "useAsMainFile", "Let a further file and the main file of a Work change places", "works",

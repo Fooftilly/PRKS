@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from unittest import mock
 
 from backend.db.database import Isolation
 from backend.domain.entity_ids import generate
-from backend.domain.works import map_places
+from backend.domain.works import map_places, picture_regions
 from tests.pg.test_picture_regions import RegionsTestCase
 
 POINT = {"shape": "point", "points": [0.25, 0.75]}
@@ -115,6 +118,65 @@ class MapPlaceTests(RegionsTestCase):
         self.assertEqual(self.links(self.work, here["id"]), both[:1])
         self.assertEqual(self.same(self.first, here["id"], there["id"]).status, 404)
 
+    def test_two_writers_of_one_place_on_two_maps_do_not_lock_each_other_out(self) -> None:
+        for change in ("name", "delete"):
+            with self.subTest(change=change):
+                here, there = self.place(self.first), self.place(self.there, "Zollturm")
+                self.ok(self.same(self.first, here["id"], there["id"]))
+                both, told = threading.Barrier(2), map_places.peers_of
+
+                def meet(scope: Any, region_id: str) -> list[str]:
+                    with contextlib.suppress(threading.BrokenBarrierError):
+                        both.wait(2)
+                    return told(scope, region_id)
+
+                def write(work: str, asset: str, region: str) -> int:
+                    revision = self.one(self.pages(work), region)["revision"]
+                    if change == "delete":
+                        return self.delete(asset, region, revision).status
+                    return self.put(asset, region, revision, name="Salt House", **POINT).status
+
+                with mock.patch.object(map_places, "peers_of", meet), ThreadPoolExecutor(2) as pool:
+                    answers = [pool.submit(write, *one) for one in ((self.work, self.first, here["id"]), (self.other, self.there, there["id"]))]
+                    self.assertEqual([one.result() for one in answers], [200, 200])
+
+    def test_an_answer_names_the_first_others_of_a_place_and_the_list_has_the_rest(self) -> None:
+        here = self.place(self.first, "Berth A")
+        others = [self.place(self.second, f"Berth {letter}")["id"] for letter in "BCDE"]
+        for other in others:
+            self.ok(self.same(self.second, other, here["id"]))
+        with mock.patch.object(map_places, "SAME_SHOWN", 2):
+            for region in (here["id"], *others):
+                shown = self.one(self.pages(self.work), region)
+                self.assertEqual((len(shown["same"]), shown["same_total"]), (2, 4))
+                self.assertNotIn(region, [one["region_id"] for one in shown["same"]])
+        rest = self.ok(self.get(f"/api/map-places?kind=place&id={here['id']}&limit=3&offset=2"))
+        self.assertEqual((rest["total"], len(rest["places"])), (4, 2))
+        whole = self.ok(self.get(f"/api/map-places?kind=place&id={here['id']}"))["places"]
+        self.assertEqual({one["region_id"] for one in whole}, set(others))
+        alone = self.place(self.first, "Alone")
+        self.assertEqual((alone["same"], alone["same_total"]), ([], 0))
+
+    def test_a_write_reads_the_places_of_its_own_page_only(self) -> None:
+        here, there = self.place(self.first), self.place(self.second, "Zollturm")
+        self.ok(self.same(self.first, here["id"], there["id"]))
+        found: list[Any] = []
+        read = map_places.of_manifestation
+        with mock.patch.object(map_places, "of_manifestation", side_effect=lambda *args: found.append(read(*args)) or found[-1]):
+            self.ok(self.put(self.first, generate("RG")))
+        self.assertEqual([list(one) for one in found], [[here["id"]]])
+
+    def test_a_file_has_a_limit_for_the_text_on_its_pages(self) -> None:
+        with mock.patch.object(picture_regions, "MARKS_CHARS", 30):
+            long = self.mark(self.first, comment="a" * 20)
+            full = self.put(self.second, generate("RG"), comment="b" * 11)
+            self.assertEqual((full.status, full.body["code"]), (409, "TOO_MUCH_REGION_TEXT"))
+            self.mark(self.second, comment="b" * 10)
+            self.ok(self.put(self.first, long["id"], 1, comment="a" * 19))
+            self.assertEqual(self.put(self.first, long["id"], 2, comment="a" * 21).status, 409)
+        with mock.patch.object(picture_regions, "MARKS_CHARS", 5):
+            self.ok(self.put(self.first, long["id"], 2, comment="a" * 18))
+
     def test_a_form_that_did_not_see_a_new_link_cannot_drop_it(self) -> None:
         here, there = self.place(self.first), self.place(self.there, "Zollturm")
         self.ok(self.same(self.first, here["id"], there["id"]))
@@ -178,7 +240,6 @@ class MapPlaceTests(RegionsTestCase):
         shown = lambda: self.one(self.pages(self.work), here["id"])["revision"]
         other = lambda: self.pages(self.other)[0]["changed"]
         for change in (lambda: self.put(self.first, here["id"], shown(), name="Salt House", **POINT),
-                       lambda: self.put(self.first, here["id"], shown(), name="Salt House", comment="Burnt", **POINT),
                        lambda: self.delete(self.first, here["id"], shown())):
             before = other()
             self.ok(change())
@@ -215,12 +276,14 @@ class MapPlaceTests(RegionsTestCase):
 
     def test_a_search_survives_more_words_on_a_map_than_a_search_document_holds(self) -> None:
         self.place(self.first, "Quarantine Quay")
+        mark = self.mark(self.second, comment="A long one")
         self.sql("UPDATE prks.manifestations SET abstract = 'About lazarets' WHERE work_id = %s", (self.work,))
         self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment)"
                  " SELECT library_id, 'RG-' || lpad(upper(to_hex(n)), 32, '0'), asset_id, 1000 + n, 'rect', '[0,0,1,1]', color,"
                  " (SELECT left(string_agg(md5(n || '-' || i), ' '), 5000) FROM generate_series(1, 160) i)"
-                 " FROM prks.picture_regions, generate_series(1, 300) n")
-        self.mark(self.second, comment="The pages are read for the search again.")
+                 " FROM prks.picture_regions, generate_series(1, 300) n WHERE asset_id = %s", (self.first,))
+        # A shorter comment is taken past the limit, and the pages are read for the search again.
+        self.ok(self.put(self.second, mark["id"], 1, comment="A"))
         self.assertEqual([self.found("lazarets"), self.found("quarantine")], [[(self.work, ["abstract"])], [(self.work, ["place"])]])
 
     def test_a_search_tells_which_of_several_places_it_names(self) -> None:
