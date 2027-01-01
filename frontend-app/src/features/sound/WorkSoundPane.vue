@@ -10,7 +10,7 @@ import { formatByteSize } from '../create-forms/new-file/byte-size'
 import { readOnly } from '../library-role/role'
 import { clock, type SourcePlace } from '../places/place'
 import { formatName } from './formats'
-import { measure, measuring, readUnasked } from './measure'
+import { lengthOf, measure, measuring, readUnasked } from './measure'
 import { player, RATES, setRate, toggle } from './player'
 import type { WorkSound } from './recordings'
 import SoundMarks from './SoundMarks.vue'
@@ -36,7 +36,9 @@ const pane = ref<HTMLElement | null>(null)
 const marks = ref<InstanceType<typeof SoundMarks> | null>(null)
 useSoundOnScreen(pane, assetId)
 
-const { held, playing, time, length, playFrom, playOrPause, go } = useRecording(props, pane)
+/** What the file itself says, while PRKS does not keep its length. */
+const told = ref(0)
+const { held, playing, time, length, playFrom, playOrPause, go } = useRecording(props, pane, { length: told })
 
 const date = computed(() => {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(props.dated) ?? []
@@ -56,6 +58,9 @@ async function read(): Promise<void> {
     cannotRead.value = !(await measure(props.sound, end.signal))
   } catch { /* The button stays, and the next opening tries again. */ }
 }
+watch(connected, async (now) => {
+  if (now && !length.value) told.value = await lengthOf(recording.url, end.signal)
+}, { immediate: true })
 watch([connected, readOnly], ([now, reader]) => {
   if (now && !reader && !reading.value && readUnasked(props.sound)) void read()
 }, { immediate: true })
@@ -82,11 +87,11 @@ onBeforeUnmount(() => end.abort())
         <PrksButton v-else size="sm" :disabled="!connected" @click="read">{{ t('sound.draw') }}</PrksButton>
       </p>
       <div class="work-sound__controls">
-        <PrksButton :aria-label="t('sound.back')" @click="go(time - 10)">{{ t('sound.backShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.back')" :disabled="!held && !length" @click="go(time - 10)">{{ t('sound.backShort') }}</PrksButton>
         <PrksButton class="work-sound__play" variant="primary" data-sound-play :disabled="recording.left_out" :aria-label="playing ? t('sound.pause') : t('sound.play')" :title="playing ? t('sound.pause') : t('sound.play')" @click="playOrPause">
           <PrksIcon :name="playing ? 'pause' : 'play'" size="nav" />
         </PrksButton>
-        <PrksButton :aria-label="t('sound.forward')" @click="go(time + 10)">{{ t('sound.forwardShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.forward')" :disabled="!held && !length" @click="go(time + 10)">{{ t('sound.forwardShort') }}</PrksButton>
         <select class="prks-select work-sound__speed" :aria-label="t('sound.speed')" :value="player.rate" @change="setRate(Number(($event.target as HTMLSelectElement).value))">
           <option v-for="rate in RATES" :key="rate" :value="rate">{{ t('sound.rate', { rate: formatters().number(rate) }) }}</option>
         </select>

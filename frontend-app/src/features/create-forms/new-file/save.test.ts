@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf, pdfUploadKeys, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
+import { createWorkFromPdf, pdfUploadKeys, SameFileInLibrary, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -25,7 +25,7 @@ import {
 } from './save'
 import { PrksApiError } from '../../../api/http'
 import { message } from '../../undo/undo'
-import { ArchivePdf } from '../../../api/archive-item'
+import { SourcePdf } from '../../../api/sources'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 
 function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
@@ -33,6 +33,8 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
     kind: 'pdf',
     pdf: new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' }),
     furtherPages: [],
+    savedFrom: null,
+    pdfMissing: false,
     player: null,
     title: 'Paper',
     status: 'Not Started',
@@ -183,6 +185,7 @@ function keysOf(): PdfUploadKeys {
       done = drafted
     },
     early: () => null,
+    firstCopy: () => true,
     setEarly: () => {},
   }
 }
@@ -229,6 +232,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     waitForTags: async () => true,
     uploadKeys: () => keys,
     createPdfWork: createWorkFromPdf,
+    showSameFile: () => {},
     markCreated: () => {},
     failureText: (text) => `${text} Nothing was saved.`,
     closeAndOpen: (id) => r.opened.push(id),
@@ -447,7 +451,7 @@ describe('saveNewFile', () => {
 
   it('creates an item of the Internet Archive that plays at its site with its publication fields', async () => {
     const url = 'https://archive.org/details/harbour'
-    const kept = { kind: 'archive' as const, pdf: null, title: 'Harbour books', docType: 'book', publisher: 'Coast Press', pdfSourceUrl: url }
+    const kept = { kind: 'source' as const, pdf: null, title: 'Harbour books', docType: 'book', publisher: 'Coast Press', pdfSourceUrl: url }
     const r = recorder({}, draft({ ...kept, player: { url, picture: 'https://archive.org/services/img/harbour' } }))
     await saveNewFile(r.deps)
     expect(r.durable[0].fields).toMatchObject({
@@ -466,18 +470,32 @@ describe('saveNewFile', () => {
   })
 
   it('says how large the PDF of the Internet Archive is, and why it did not come', async () => {
-    const pdf = new ArchivePdf('harbour', 'harbour.pdf', '', 48 * 1024 * 1024)
+    const pdf = new SourcePdf('archive', 'harbour', 'harbour.pdf', '', 48 * 1024 * 1024)
     for (const [status, code, said] of [
-      [502, 'ARCHIVE_UNAVAILABLE', 'did not send the PDF'], [409, 'ARCHIVE_FILE_NOT_FREE', 'does not offer this PDF'],
+      [502, 'SOURCE_UNAVAILABLE', 'The PDF did not come from the Internet Archive'], [503, 'SOURCE_BUSY', 'PRKS must wait'], [409, 'SOURCE_FILE_NOT_OFFERED', 'cannot be downloaded'],
     ] as const) {
-      const r = recorder({}, draft({ kind: 'archive', pdf }))
+      const r = recorder({}, draft({ kind: 'source', pdf }))
       fakeQueue(r, async () => json(status, { error: code, code }))
       await saveNewFile(r.deps)
       expect(r.status.some((text) => text.includes('Getting the PDF from the Internet Archive (48 MB)'))).toBe(true)
       expect(r.status.at(-1)).toContain(said)
       expect(r.opened).toEqual([])
-      expect(r.requests.map(({ url }) => url)).toEqual(['/api/processing-items/from-archive'])
+      expect(r.requests.map(({ url }) => url)).toEqual(['/api/processing-items/from-source'])
     }
+  })
+
+  it('says that the Library has the file, and wants the PDF that a person downloads', async () => {
+    const pdf = new SourcePdf('archive', 'harbour', 'harbour.pdf', '', 0)
+    const shown: string[] = []
+    const r = recorder({ createPdfWork: async () => { throw new SameFileInLibrary('PI-1') }, showSameFile: (id) => { shown.push(id) } }, draft({ kind: 'source', pdf }))
+    await saveNewFile(r.deps)
+    expect(shown).toEqual(['PI-1'])
+    expect(r.status.at(-1)).toContain('has the same PDF already')
+    expect(r.opened).toEqual([])
+
+    const missing = recorder({}, draft({ kind: 'source', pdf: null, pdfMissing: true }))
+    await saveNewFile(missing.deps)
+    expect(missing.focused).toEqual(['itemFile'])
   })
 
   it('uses the fetched video title when Create was pressed before the preview filled it', async () => {
@@ -572,7 +590,7 @@ describe('saveNewFile', () => {
     await saveNewFile(closed(() => Promise.reject(new DOMException('stopped', 'AbortError'))).deps)
     expect(message.text).toBe('The upload of atlas.pdf was stopped. No file was created.')
     await saveNewFile(closed((...sent) => {
-      sent[5]?.(2)
+      sent[6]?.(2)
       return Promise.reject(new DOMException('stopped', 'AbortError'))
     }).deps)
     expect(message.text).toBe('The upload of a picture was stopped, so atlas.pdf was not created. The pictures before it are in Files for Processing.')

@@ -116,6 +116,12 @@ vimeo.com/123, player.vimeo.com/video/123                          ->  vimeo, 12
 vimeo.com/123/0a1b2c                                               ->  vimeo, 123-0a1b2c
 dailymotion.com/video/x8abc, dai.ly/x8abc                          ->  dailymotion, x8abc
 ted.com/talks/name                                                 ->  ted, name
+```
+
+An outside source with a player names a provider and an id in the same way, by
+the rules of its adapter (`docs/sources.md`):
+
+```
 archive.org/details/item, /details/item/page/n5, /download/item/…  ->  archive, item
 archive.org/details/item/side a.mp3                                ->  archive, item/side%20a.mp3
 ```
@@ -124,8 +130,12 @@ The second code of an unlisted Vimeo video is part of its id, because the
 player refuses the video without it. An item of the Internet Archive can be a
 book or sound too: its Work is a video by source, with its own document type and
 publication fields. One recording of an item is named by the file that was
-uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` holds the
-cases that both sides must read alike.
+uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` and
+`tests/fixtures/sources.json` hold the cases that both sides must read alike.
+
+A source without a player, such as arXiv or Gallica, names no provider. The Work keeps the
+address of the item in `source_url`, with its version when it has one, and a saved PDF keeps the
+identifier in `origin_ref`.
 
 A site that the Owner added has no provider: its video keeps only the address. Whether
 that address plays is decided when the file is opened, from the Library's list

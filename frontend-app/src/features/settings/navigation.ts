@@ -16,6 +16,8 @@ export const settingsNavOrientation = ref<'vertical' | 'horizontal'>('vertical')
 export const settingsOpenCount = ref(0)
 /** Counts Settings modal closes, so what shows only once leaves the page with it. */
 export const settingsCloseCount = ref(0)
+/** The panels stay mounted while Settings is closed. One that polls does so only while this is true. */
+export const settingsOpen = ref(false)
 
 let diagnosticsActivated = false
 let orientationMedia: MediaQueryList | null = null
@@ -108,6 +110,7 @@ export function openSettingsToLastCategory(): void {
   syncSettingsNavOrientation()
   activateSettingsCategory(settingsActiveCategory.value)
   settingsOpenCount.value += 1
+  settingsOpen.value = true
 }
 
 /** A page that would lose something at a close asks here. It gets the close and calls it after a yes. */
@@ -122,6 +125,7 @@ export function registerSettingsNavigationBridge(target: Window = window): void 
   target.prksHoldSettingsClose = (close) => closeGuard?.(close) === true
   target.prksSettingsClosed = () => {
     settingsCloseCount.value += 1
+    settingsOpen.value = false
   }
   bindSettingsNavOrientation()
   const pending = target.__prksSettingsOpenRequested === true
@@ -146,6 +150,7 @@ export function resetSettingsNavigationForTests(): void {
   settingsActiveCategory.value = 'general'
   settingsOpenCount.value = 0
   settingsCloseCount.value = 0
+  settingsOpen.value = false
   settingsSignOutRequested.value = false
   settingsNavOrientation.value = 'vertical'
 }

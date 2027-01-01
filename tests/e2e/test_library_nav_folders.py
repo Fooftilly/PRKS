@@ -179,6 +179,13 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             '.prks-tile--main [data-prks-folder-detail-tree-host] .prks-folder-tree__row',
             has_text=LIBRARY_NAV_PHILOSOPHY,
         ).locator(".prks-folder-tree__toggle").first.click()
+        # A row that moves between press and release loses the click.
+        page.locator(
+            ".prks-tile--main [data-prks-folder-detail-tree-host] .prks-folder-tree"
+        ).first.evaluate(
+            "tree => Promise.all("
+            "tree.getAnimations({ subtree: true }).map(animation => animation.finished))"
+        )
         page.locator(
             '.prks-tile--main [data-prks-folder-detail-tree-host] .prks-folder-tree__link',
             has_text=LIBRARY_NAV_ETHICS,

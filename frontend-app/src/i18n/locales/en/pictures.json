@@ -38,6 +38,7 @@
   "changed": "Somebody changed the pages meanwhile. This is what they are now. Try again.",
   "notSaved": "PRKS could not save the change. Check the connection and try again.",
   "notAdded": "PRKS could not add the pages. Check the connection and try again.",
+  "unsure": "PRKS does not know yet whether the pages were added. Check the connection and try again.",
   "notRead": "The pages were added. PRKS could not get the new list. Check the connection.",
   "moveEarlier": "Move left",
   "moveLater": "Move right",

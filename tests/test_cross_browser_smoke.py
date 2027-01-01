@@ -1,4 +1,4 @@
-"""Pure safeguards for the opt-in Firefox/WebKit smoke pilot (#651 C2)."""
+"""Pure safeguards for the opt-in Firefox/WebKit smoke (#651 C2)."""
 from __future__ import annotations
 
 import io

@@ -41,16 +41,16 @@ let preview: HTMLMediaElement | null = null
 let startAt = 0
 let savedAt = 0
 
-/** Keeps where a recording of `length` seconds stopped; at its end, the next time starts it again. */
+/** Saves where the user stopped. A reading place counts from 1, and this one counts seconds. */
 export function savePlace(assetId: string, seconds: number, length: number): void {
   if (window.prksGetPdfRememberLastPageEnabled?.() === false) return
   const ended = length > 0 && seconds >= length - 1
-  // A reading place counts from 1, and this one counts seconds.
   window.prksReadingPlaces?.save(assetId, { page: Math.floor(ended ? 0 : seconds) + 1 }, Date.now())
 }
 
 function keepPlace(): void {
-  if (!state.sound || state.problem) return
+  // Until the browser knows the file, the time can be one that the file does not have.
+  if (!state.sound || !media || state.problem || media.readyState < HTMLMediaElement.HAVE_METADATA) return
   savedAt = Date.now()
   savePlace(state.sound.assetId, state.time, state.length)
 }

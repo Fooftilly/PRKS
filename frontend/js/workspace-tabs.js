@@ -3297,8 +3297,8 @@
         return rootEl.contains(el);
     }
 
-    function isPdfWikiLink(target) {
-        return !!(target && target.closest && target.closest('a.wiki-link-pdf-ann'));
+    function isPdfPlaceLink(target) {
+        return !!(target && target.closest && target.closest('a.wiki-link-pdf-ann, a[data-prks-pdf-place]'));
     }
 
     function ownerTabIdFromEvent(e) {
@@ -3335,7 +3335,7 @@
 
     function handleNavEvent(e) {
         if (!e || !e.target || !e.target.closest) return;
-        if (isPdfWikiLink(e.target)) return;
+        if (isPdfPlaceLink(e.target)) return;
         let intent = prksWorkspaceNavigationIntent(e);
         if (intent === 'ignore') return;
         const navEl = e.target.closest('[data-prks-route], a[href]');
@@ -3397,7 +3397,7 @@
 
     function onMiddleMouseDown(e) {
         if (!e || e.button !== 1 || !e.target || !e.target.closest) return;
-        if (isPdfWikiLink(e.target)) {
+        if (isPdfPlaceLink(e.target)) {
             e.preventDefault();
             return;
         }

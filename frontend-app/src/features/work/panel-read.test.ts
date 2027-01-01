@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectWorkPanelRead, refreshWorkPanelDisplay, safeHttpUrl, safeTagColorCss, workPanelBibFields } from './panel-read'
+import { projectWorkPanelRead, refreshWorkPanelDisplay, safeHttpUrl, safeTagColorCss, savedFromLine, workPanelBibFields } from './panel-read'
 
 const server = {
   id: 'w1',
@@ -46,6 +46,26 @@ describe('untrusted presentation fields', () => {
       })
       expect(model.display.tags[0].color).toBe('#6d6cf7')
     }
+  })
+})
+
+describe('where the PDF came from', () => {
+  const model = (saved_from: unknown) => projectWorkPanelRead({ ownerTabId: 'main', ownerGeneration: 1, workId: 'w', work: { id: 'w', saved_from } })
+  const said = ({ editor }: ReturnType<typeof model>) => editor.savedFrom && savedFromLine(editor.savedFrom)
+  const read = (saved_from: unknown) => said(model(saved_from))
+  const from = { source: 'archive', id: 'goody', url: 'https://archive.org/details/goody', version: '2', rights: 'public', date: '2026-12-31 09:00:00' }
+
+  it('names the source, the identifier, the version, the rights and the day', () => {
+    expect(read(from)).toEqual({ href: from.url, text: expect.stringMatching(/^Internet Archive · goody · Version 2 · Public domain · .*2026/) })
+    expect(read({ ...from, source: 'gone', url: 'javascript:alert(1)', version: '', rights: '' })).toEqual({ href: '', text: expect.stringMatching(/^gone · goody · Rights unknown · [^·]*2026/) })
+    expect(read(null)).toBeNull()
+  })
+
+  it('stays when the metadata or the tags change', () => {
+    const shown = model(from)
+    const next = refreshWorkPanelDisplay(refreshWorkPanelDisplay(shown, { effectiveWork: { id: 'w', year: '2001' } }), { tags: [] })
+    expect(said(next)).toEqual(said(shown))
+    expect(said(next)).not.toBeNull()
   })
 })
 
@@ -195,6 +215,7 @@ describe('projectWorkPanelRead', () => {
         source_url: 'https://example.test/new',
         author_text: 'Overlay author',
         thumb_page: '4',
+        language: 'sr',
         roles: [{ id: 'person-server', role_type: 'Author', first_name: 'Ada', last_name: 'Lovelace' }],
       },
       docType: { value: 'book', label: 'Book' },
@@ -211,6 +232,7 @@ describe('projectWorkPanelRead', () => {
       expect.arrayContaining([
         { field: 'thumb_page', label: 'Thumbnail page', value: '4' },
         { field: 'author_text', label: 'Author', value: 'Overlay author' },
+        { field: 'language', label: 'Language', value: 'Serbian' },
         { field: 'source_url', label: 'Original URL', value: 'https://example.test/new' },
       ]),
     )
@@ -286,6 +308,16 @@ describe('projectWorkPanelRead', () => {
       tags: [],
       sourceKind: 'video',
     })
+    const permissionOnly = projectWorkPanelRead({
+      ownerTabId: 'main',
+      ownerGeneration: 1,
+      workId: 'w3',
+      work: { id: 'w3', title: 'Talk' },
+      effectiveWork: { id: 'w3', quote_permission: 'Only without the name' },
+      tags: [],
+      sourceKind: 'audio',
+    })
+    expect(permissionOnly.display.hasBibliographicText).toBe(true)
     expect(urlOnly.display.showOriginalUrl).toBe(false)
     expect(urlOnly.display.hasBibliographicText).toBe(true)
     expect(workPanelBibFields(urlOnly.display)).toEqual([

@@ -35,6 +35,9 @@ function onKeydown(event: KeyboardEvent, at: number): void {
   buttons()[to]?.focus()
 }
 
+// Another pane or member changed the pages: the numbers of the drag are not true any more.
+watch(() => props.pages.map((page) => page.id).join(), end)
+
 watch(() => props.current, async (id) => {
   await nextTick()
   const at = props.pages.findIndex((page) => page.id === id)

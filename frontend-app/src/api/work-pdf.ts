@@ -2,10 +2,14 @@
  * The file of a Work: its first PDF, another one in its place, and a readable copy of a damaged one.
  * A write waits for the writes before it, such as an export of the reader.
  */
+import { isPictureType } from '../features/pictures/formats'
+import { isSoundType } from '../features/sound/formats'
+import { isVideoType } from '../features/video-file/formats'
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
 import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
-import { PROCESSING_ITEMS_PATH } from './processing-items'
+import { PROCESSING_ITEMS_PATH, dropUntouchedItem, processingErrorMessage, takeSourcePdf, uploadProcessingItem, type ProcessingItemUploaded } from './processing-items'
+import { SOURCE_REFUSALS, sourceFailure, type SavedFrom, type SourcePdf } from './sources'
 
 function pdfPath(workId: string, tail = ''): string {
   return `/api/works/${encodeURIComponent(workId)}/pdf${tail}`
@@ -33,11 +37,72 @@ export async function replaceWorkPdf(workId: string, file: Blob, present: string
 }
 
 /** Give a Work without a file the PDF of an item in Files for Processing, which leaves the queue: only at the `revision` a person saw. */
-export async function addQueuedPdf(workId: string, itemId: string, revision: number): Promise<void> {
+export async function addQueuedPdf(workId: string, itemId: string, revision: number, savedFrom?: SavedFrom): Promise<void> {
   await prksApiRequest(`${PROCESSING_ITEMS_PATH}/${encodeURIComponent(itemId)}/import`, {
     method: 'POST',
-    body: JSON.stringify({ work_id: workId, revision }),
+    body: JSON.stringify({ work_id: workId, revision, ...(savedFrom ? { saved_from: savedFrom } : {}) }),
   })
+}
+
+/** One PDF that a person wants for a Work, over all presses of the button. */
+export interface CopyAttempt {
+  readonly key: string
+  /** The person knows that the Library has this file. */
+  copyShown: boolean
+  /** The PDF in Files for Processing that waits for the next press, or ''. */
+  waiting: string
+  /** The item's revision that this attempt imports: a repeated import names it again. */
+  revision: number
+}
+
+/** The person does not press again: the PDF that waits leaves the queue. */
+export async function dropCopy(attempt: CopyAttempt): Promise<void> {
+  const id = attempt.waiting
+  attempt.waiting = ''
+  if (id) await dropUntouchedItem(id)
+}
+
+/** PRKS stored nothing, and `say` tells why. */
+class CopyRefused extends Error {
+  constructor(readonly say: LiveText) {
+    super('The copy was not saved.')
+    this.name = 'CopyRefused'
+  }
+}
+
+async function takeCopy(workId: string, attempt: CopyAttempt, send: () => Promise<ProcessingItemUploaded>, source: string, savedFrom?: SavedFrom): Promise<void> {
+  let sent: ProcessingItemUploaded
+  try {
+    sent = await send()
+  } catch (error) {
+    if (error instanceof PrksApiError && !error.local &&
+        ((error.status >= 400 && error.status < 500) || [...SOURCE_REFUSALS, 'MALWARE_SCAN_INCOMPLETE'].includes(error.code ?? ''))) {
+      throw new CopyRefused(sourceFailure(error, source) ?? (() => processingErrorMessage(error, t('work.pdfFile.noAnswer'))))
+    }
+    throw error
+  }
+  // An imported item is the answer to an import that this page did not hear of.
+  if (sent.item.status !== 'imported') {
+    const [same] = sent.duplicates.works
+    if (same && !attempt.copyShown) {
+      attempt.copyShown = true
+      attempt.waiting = sent.item.id
+      throw new CopyRefused(() => t('work.saveCopy.sameFile', { title: same.title }))
+    }
+    attempt.revision = sent.item.revision
+  }
+  attempt.waiting = ''
+  await addQueuedPdf(workId, sent.item.id, attempt.revision, savedFrom)
+}
+
+/** Give a Work the PDF of an outside source, which the server downloads. A press after a failure repeats it. */
+export const saveSourceCopy = (workId: string, pdf: SourcePdf, attempt: CopyAttempt): Promise<void> =>
+  takeCopy(workId, attempt, () => takeSourcePdf(pdf, attempt.key), pdf.source)
+
+/** Give a Work a PDF that a person downloaded from an outside source. */
+export async function saveOwnCopy(workId: string, file: File, from: SavedFrom, attempt: CopyAttempt): Promise<void> {
+  if ([isSoundType, isVideoType, isPictureType].some((has) => has(file.type))) throw new CopyRefused(() => t('addSource.refused.itemNotPdf'))
+  return takeCopy(workId, attempt, () => uploadProcessingItem(file, attempt.key), from.source, from)
 }
 
 /** Show a readable copy of the damaged PDF at the content URL `present`. Answers how many pages the copy holds. */
@@ -61,7 +126,7 @@ const REFUSALS: Record<string, LiveText> = {
 
 /** Whether PRKS said no, so that it stored nothing. After any other failure the change may be stored. */
 export function workPdfRefused(error: unknown): boolean {
-  return error instanceof PrksApiError && (error.status === 0 || (error.status >= 400 && error.status < 500))
+  return error instanceof CopyRefused || error instanceof PrksApiError && (error.status === 0 || (error.status >= 400 && error.status < 500))
 }
 
 /** Whether PRKS refused because the Work holds another file than the page shows. */
@@ -71,6 +136,7 @@ export function workPdfIsAnother(error: unknown): boolean {
 
 /** What a refused change of the file says. The Work keeps what it had. */
 export function workPdfFailure(error: unknown): LiveText {
+  if (error instanceof CopyRefused) return error.say
   const known = error instanceof PrksApiError && error.code ? REFUSALS[error.code] : undefined
   return known ?? requestFailureText(error, () => t('work.pdfFile.noAnswer'))
 }

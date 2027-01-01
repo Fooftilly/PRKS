@@ -84,10 +84,7 @@ afterEach(() => {
   document.body.innerHTML = ''
   for (const key of KEYS) delete stubs()[key]
   vi.useRealTimers()
-  // The copy tests define these on the instances; drop them so the
-  // jsdom originals (none) come back for the next test.
-  delete (navigator as unknown as { clipboard?: unknown }).clipboard
-  delete (document as unknown as { execCommand?: unknown }).execCommand
+  vi.unstubAllGlobals()
 })
 
 describe('Edit Profile Using Template form', () => {
@@ -189,8 +186,8 @@ describe('Edit Profile Using Template form', () => {
 
   it('copies the guide, then the template with it, and flashes the pressed button', async () => {
     vi.useFakeTimers()
-    const writeText = vi.fn(async () => {})
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const copy = vi.fn(async () => {})
+    vi.stubGlobal('prksCopyTextToClipboard', copy)
     stubs().openPersonProfileTemplateModal?.()
     await nextTick()
     const guide = document.querySelector<HTMLButtonElement>('[data-prks-copy="guide"]')!
@@ -198,7 +195,7 @@ describe('Edit Profile Using Template form', () => {
     expect(guide.textContent?.trim()).toBe('Copy guide')
     guide.click()
     await flush()
-    expect(writeText).toHaveBeenLastCalledWith(personTemplateHelpText())
+    expect(copy).toHaveBeenLastCalledWith(personTemplateHelpText())
     expect(feedback().textContent).toBe('Template field guide copied.')
     const icon = (kind: string) => wrapper!.findAllComponents(PrksButton)
       .find((b) => b.attributes('data-prks-copy') === kind)?.props('icon')
@@ -207,7 +204,7 @@ describe('Edit Profile Using Template form', () => {
     await wrapper!.get('input[value="guide"]').setValue(true)
     both.click()
     await flush()
-    expect(writeText).toHaveBeenLastCalledWith(`${area().value.trim()}\n\n${personTemplateHelpText()}`)
+    expect(copy).toHaveBeenLastCalledWith(`${area().value.trim()}\n\n${personTemplateHelpText()}`)
     expect(feedback().textContent).toBe('Template + field guide copied.')
     expect(icon('guide')).toBe('copy')
     expect(icon('both')).toBe('check')
@@ -218,8 +215,7 @@ describe('Edit Profile Using Template form', () => {
   })
 
   it('reports a failed copy', async () => {
-    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
-    Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
+    vi.stubGlobal('prksCopyTextToClipboard', async () => { throw new Error('Copy failed') })
     stubs().openPersonProfileTemplateModal?.()
     document.querySelector<HTMLButtonElement>('[data-prks-copy="guide"]')!.click()
     await flush()

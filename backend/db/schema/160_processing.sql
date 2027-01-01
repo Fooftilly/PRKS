@@ -41,6 +41,8 @@ CREATE TABLE prks.processing_items (
   -- What the PDF says about itself (backend/pdf/pdf_facts.py), read by a job
   -- after the upload; NULL until then.
   pdf_facts         jsonb CHECK (jsonb_typeof(pdf_facts) = 'object' AND octet_length(pdf_facts::text) <= 65536),
+  -- The outside source the PDF is from, for the Asset it becomes.
+  saved_from        jsonb CHECK (jsonb_typeof(saved_from) = 'object' AND octet_length(saved_from::text) <= 8192),
   CONSTRAINT processing_items_library_id_id_key UNIQUE (library_id, id),
   -- The draft's key: a draft exists only while its item is `ready`.
   CONSTRAINT processing_items_library_id_id_status_key UNIQUE (library_id, id, status),

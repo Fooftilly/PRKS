@@ -263,6 +263,24 @@ class RebuildTests(RebuildTestCase):
         self.assertEqual(self.sql(links, (theirs,)), before)
         self.assertEqual(self.sql(their_notes), free_before)
 
+    def test_the_pdf_text_of_another_library_is_not_folded_again(self) -> None:
+        other = self.other_actor()
+        self.bind(other.context)
+        theirs = self.asset(self.pdf_work("Theirs", "their words", "t.pdf"))["id"]
+        self.run_jobs()
+        self.bind(self.actor.context)
+        mine = self.asset(self.pdf_work("Mine", "my words", "m.pdf"))["id"]
+        self.run_jobs()
+        self.sql("UPDATE derived.asset_text SET doc = ''::tsvector, phrases = 'stale', updated_at = 'epoch'")
+        row = "SELECT phrases, updated_at, doc::text AS doc FROM derived.asset_text WHERE asset_id = %s"
+        before = self.sql(row, (theirs,))
+        self.assertEqual(before[0]["phrases"], "stale")
+        self.command(lambda scope: scope.execute(rebuild._REFOLD, {"asset_ids": [mine, theirs]}))
+        self.assertIn("my words", self.sql(row, (mine,))[0]["phrases"])
+        self.assertEqual(self.sql(row, (theirs,)), before)
+        self.assertEqual(self.rebuild("text"), [Outcome.SUCCEEDED])
+        self.assertEqual(self.sql(row, (theirs,)), before)
+
 
 class ConcurrencyTests(RebuildTestCase):
     """§8.6: commands keep running during a rebuild, and keep their projection."""

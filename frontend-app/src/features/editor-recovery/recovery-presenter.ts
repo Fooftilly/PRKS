@@ -52,7 +52,7 @@ interface PageHelpers {
 export interface RecoveryPresenterConfig {
   subject: RecoverySubject
   adapter: () => ClassicRecoveryAdapter
-  /** The pane entity the editor belongs to; 'work' when absent. */
+  /** The pane entity the editor can belong to; a Work, or a free Note, when absent. */
   entityType?: RecoveryEntity
 }
 
@@ -146,8 +146,9 @@ export function requestRecoveryReviewClose(modal?: Element | null): boolean {
 
 export function createRecoveryPresenter(config: RecoveryPresenterConfig): RecoveryPresenter {
   const views = new Map<string, ShallowRef<RecoveryNoticeView | null>>()
-  const entityType = config.entityType || 'work'
-  const liveId = (ctx: RecoveryOwner) => liveEntityId(ctx, entityType)
+  const entityOf = (ctx: RecoveryOwner): RecoveryEntity =>
+    config.entityType ?? (liveEntityId(ctx, 'note') ? 'note' : 'work')
+  const liveId = (ctx: RecoveryOwner) => liveEntityId(ctx, entityOf(ctx))
 
   function readView(ctx: RecoveryOwner): RecoveryNoticeView | null {
     const read = config.adapter().view
@@ -226,8 +227,14 @@ export function createRecoveryPresenter(config: RecoveryPresenterConfig): Recove
         return false
       }
       closeRecoveryReview()
+      const entityType = entityOf(ctx)
       const live = ctx.getEntity ? ctx.getEntity(entityType) : null
-      const title = live && typeof live.title === 'string' && live.title ? live.title : (entityType === 'folder' ? t('editorRecovery.review.thisFolder') : t('editorRecovery.review.thisWork'))
+      const unnamed = {
+        folder: () => t('editorRecovery.review.thisFolder'),
+        note: () => t('editorRecovery.review.thisNote'),
+        work: () => t('editorRecovery.review.thisWork'),
+      }[entityType]
+      const title = live && typeof live.title === 'string' && live.title ? live.title : unnamed()
       const host = document.createElement('div')
       host.setAttribute('data-prks-role', 'editor-recovery-review-host')
       document.body.appendChild(host)
@@ -250,7 +257,7 @@ export function createRecoveryPresenter(config: RecoveryPresenterConfig): Recove
       openReview = review
       render(
         h(EditorRecoveryReview, {
-          subject: config.subject,
+          subject: entityType === 'note' ? 'note' : config.subject,
           entityTitle: title,
           entity: entityType,
           actions: actionsFor(ctx, workId, review),

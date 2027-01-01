@@ -13,15 +13,13 @@ cover the HTTP adaptation.
 from __future__ import annotations
 
 import http.client
-import io
 import json
 import os
 import socket
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
-from typing import Any, Iterator, Optional
+from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -29,9 +27,7 @@ from backend.runtime.security_events import Event, Outcome
 from backend.api import processing as processing_api
 from backend.domain.objects import lifecycle, malware_scan
 from backend.domain.processing import limits
-from backend.domain.works import internet_archive
 from backend.media import pdf_thumbnail
-from backend.runtime import outbound
 from backend.web import upload_body
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from backend.api_contract import processing_items as contract
@@ -319,71 +315,6 @@ class UploadTests(ProcessingHttpTestCase):
         self.ok(self.send("DELETE", f"/api/processing-items/{item['id']}"))
         res = self.refused(self.raw_upload(pdf(), key=key, send_body=False), 409, "PROCESSING_ITEM_DELETED")
         self.assertEqual(res["item"]["status"], "deleted")
-
-
-class FromArchiveTests(ProcessingHttpTestCase):
-    """``POST /api/processing-items/from-archive`` (#2368): the archive is replaced."""
-
-    PATH = processing_api.FROM_ARCHIVE
-
-    def take(self, key: str, body: Any = None, cookies: Optional[dict[str, str]] = None) -> Response:
-        return self.call("POST", self.PATH, body=body or {"identifier": "harbour", "file": "a b.pdf"},
-                         cookies=cookies or self.cookies, epoch=self.library_epoch(), headers=[("Idempotency-Key", key)])
-
-    def archive(self, sent: Any, length: Optional[int] = None) -> Any:
-        """Opens ``sent``: the bytes, or the exception of the open."""
-        @contextmanager
-        def open_pdf(identifier: str, name: str) -> Iterator[Any]:
-            self.asked.append((identifier, name))
-            if isinstance(sent, Exception):
-                raise sent
-            yield outbound.Download(sent if hasattr(sent, "read") else io.BytesIO(sent), length or len(sent), "archive"), length or len(sent)
-        self.asked: list[tuple[str, str]] = []
-        return mock.patch.object(internet_archive, "open_pdf", open_pdf)
-
-    def items(self) -> list[Any]:
-        return self.ok(self.get(processing_api.COLLECTION))["items"]
-
-    def test_a_pdf_is_taken_once_for_a_key(self) -> None:
-        data = pdf("archive")
-        with self.archive(data):
-            first = self.ok(self.take("k1"), 201)
-            again = self.ok(self.take("k1"))
-        self.assertEqual((first["item"]["original_filename"], first["item"]["byte_size"], first["item"]["status"]),
-                         ("a b.pdf", len(data), "ready"))
-        self.assertEqual((again["item"]["id"], again["created"]), (first["item"]["id"], False))
-        self.assertEqual(self.asked, [("harbour", "a b.pdf")])
-
-    def test_a_download_that_breaks_leaves_nothing_and_the_same_key_repeats_it(self) -> None:
-        data = pdf("archive")
-        stalled = mock.Mock(read=mock.Mock(side_effect=[data[:5], TimeoutError()]))
-        for sent, length in ((data[:20], len(data)), (stalled, len(data)), (internet_archive.Unavailable(), None)):
-            with self.subTest(sent=sent), self.archive(sent, length):
-                self.refused(self.take("k2"), 502, "ARCHIVE_UNAVAILABLE")
-            self.assertEqual(self.items(), [])
-        with self.archive(data):
-            self.ok(self.take("k2"), 201)
-
-    def test_refusals(self) -> None:
-        with self.archive(internet_archive.NotFree()):
-            self.refused(self.take("k3"), 409, "ARCHIVE_FILE_NOT_FREE")
-        with self.archive(b"<html>Sign in"):
-            self.refused(self.take("k3"), 415, "PROCESSING_NOT_A_PDF")
-        with self.archive(pdf(), limits.max_bytes("pdf") + 1):
-            self.refused(self.take("k3"), 413, "PROCESSING_UPLOAD_TOO_LARGE")
-        with self.archive(pdf()):
-            for body in ({"identifier": "../x", "file": "a.pdf"}, {"identifier": "x", "file": ""}, {"identifier": "x"},
-                         {"identifier": "x", "file": "a.pdf", "url": "https://evil.example"}):
-                with self.subTest(body=body):
-                    self.refused(self.take("k3", body), 400, "VALIDATION_ERROR")
-            self.assertEqual(self.take("bad key").status, 400)
-        self.assertEqual((self.asked, self.items()), ([], []))
-
-    def test_a_reader_downloads_nothing(self) -> None:
-        self.user("Reader", library=self.lib, role="reader")
-        with self.archive(pdf()):
-            self.assertEqual(self.take("k4", cookies=self.session_cookie("Reader")).status, 403)
-        self.assertEqual(self.asked, [])
 
 
 class QueueTests(ProcessingHttpTestCase):
