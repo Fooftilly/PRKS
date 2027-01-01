@@ -163,10 +163,11 @@ describe('SettingsExport BibTeX toggles', () => {
   })
 
   it('takes the name of a field from the message catalog', async () => {
-    bib.PRKS_BIBTEX_EXPORT_FIELD_DEFS = [['annotation', 'Not this'], ['url', 'URL']]
+    bib.PRKS_BIBTEX_EXPORT_FIELD_DEFS = [['annotation', 'Not this'], ['interviewer', 'Not this'], ['url', 'URL']]
     const wrapper = mount(SettingsExport)
     await flushPromises()
     expect(wrapper.get('#prks-bibtex-export-fields').text()).toContain('My summary')
+    expect(wrapper.get('#prks-bibtex-export-fields').text()).toContain('Interviewer')
     expect(wrapper.get('#prks-bibtex-export-fields').text()).not.toContain('Not this')
     wrapper.unmount()
   })

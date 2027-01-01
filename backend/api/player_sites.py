@@ -38,6 +38,7 @@ _REFUSED = {
     "PLAYER_SITE_PRIVATE": (409, "The site is in a private network."),
     "PLAYER_SITE_UNREACHABLE": (502, "The site does not answer."),
     "PLAYER_SITE_NO_PLAYER": (422, "The site names no player that PRKS can use."),
+    "PLAYER_SITE_SHORT_LINK": (422, "The address leads to the page of the video. Send the address of that page."),
     "PLAYER_SITE_FORBIDS": (422, "The site does not let other sites show its player."),
     "PLAYER_SITE_CHANGED": (409, "The site now names another player."),
     "PLAYER_SITE_LIMIT": (409, "The library holds the most sites."),
@@ -150,7 +151,7 @@ _CHECK_REFUSALS = {
     400: error("Not the https address of a video on another site (PLAYER_SITE_ADDRESS), or a site PRKS knows "
                "(PLAYER_SITE_KNOWN)."),
     409: error("The site is in a private network and ``own_network`` is not set (PLAYER_SITE_PRIVATE)."),
-    422: error("No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS)."),
+    422: error("No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS)."),
     502: error("The site does not answer (PLAYER_SITE_UNREACHABLE)."),
 }
 

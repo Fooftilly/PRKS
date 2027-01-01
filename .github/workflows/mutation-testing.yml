@@ -6,7 +6,7 @@ name: Mutation testing (advisory)
 # behaviour change no test noticed; the job summary names the functions
 # (Stryker: lines) they are in. Survivors never fail the job: they need
 # review and some are equivalent. The job fails only when a run is
-# incomplete. The pg-planted leg (a 4-week trial, #1512) applies the
+# incomplete. The pg-planted leg applies the
 # planted PostgreSQL defects of scripts/ci/planted_defects.py one at a time
 # and runs each defect's tests/pg module against a PostgreSQL service: the
 # high-risk set weekly and on pull requests, every defect on manual dispatch.

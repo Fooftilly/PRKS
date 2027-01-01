@@ -144,6 +144,8 @@ class RecordingTests(unittest.TestCase):
         expect(page.locator(".project-card--work-card", has_text="Interview")).to_contain_text("Marija Horvat")
 
     def test_a_transcript_is_added_followed_and_found_by_the_search(self):
+        from playwright.sync_api import expect
+
         page = self.page
         self.add()
         rows = [(at, f"Part {at} about the harbour.") for at in range(0, 600, 10)]
@@ -169,7 +171,11 @@ class RecordingTests(unittest.TestCase):
                              " const own = box?.getBoundingClientRect();"
                              " return !!now && now.top >= own.top && now.bottom <= own.bottom && box.scrollTop > 0 }")
         self.play.click()
-        # The search finds it and opens the page at the same words.
+        # The search finds it and opens the page at the same words, also below many marks.
+        library_for(self.server).execute(
+            "INSERT INTO prks.time_marks (library_id, id, asset_id, at_ms, name)"
+            " SELECT library_id, 'MK-' || upper(md5(n::text)), asset_id, n * 1000, 'Mark ' || n"
+            " FROM prks.transcripts, generate_series(1, 40) AS n")
         wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=lighthouses').then(r => r.json())).length === 1")
         page.evaluate("() => { location.hash = '#/search?any=1&q=lighthouses' }")
         page.get_by_text("In the transcript").wait_for()
@@ -177,6 +183,8 @@ class RecordingTests(unittest.TestCase):
         words.get_by_text("counted the lighthouses").wait_for()
         self.assertEqual(find.input_value(), "lighthouses")
         self.assertEqual(words.locator("[data-cue]").count(), 1)
+        expect(page.locator(".work-sound-pane").get_by_text("Mark 40", exact=True)).to_have_count(1)
+        expect(words.get_by_text("counted the lighthouses")).to_be_in_viewport(ratio=0.9)
         transcript.get_by_role("button", name="Delete", exact=True).click()
         transcript.get_by_role("button", name="Undo").click()
         words.get_by_text("Part 0 about").wait_for()

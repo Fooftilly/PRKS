@@ -212,9 +212,7 @@ class PackagedCoverageAuditTests(unittest.TestCase):
 
     def test_audit_pins_default_modules_even_with_opt_in_flags(self):
         all_ids, modules = complete_fixture()
-        for env_name in (
-            "PRKS_E2E_CLASSIC_SW_TRANSITIONS", "PRKS_E2E_AXE"
-        ):
+        for env_name in ("PRKS_E2E_CLASSIC_SW_TRANSITIONS",):
             with (
                 self.subTest(env_name=env_name),
                 patch.dict(os.environ, {env_name: "1"}),

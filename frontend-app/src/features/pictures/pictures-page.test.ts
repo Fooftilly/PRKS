@@ -112,6 +112,20 @@ describe('the page of a source of pictures', () => {
     delete window.prksReadingPlaces
   })
 
+  it('forgets a dragged page when the pages change meanwhile', async () => {
+    const pane = await show()
+    const dataTransfer = { setData: () => {}, types: [] }
+    const row = (id: string) => pane.get(`.page-strip__item:has([data-page="${id}"])`)
+    await row('B').trigger('dragstart', { dataTransfer })
+    const { pages } = pane.props().pictures
+    putPages(pane.props().workId, [pages[1]!, pages[0]!, pages[2]!].map((one) => page(one.asset_id)))
+    await flushPromises()
+    await row('C').trigger('dragover', { dataTransfer })
+    await row('C').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect([order(pane), arranged()]).toEqual([['B', 'A', 'C'], []])
+  })
+
   it('orders, turns and deletes pages', async () => {
     vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
     const drop = vi.fn()
@@ -1048,15 +1062,35 @@ describe('adding pages', () => {
 
   it('takes the pages as added when only the answer of the import got lost', async () => {
     const pane = await show(['A'])
+    let asks = 0
     answer = ({ method, path }) => {
       if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'deleted'), created: true, duplicates: null }, 201)
-      if (path.endsWith('/import')) throw new TypeError('Failed to fetch')
-      if (path.endsWith('/PI-1')) return json({ ...item('PI-1', 'imported'), imported_work_id: pane.props().workId })
+      if (path.endsWith('/import') && !asks++) throw new TypeError('Failed to fetch')
       return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
     }
     await pick(pane, [file('1.jpg')])
     expect(order(pane)).toEqual(['A', 'B'])
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('asks with the same pictures until it knows whether they became pages', async () => {
+    const pane = await show(['A'])
+    let lost = true
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'deleted'), created: true, duplicates: null }, 201)
+      if (lost) throw new TypeError('Failed to fetch')
+      return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
+    }
+    await pick(pane, [file('1.jpg')])
+    expect(pane.get('[role="alert"]').text()).toContain('PRKS does not know yet whether the pages were added.')
+    expect(pane.get('[data-add-pages]').attributes('disabled')).toBeDefined()
+    expect(asked.some(({ method }) => method === 'DELETE')).toBe(false)
+    lost = false
+    await press(pane, '.work-pictures__note--failed button')
+    expect([order(pane), now(pane)]).toEqual([['A', 'B'], 'B'])
+    expect(asked.filter(({ method, path }) => method === 'POST' && path === '/api/processing-items')).toHaveLength(1)
+    expect(new Set(asked.filter(({ path }) => path.endsWith('/import')).map(({ path }) => path)).size).toBe(1)
+    expect(pane.get('[data-add-pages]').attributes('disabled')).toBeUndefined()
   })
 
   it('tells the refusal when another member took the pictures first', async () => {

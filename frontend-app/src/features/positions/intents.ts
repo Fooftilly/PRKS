@@ -3,6 +3,7 @@ import type { InjectionKey } from 'vue'
 import { argumentCreateFailure, createArgumentEntry } from '../arguments/create'
 import type { ArgumentKind } from '../arguments/types'
 import { oneDialogPerOwner, openWhenFree } from '../concepts/intents'
+import type { AskText } from '../research-text/text-edit'
 import { createPositionEntry } from './create'
 import type { PositionDetail } from './types'
 
@@ -19,7 +20,8 @@ export interface PositionIntentOwner {
 export interface PositionIntents {
   create(): Promise<void>
   rename(position: PositionDetail): Promise<void>
-  editDescription(position: PositionDetail): Promise<void>
+  /** `ask` shows the text in the page of the Position. */
+  editDescription(position: PositionDetail, ask: AskText): Promise<void>
   remove(position: PositionDetail): Promise<void>
   createArgument(position: PositionDetail, kind: ArgumentKind): Promise<void>
   viewGraph(position: PositionDetail): void
@@ -49,10 +51,8 @@ function changedElsewhere(err: unknown): string | null {
   return code === 'changed_elsewhere' && typeof current === 'string' ? current : null
 }
 
-interface EditCopy {
-  title: string
-  message?: string
-  multiline?: boolean
+interface FieldEdit {
+  ask: AskText
   failure: string
 }
 
@@ -76,24 +76,16 @@ export function browserPositionIntents(
 ): PositionIntents {
   /* Save is measured against the value this prompt opened on. A newer one is
    * shown with the draft kept, and the next Save replaces it on purpose. */
-  async function editField(position: PositionDetail, field: 'name' | 'description', copy: EditCopy): Promise<void> {
-    const prompt = window.prksPromptTextDialog
+  async function editField(position: PositionDetail, field: 'name' | 'description', { ask, failure }: FieldEdit): Promise<void> {
     const update = window.updatePosition
-    if (typeof prompt !== 'function' || typeof update !== 'function') return
+    if (typeof update !== 'function') return
     const current = () => ownsDetail(owner, generation, position.id)
     let shown = position[field]
     let draft = shown
-    let message = copy.message
+    let message = ''
     let reopened = false
     for (;;) {
-      const next = await openWhenFree(current, () => prompt({
-        title: copy.title,
-        message,
-        defaultValue: draft,
-        multiline: copy.multiline,
-        unsaved: draft !== shown,
-        okLabel: t('common.action.save'),
-      }))
+      const next = await ask({ message, defaultValue: draft, unsaved: draft !== shown })
       if (!current()) return
       const cancelled = next == null || (field === 'name' && !next.trim())
       if (cancelled || next === shown) {
@@ -108,7 +100,7 @@ export function browserPositionIntents(
         draft = next
         const latest = changedElsewhere(err)
         if (latest == null) {
-          message = messageOf(err) || copy.failure
+          message = messageOf(err) || failure
           continue
         }
         reopened = true
@@ -139,14 +131,18 @@ export function browserPositionIntents(
 
   const intents: PositionIntents = {
     rename: position => editField(position, 'name', {
-      title: t('positions.dialog.renameTitle'),
+      ask: options => openWhenFree(() => ownsDetail(owner, generation, position.id), async () => (
+        await window.prksPromptTextDialog?.({
+          ...options,
+          title: t('positions.dialog.renameTitle'),
+          okLabel: t('common.action.save'),
+        }) ?? null
+      )),
       failure: t('positions.dialog.couldNotRename'),
     }),
 
-    editDescription: position => editField(position, 'description', {
-      title: t('positions.detail.description'),
-      message: t('positions.dialog.markdown'),
-      multiline: true,
+    editDescription: (position, ask) => editField(position, 'description', {
+      ask,
       failure: t('positions.dialog.couldNotSaveDescription'),
     }),
 
@@ -210,7 +206,7 @@ export function browserPositionIntents(
     ...intents,
     create: () => holdRefresh(intents.create),
     rename: position => alone(() => intents.rename(position)),
-    editDescription: position => alone(() => intents.editDescription(position)),
+    editDescription: (position, ask) => alone(() => intents.editDescription(position, ask)),
     remove: position => alone(() => intents.remove(position)),
     createArgument: (position, kind) => alone(() => intents.createArgument(position, kind)),
   }

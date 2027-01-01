@@ -4,19 +4,20 @@ import { PUBLICATION_FIELDS, type DurableWorkFields, type RoleLink } from './run
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
+import { sourceOf } from '../../../domain/sources'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
-import { ArchivePdf } from '../../../api/archive-item'
-import { PdfCreatedWithOtherDetails, pdfKeptAfter, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { SOURCE_REFUSALS, sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
+import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'archive' | 'reference' | 'paper'
+/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'source' | 'reference' | 'paper'
 
-const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'archive'])
+const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'source'])
 
 /** Fields with an inline error under them. */
-export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
+export type NewFileField = 'file' | 'itemFile' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
 
 export const SOURCE_MISSING = (): string => t('addSource.missing')
 export const BAD_VIDEO_URL = (): string => t('createForms.newFile.error.badVideoUrl')
@@ -46,7 +47,11 @@ export interface NewFileDraft {
   pdf: PdfOrigin | null
   /** The pages after the first one of a source of pictures. */
   furtherPages: readonly File[]
-  /** What plays an item of the Internet Archive that is not kept as a PDF, or null. */
+  /** Where a PDF that somebody downloaded from an outside source comes from. */
+  savedFrom: SavedFrom | null
+  /** The PDF of an outside source is wanted, and nobody chose it. */
+  pdfMissing: boolean
+  /** What plays an item of an outside source that is not kept as a PDF, or null. */
   player: { url: string; picture: string } | null
   title: string
   status: string
@@ -120,9 +125,11 @@ export interface NewFileSaveDeps {
   uploadKeys: (file: PdfOrigin) => PdfUploadKeys
   /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
   createPdfWork: (
-    file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[],
+    file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[], savedFrom: SavedFrom | null,
     pages: readonly FurtherPage[], sending: (number: number) => void,
   ) => Promise<string>
+  /** The Library has this file already: the form shows where. */
+  showSameFile: (itemId: string, keys: PdfUploadKeys) => void
   /** The Work exists: stale the cached projections it joins (never Recent). */
   markCreated: (changes: { people: boolean }) => void
   failureText: (errText: string) => string
@@ -139,9 +146,10 @@ export function validateDraft(
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
+  if (draft.pdfMissing) errors.push(['itemFile', t('addSource.item.fileMissing')])
   const borrowed = draft.borrowedUntil.trim()
   if (draft.kind === 'paper' && borrowed && !deps.parseDate(borrowed)) errors.push(['borrowed', BAD_DATE()])
-  if ((draft.kind === 'reference' || draft.kind === 'paper' || draft.kind === 'archive') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
+  if ((draft.kind === 'reference' || draft.kind === 'paper' || draft.kind === 'source') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
   if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
   if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
@@ -264,10 +272,9 @@ export async function saveNewFile(deps: NewFileSaveDeps): Promise<void> {
   }
 }
 
-function refusalReason(error: PrksApiError): string {
-  if (error.code === 'ARCHIVE_UNAVAILABLE') return t('addSource.archive.unavailable')
-  if (error.code === 'ARCHIVE_FILE_NOT_FREE') return t('addSource.archive.notFree')
-  return processingErrorMessage(error, t('createForms.newFile.createFailed'))
+function refusalReason(error: PrksApiError, pdf: PdfOrigin): string {
+  const ofSource = pdf instanceof SourcePdf ? sourceFailure(error, pdf.source) : null
+  return ofSource?.() ?? processingErrorMessage(error, t('createForms.newFile.createFailed'))
 }
 
 async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<void> {
@@ -392,13 +399,17 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     tags: tagIds.map((id) => ({ id })),
   }
 
-  if (pdf instanceof ArchivePdf) deps.setStatus(t('addSource.archive.getting', { size: formatByteSize(pdf.size) }))
+  if (pdf instanceof SourcePdf) {
+    const site = sourceOf(pdf.source)?.nameInText ?? ''
+    deps.setStatus(pdf.size ? t('addSource.item.getting', { site, size: formatByteSize(pdf.size) }) : t('addSource.item.gettingUnknown', { site }))
+  }
   const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
   let sent = 0
   let workId: string
+  const keys = deps.uploadKeys(pdf)
   try {
     workId = await deps.createPdfWork(
-      pdf, deps.uploadKeys(pdf), fill, importedPeople(credited),
+      pdf, keys, fill, importedPeople(credited), draft.savedFrom,
       draft.furtherPages.map((file) => ({ file, keys: deps.uploadKeys(file) })),
       (number) => {
         sent = number
@@ -406,13 +417,19 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       },
     )
   } catch (error) {
+    if (error instanceof SameFileInLibrary) {
+      if (!stillOpening()) return dropPdfUpload(keys)
+      deps.showSameFile(error.itemId, keys)
+      deps.setStatus(t('addSource.item.sameFile'))
+      return
+    }
     if (error instanceof PdfCreatedWithOtherDetails) {
       deps.markCreated({ people: true })
       if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
       return
     }
     const refused = error instanceof PrksApiError && !error.local &&
-      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'ARCHIVE_UNAVAILABLE'].includes(error.code ?? ''))
+      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', ...SOURCE_REFUSALS].includes(error.code ?? ''))
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: credited.length > 0 })
     if (!stillOpening()) return
@@ -421,7 +438,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // else asks for that press.
     if (refused) {
       const wrong = error.code?.startsWith('PROCESSING_PICTURE') ? pictures[sent - 1] : null
-      const reason = wrong ? t('pictures.refused', { name: wrong.name, reason: refusalReason(error) }) : refusalReason(error)
+      const reason = wrong ? t('pictures.refused', { name: wrong.name, reason: refusalReason(error, pdf) }) : refusalReason(error, pdf)
       deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${PDF_KEPT()}` : deps.failureText(reason))
     } else {
       deps.setStatus(PDF_UNCONFIRMED())

@@ -167,6 +167,8 @@ def prepare_identity(args, config, environ=None, target=None):
     from backend.domain.identity.login_limiter import LimiterConfigError
     from backend.domain.identity.sessions import SessionConfigError
     from backend.domain.identity.web_start import WebAuthConfigError, settings_from_env
+    from backend.domain.sources.ledger import DatabaseLedger
+    from backend.runtime import outbound
 
     testing = config.mode == "testing" and bool(args.testing)
     if testing:
@@ -213,6 +215,7 @@ def prepare_identity(args, config, environ=None, target=None):
         except SystemExit:
             db.close()
             raise
+    outbound.use_ledger(DatabaseLedger(db))
     return db, settings
 
 
@@ -781,11 +784,11 @@ def run_config(argv, environ=None, *, out=None):
     check.add_argument("--storage-root", metavar="PATH", help="the storage root serve would use")
     args = parser.parse_args(argv)
     env = dict(os.environ if environ is None else environ)
+    found = list(problems(env))  # like a start, before --testing sets PRKS_TESTING
     if args.testing:
         env["PRKS_TESTING"] = "1"
     stdout = out or sys.stdout
     storage, delegated, invalid, unchecked = _delegated_checks(env, args)
-    found = list(problems(env))
     found += [problem for problem in delegated if problem not in found]
     for problem in found:
         print(f"problem: {problem}", file=stdout)
@@ -1038,7 +1041,8 @@ def _parser_problems(environ, args, *, log_file=True):
             storage, config_file_path=_bootstrap_file(storage, storage_env), log_file=log_file
         )
     except StorageRootError as exc:
-        prefix = "PRKS_LOG_FILE: " if exc.reason == "log_file_operational" else _STORAGE_PROBLEM
+        # The key check reports an invalid PRKS_TESTING in the same words, so it is shown once.
+        prefix = {"log_file_operational": "PRKS_LOG_FILE: ", "invalid_testing": ""}.get(exc.reason, _STORAGE_PROBLEM)
         found["storage"] = f"{prefix}{exc.message}"
     try:
         HttpServerSettings.from_env(environ)

@@ -102,14 +102,20 @@ class MaintenanceApiTests(unittest.TestCase):
                     sql.Identifier(table), sql.Identifier(title)), (f"{prefix}-{uuid.uuid4().hex.upper()}", ctx.library_id, moment))
                 changed = library_overview(self.db, ctx)["library"]["changed_at"]
                 self.assertTrue(changed.startswith(moment), (table, changed))
+            for owner, moment in ((other, "2026-12-30"), (ctx, "2026-12-29")):
+                conn.execute("INSERT INTO prks.note_templates (id, library_id, user_id, name, body, updated_at)"
+                             " VALUES (%s, %s, %s, 'Later', 'Text', %s)",
+                             (f"NT-{uuid.uuid4().hex.upper()}", owner.library_id, owner.user_id, moment))
+            for owner, moment in ((other, "2026-12-30"), (ctx, "2026-12-29")):
+                self.assertEqual(library_overview(self.db, owner)["library"]["changed_at"], f"{moment}T00:00:00+00:00")
             sites = ("INSERT INTO prks.player_sites (library_id, id, page_host, page_form, player_form, updated_at)"
                      " VALUES (%s, 'site-' || md5(%s), 'm.example', '/{id}', 'https://m.example/e/{id}', %s)")
             off = "INSERT INTO prks.player_sites_off (library_id, provider, updated_at) VALUES (%s, 'ted', %s)"
-            conn.execute(sites, (other.library_id, other.library_id, "2026-12-30"))
-            conn.execute(off, (other.library_id, "2026-12-30"))
-            self.assertEqual(library_overview(self.db, ctx)["library"]["changed_at"], changed)
-            conn.execute(sites, (ctx.library_id, ctx.library_id, "2026-12-29"))
+            conn.execute(sites, (other.library_id, other.library_id, "2027-01-02"))
+            conn.execute(off, (other.library_id, "2027-01-02"))
             self.assertTrue(library_overview(self.db, ctx)["library"]["changed_at"].startswith("2026-12-29"))
+            conn.execute(sites, (ctx.library_id, ctx.library_id, "2026-12-30"))
+            self.assertTrue(library_overview(self.db, ctx)["library"]["changed_at"].startswith("2026-12-30"))
             conn.execute(off, (ctx.library_id, "2026-12-31"))
             self.assertTrue(library_overview(self.db, ctx)["library"]["changed_at"].startswith("2026-12-31"))
 

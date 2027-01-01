@@ -1563,7 +1563,10 @@ async function run() {
                 prksNudgeWaitingServiceWorker: function () {},
                 prksIndexedDBUsable: function () { return localStore.prksIndexedDBUsable(options.factory || null); },
                 prksNoteShellChrome: function (patch) { notes.push(patch.missingFeatures); },
-                window: { addEventListener: function (type, fn) { if (type === 'load') onLoad = fn; } },
+                window: {
+                    isSecureContext: options.secure !== false,
+                    addEventListener: function (type, fn) { if (type === 'load') onLoad = fn; },
+                },
                 setTimeout: setTimeout,
                 Promise: Promise,
             };
@@ -1588,6 +1591,8 @@ async function run() {
         assertEq('the probe deletes its own database', usable.deleted.join(), usable.opened.join());
         assertEq('no service worker API', await missing({ worker: 'absent', factory: probeFactory('ok') }),
             'service-worker');
+        assertEq('a page that is not secure names only that cause',
+            await missing({ worker: 'absent', secure: false, factory: probeFactory('ok') }), 'secure-context');
         assertEq('a refused registration', await missing({ worker: 'refused', factory: probeFactory('ok') }),
             'service-worker');
         assertEq('a registration that throws at once', await missing({ worker: 'throws', factory: probeFactory('error') }),

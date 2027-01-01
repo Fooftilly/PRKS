@@ -509,7 +509,7 @@ class TestAddrinfoPolicy(unittest.TestCase):
 
 
 class TestPinnedFetch(unittest.TestCase):
-    def _fetch(self, url, response, addrinfo, ssl_ctx=None, connect_error=None):
+    def _fetch(self, url, response, addrinfo, ssl_ctx=None, connect_error=None, limit=None):
         created = []
         ctx = ssl_ctx if ssl_ctx is not None else FakeSSLContext()
         patches = _install_network(
@@ -522,11 +522,27 @@ class TestPinnedFetch(unittest.TestCase):
         for p in patches:
             p.start()
         try:
-            result = fetch_and_prepare(url)
+            result = fetch_and_prepare(url, limit=limit)
             return result, created, ctx
         finally:
             for p in reversed(patches):
                 p.stop()
+
+    def test_a_picture_counts_in_the_limit_of_its_site(self):
+        limit = outbound.Limit("test-pictures", at_once=1)
+        busy = _http_bytes(429, "Too Many Requests", headers=[("Retry-After", "90"), ("Content-Length", "0")])
+        with patch.object(outbound, "_ledger", outbound.LocalLedger()) as ledger, patch.object(outbound, "SLOT_WAIT_SECONDS", 0):
+            place = ledger.take(limit, 60)
+            result, created, _ctx = self._fetch("https://example.com/a.jpg", busy, _public_addrinfo(), limit=limit)
+            self.assertEqual((result, created), (None, []))
+            ledger.give(limit, str(place))
+            for asked in (1, 0):
+                result, created, _ctx = self._fetch("https://example.com/a.jpg", busy, _public_addrinfo(), limit=limit)
+                self.assertEqual((result, len(created)), (None, asked))
+            self.assertGreater(float(ledger.take(limit, 60)), 80)
+            # Another site is still asked.
+            _result, created, _ctx = self._fetch("https://example.com/a.jpg", busy, _public_addrinfo())
+            self.assertEqual(len(created), 1)
 
     def test_pins_ipv4_sockaddr_and_tls_identity(self):
         png = _png_bytes()
@@ -923,7 +939,7 @@ class TestPinnedFetch(unittest.TestCase):
         started = time.monotonic()
         try:
             result = person_image._http_exchange(
-                client, "example.com", "example.com", 80, "/", deadline
+                client, "example.com", "example.com", 80, "/", deadline, person_image.IMAGES
             )
             elapsed = time.monotonic() - started
         finally:
@@ -969,7 +985,7 @@ class TestPinnedFetch(unittest.TestCase):
         started = time.monotonic()
         try:
             result = person_image._http_exchange(
-                client, "example.com", "example.com", 80, "/", deadline
+                client, "example.com", "example.com", 80, "/", deadline, person_image.IMAGES
             )
             elapsed = time.monotonic() - started
         finally:

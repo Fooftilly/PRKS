@@ -226,6 +226,10 @@ const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(
 }
 check('the same place is the same selection', sameSelection([box(1)], [box(1)]), true);
 check('another place is another selection', sameSelection([box(1)], [box(5)]), false);
+{
+    const lines = (end) => ({ pageIndex: 0, rect: rect(0, 0, 90, 20), segmentRects: [rect(0, 0, 90, 10), rect(0, 10, end, 10)] });
+    check('one more word of the last line is another selection', sameSelection([lines(30)], [lines(50)]), false);
+}
 check('no selection is not the one that was saved', sameSelection([], [box(1)]), false);
 
 console.log(JSON.stringify(rows));

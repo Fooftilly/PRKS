@@ -14,6 +14,7 @@ import json
 import os
 from typing import Any, Optional
 
+from backend.domain.annotations import marked_text
 from backend.domain.identity import sessions
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import rebuild
@@ -123,6 +124,7 @@ class ServerApiTestCase(HttpAuthTestCase):
         storage = LocalFilesystemStorage.for_config(require(self.storage))
         search_text.attach(registry, storage)
         rebuild.attach(registry, storage)
+        marked_text.attach(registry, storage)
         outcomes = []
         while (job := queue.claim(self.db, "test-worker", lease=LEASE)) is not None:
             outcomes.append(run_job(self.db, job, registry=registry, lease=LEASE))

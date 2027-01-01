@@ -1,10 +1,14 @@
 # Notes
 
 A Note is a text that belongs to no file. It has a title, which can be empty,
-and Markdown text. The text a Work owns is its Research Note, not a Note.
+and Markdown text. The text a Work owns is not a Note: the
+interface calls it **File notes**, and the code and the API Research Note.
 
 Schema: `backend/db/schema/210_notes.sql`. Domain: `backend/domain/notes/`.
 Reads: `backend/api/notes.py`. Writes: `backend/sync/handlers/note.py`.
+Queue: `frontend/js/note-state.js`. Pages: `frontend-app/src/features/notes/`.
+The page of a Note uses the notes editor of a Work: `prksNoteAsWork` gives it
+the Note in the shape of a Work, and the text saves through the same path.
 
 ## Links
 
@@ -17,6 +21,24 @@ text names and that do not exist, as saving a Research Note does.
 `GET /api/notes/{id}/note-mentions` answer the notes that link to the record:
 Research Notes in `mentions`, Notes in `notes`. The detail reads of a Concept
 and an Argument answer Notes in `notes`.
+
+## Templates
+
+A template is a named Markdown text that a user puts into a note. It belongs
+to one user in one Library; no other member reads it. Schema:
+`backend/db/schema/220_note_templates.sql`. Domain:
+`backend/domain/notes/templates.py`. Routes: `/api/note-templates`. Interface:
+`frontend-app/src/features/note-templates/`.
+
+No route shows a template to another member. A backup of the Library holds the
+templates of all members, and a restore gives those of an unknown account to the
+owner.
+
+The browser keeps the list for offline use, but a template is made, changed
+and deleted only with a connection. The templates of PRKS are messages of the
+interface, not rows. The browser fills `{{title}}`, `{{author}}`, `{{year}}`
+and `{{date}}` when it inserts a template. It escapes these values and the
+titles of a PDF outline, so that they make no link, no Concept and no HTML.
 
 ## Projects
 

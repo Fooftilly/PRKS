@@ -324,8 +324,8 @@ function prksSetButtonBusy(button, busy, options = {}) {
 
 /**
  * Copies text to the clipboard: the Clipboard API first, then a hidden
- * textarea and `execCommand('copy')` where the API is missing or refused
- * (for example LAN/HTTP pages, which are not a secure context). Rejects when
+ * textarea and `execCommand('copy')` where the browser lacks the API or
+ * refuses it, which it can also do on a secure page. Rejects when
  * neither copies. One helper for classic callers (PDF annotation links) and
  * Vue (recovery Review and Settings → Diagnostics).
  * @param {string} text
@@ -344,7 +344,6 @@ async function prksCopyTextToClipboard(text) {
         }
     }
 
-    // Fallback for older browsers / blocked clipboard access.
     const restore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const ta = document.createElement('textarea');
     ta.value = s;
@@ -930,7 +929,8 @@ function prksSyncDockedDetails() {
     const app = document.getElementById('app-container');
     if (!app) return;
     let closed = false;
-    if (prksDetailsPanelDocked()) {
+    // The list for a text field needs the panel only until it ends, so the choice stays stored.
+    if (prksDetailsPanelDocked() && !prksHighlightsFieldOwner()) {
         const chosen =
             (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
             prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
@@ -945,6 +945,10 @@ function prksSyncDockedDetails() {
 
 /** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
+    if (!open && prksHighlightsFieldOwner()) {
+        window.prksVueEndHighlightsField?.();
+        if (!prksDetailsPanelOpen()) return;
+    }
     prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
@@ -969,10 +973,12 @@ function prksSyncDenseWorkspaceShell(tiled) {
 }
 
 function prksCloseOverlays() {
+    const drawer = document.body.classList.contains('prks-right-panel-open');
     if (typeof window.prksCloseTagsAliasModal === 'function') {
         window.prksCloseTagsAliasModal();
     }
     document.body.classList.remove('prks-sidebar-open', 'prks-right-panel-open', 'prks-overlay-open');
+    if (drawer && prksHighlightsFieldTab !== null) window.prksVueEndHighlightsField?.();
     prksSetOverlayBackdropVisible(false);
     prksSyncMobileToggleButtons();
     if (typeof window.prksInsetOpenPersonEditorsForDetailsOverlay === 'function') {
@@ -981,6 +987,9 @@ function prksCloseOverlays() {
 }
 
 function prksOpenSidebarDrawer() {
+    if (document.body.classList.contains('prks-right-panel-open') && prksHighlightsFieldTab !== null) {
+        window.prksVueEndHighlightsField?.();
+    }
     document.body.classList.add('prks-sidebar-open', 'prks-overlay-open');
     document.body.classList.remove('prks-right-panel-open');
     prksSetOverlayBackdropVisible(true);
@@ -1018,6 +1027,11 @@ function prksToggleRightPanelOverlay(forceOpen) {
     if (prksDetailsPanelDocked()) prksChooseDockedDetails(want);
     else if (want) prksOpenRightPanelOverlay();
     else prksCloseOverlays();
+}
+
+/** Uncovers the page. A panel that stands beside the page stays. */
+function prksCloseDetailsOverlay() {
+    if (!prksDetailsPanelDocked()) prksCloseOverlays();
 }
 
 function initMobileShell() {
@@ -1629,20 +1643,105 @@ function prksSetTabActive(btn, on) {
     btn.classList.toggle('is-active', !!on);
 }
 
+const PRKS_PANEL_TAB_KEY = 'prks.right-panel-tab.v1';
+
+/* Details, or Highlights where the page has a note to put them in. This device keeps the last one. */
+let prksPanelTab = 'details';
+try {
+    if (localStorage.getItem(PRKS_PANEL_TAB_KEY) === 'highlights') prksPanelTab = 'highlights';
+} catch (_e) { /* storage unavailable */ }
+
+/* The tab that has a text field open for highlights, on a page without a note. */
+let prksHighlightsFieldTab = null;
+
+function prksHighlightsFieldOwner() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && prksHighlightsFieldTab !== null && String(ctx.tabId) === prksHighlightsFieldTab ? ctx : null;
+}
+
+function prksHighlightsOwner() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && typeof ctx.getEntity === 'function' && ctx.getEntity('work') ? ctx : null;
+}
+
+/** The Details stay in place under the highlights, so an open form there keeps its text. */
+function prksPaintRightPanelTab(focusSearch) {
+    const rp = document.getElementById('right-panel');
+    const list = document.getElementById('panel-highlights');
+    if (!rp || !list) return;
+    const forField = prksHighlightsFieldOwner();
+    const owner = forField || prksHighlightsOwner();
+    const shown = forField || (owner && prksPanelTab === 'highlights') ? 'highlights' : 'details';
+    rp.querySelectorAll('.tabs .tab-btn').forEach((btn) => {
+        const target = btn.getAttribute('data-target');
+        const on = target === shown;
+        prksSetTabActive(btn, on);
+        btn.setAttribute('aria-selected', String(on));
+        btn.tabIndex = on ? 0 : -1;
+        if (target === 'highlights') btn.hidden = !owner;
+    });
+    const details = document.getElementById('panel-content');
+    details.hidden = shown !== 'details';
+    if (owner) {
+        details.setAttribute('role', 'tabpanel');
+        details.setAttribute('aria-labelledby', 'panel-tab-details');
+    } else {
+        details.removeAttribute('role');
+        details.removeAttribute('aria-labelledby');
+    }
+    list.hidden = shown !== 'highlights';
+    if (typeof window.prksVueSyncHighlightsPanel === 'function') {
+        window.prksVueSyncHighlightsPanel(owner, shown === 'highlights', focusSearch === true);
+    }
+}
+
+function prksChooseRightPanelTab(tab, focusSearch) {
+    prksPanelTab = tab === 'highlights' ? 'highlights' : 'details';
+    try { localStorage.setItem(PRKS_PANEL_TAB_KEY, prksPanelTab); } catch (_e) { /* storage unavailable */ }
+    prksPaintRightPanelTab(focusSearch);
+}
+
+/** The way from the note to its highlights: the tab, with the cursor in its search. */
+window.prksShowHighlightsTab = function (ctx) {
+    if (ctx && !prksOwnerTabIsFocused(ctx) && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(ctx.tabId);
+    prksToggleRightPanelOverlay(true);
+    prksChooseRightPanelTab('highlights', true);
+};
+
+/** The highlights for a text field of a page whose tab is `tabId`; `null` ends them. */
+window.prksShowHighlightsForField = function (tabId) {
+    // The drawer can show another pane by now.
+    const drawer = document.body.classList.contains('prks-right-panel-open') && !!prksHighlightsFieldOwner();
+    prksHighlightsFieldTab = tabId === null ? null : String(tabId);
+    if (tabId !== null && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(tabId);
+    const ctx = prksGetFocusedTabContext();
+    const route = ctx && (ctx.lastResolvedRoute || ctx.route);
+    setRightPanelRouteContext((route && (route.hash || route.canonicalHash)) || window.location.hash || '');
+    if (tabId === null) {
+        if (drawer) prksToggleRightPanelOverlay(false);
+        return;
+    }
+    if (!prksDetailsPanelDocked()) prksOpenRightPanelOverlay();
+    prksPaintRightPanelTab(true);
+};
+
 function initTabs() {
-    const btns = document.querySelectorAll('#right-panel .tabs .tab-btn');
-    btns.forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-            const t = e.target;
-            if (!t || !t.classList || !t.classList.contains('tab-btn')) return;
-            const target = t.getAttribute('data-target') || 'details';
-            const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-            if (ctx && ctx.ui) {
-                ctx.ui.rightPanelTab = target;
-            }
-            if (typeof prksSyncRightPanelTabStrip === 'function') prksSyncRightPanelTabStrip(target);
-            updatePanelContent(target);
-        });
+    const strip = document.querySelector('#right-panel .tabs');
+    if (!strip) return;
+    strip.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tab-btn');
+        if (btn) prksChooseRightPanelTab(btn.getAttribute('data-target'));
+    });
+    strip.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+        const tabs = Array.from(strip.querySelectorAll('.tab-btn')).filter((btn) => !btn.hidden);
+        const at = tabs.indexOf(e.target.closest('.tab-btn'));
+        if (at < 0) return;
+        e.preventDefault();
+        const step = e.key === 'ArrowLeft' ? -1 : 1;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (at + step + tabs.length) % tabs.length;
+        prksChooseRightPanelTab(tabs[next].getAttribute('data-target'));
+        tabs[next].focus();
     });
 }
 
@@ -1655,39 +1754,21 @@ function prksSidebarEsc(s) {
         .replace(/"/g, '&quot;');
 }
 
-function activateRightPanelDetailsTab() {
-    const rp = document.getElementById('right-panel');
-    if (!rp) return;
-    rp.querySelectorAll('.tab-btn').forEach((b) => prksSetTabActive(b, false));
-    prksSetTabActive(rp.querySelector('.tab-btn[data-target="details"]'), true);
-}
-
-/** Match tab button selection to the panel content. */
-function prksSyncRightPanelTabStrip(tabId) {
-    const rp = document.getElementById('right-panel');
-    if (!rp) return;
-    let want = tabId || 'details';
-    const buttons = [...rp.querySelectorAll('.tabs .tab-btn')];
-    const visible = buttons.filter((b) => !b.hidden);
-    const allowed = new Set(visible.map((b) => b.getAttribute('data-target')));
-    if (visible.length && !allowed.has(want)) want = 'details';
-    buttons.forEach((btn) => {
-        prksSetTabActive(btn, btn.getAttribute('data-target') === want);
-    });
-}
-
 function prksRefreshFocusedRightPanel() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (!ctx) return;
-    const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-    prksSyncRightPanelTabStrip(tab);
-    updatePanelContent(tab);
+    updatePanelContent('details');
 }
 
 /**
  * Right column layout: the Details pane (work, folder, person, person group) or a single contextual pane (everything else).
  */
 function setRightPanelRouteContext(hash) {
+    prksPaintRightPanelTab();
+    prksSetRightPanelMode(hash);
+}
+
+function prksSetRightPanelMode(hash) {
     const h = hash || '';
     const rp = document.getElementById('right-panel');
     const tabs = rp?.querySelector('.tabs');
@@ -1710,6 +1791,15 @@ function setRightPanelRouteContext(hash) {
             tabs.hidden = true;
             tabs.setAttribute('aria-hidden', 'true');
         }
+    }
+
+    if (prksHighlightsFieldOwner()) {
+        rp.classList.add('right-panel--single-pane');
+        rp.setAttribute('data-right-panel-mode', 'highlights');
+        tabs.hidden = true;
+        tabs.setAttribute('aria-hidden', 'true');
+        prksApplyRightPanelVisibility(h);
+        return;
     }
 
     const _fe = typeof prksFocusedEntity === 'function' ? prksFocusedEntity : function () { return null; };
@@ -1748,7 +1838,6 @@ function setRightPanelRouteContext(hash) {
     rp.setAttribute('data-right-panel-mode', mode);
     tabs.hidden = true;
     tabs.setAttribute('aria-hidden', 'true');
-    activateRightPanelDetailsTab();
     prksApplyRightPanelVisibility(h);
 }
 
@@ -1876,6 +1965,7 @@ function prksRightPanelHasActionableContent(hash) {
 }
 
 function prksShouldHideRightPanel(hash) {
+    if (prksHighlightsFieldOwner()) return false;
     const h = hash || '';
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (ctx && ctx.route && !ctx.lastResolvedRoute) return !PRKS_DETAILS_ROUTES.has(ctx.route.name);
@@ -3017,7 +3107,8 @@ function prksPrivateRecoveryKind(family) {
     return {
         kind: PRKS_FOLDER_PRIVATE_RECOVERY_KIND,
         operation: 'SET_FOLDER_FIELD',
-        entityType: 'folder',
+        entityTypeOf: function () { return 'folder'; },
+        liveEntity: function (ctx) { return ctx && ctx.getEntity ? ctx.getEntity('folder') : null; },
         reportSlot: 'folderPrivateNotesRecovery',
         idOf: function (entry) { return entry ? entry.folderId : undefined; },
         observed: function (owner) {
@@ -4606,7 +4697,6 @@ function updatePanelContent(tabId) {
     }
 
     prksBindAutosizeTextareas(panel);
-    prksSyncRightPanelTabStrip(tabId || 'details');
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(panel);
     if (typeof prksRefreshMountedPersonSurfaces === 'function') {
         prksRefreshMountedPersonSurfaces();
@@ -4705,7 +4795,7 @@ function prksBeginWorkMetaSession(ctx, work) {
     if (!ctx || !ctx.ui || !work) return;
     if (ctx.ui.workMetaDraftWorkId === String(work.id) && ctx.ui.workMetaDraft && ctx.ui.workMetaBaseline) return;
     const seed = prksWorkMetaDraftFromWork(work);
-    if (typeof prksInferWorkSourceKind === 'function' && prksInferWorkSourceKind(work) === 'video' &&
+    if (typeof prksWorkFormKind === 'function' && prksWorkFormKind(work) === 'video' &&
         typeof prksNormalizeDocType === 'function') {
         seed.doc_type = prksNormalizeDocType('online');
     }
@@ -4904,9 +4994,9 @@ function prksMountWorkMetaEditor(ownerCtx, work) {
     if (!ownerCtx || !work || !prksRightPanelOwnedBy(ownerCtx)) return;
     if (prksWorkDetailsMode(ownerCtx, work) !== 'metadata') return;
     prksBeginWorkMetaSession(ownerCtx, work);
-    const sourceKind = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
+    const formKind = typeof prksWorkFormKind === 'function' ? prksWorkFormKind(work) : '';
     if (typeof prksVuePresentWorkMetadataEditor === 'function') {
-        prksVuePresentWorkMetadataEditor(ownerCtx, sourceKind);
+        prksVuePresentWorkMetadataEditor(ownerCtx, formKind);
     }
     prksBindWorkMetaDraftEditor(ownerCtx, work);
     const panel = document.getElementById('panel-content');
@@ -4941,6 +5031,7 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     const next = mode === 'metadata' ? mode : 'view';
     if (!ownerCtx || !ownerCtx.ui || !work || !prksOwnerTabIsFocused(ownerCtx)) return;
+    if (prksPanelTab !== 'details') prksChooseRightPanelTab('details');
     prksCaptureWorkMetaDraft(ownerCtx);
     ownerCtx.ui.workDetailsMode = next;
     if (next === 'metadata') {
@@ -5037,7 +5128,6 @@ async function toggleWorkMetaEditForContext(ownerCtx, isEditing) {
             prksPublishWorkPanelRead(ownerCtx, _cw);
         }
         if (ownerCtx.ui) ownerCtx.ui.rightPanelTab = 'details';
-        prksSyncRightPanelTabStrip('details');
     }
 }
 

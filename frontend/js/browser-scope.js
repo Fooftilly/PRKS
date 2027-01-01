@@ -398,6 +398,10 @@
                 ? { names: root.prksReadingPlaceStoredNames, durable: true } : null,
             // Titles and search words: a session that ends on a shared device leaves none.
             activity: typeof root.prksActivityStoredNames === 'function' ? { names: root.prksActivityStoredNames } : null,
+            pins: typeof root.prksPinsStoredNames === 'function' ? { names: root.prksPinsStoredNames } : null,
+            // Pinned or moved offline, and not sent yet.
+            pinChanges: typeof root.prksPinChangesStoredNames === 'function'
+                ? { names: root.prksPinChangesStoredNames, durable: true } : null,
         };
     }
 

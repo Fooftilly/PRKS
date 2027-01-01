@@ -19,7 +19,7 @@ function label(marker: string): string {
       return target
     }
   }
-  return target.replace(/^(?:concept|argument|pdf|work|person):/i, '')
+  return target.replace(/^(?:concept|argument|pdf|work|person|note):/i, '')
 }
 
 // The server cuts at a number of letters, which can be inside a word or inside another link.
@@ -41,7 +41,7 @@ export function snippetParts({ snippet, start, end, snippet_start: offset }: Occ
   return {
     before: opening(letters.slice(0, offset).join('')).replace(LINK, label),
     // A link that has only the id reads as the record's name, as in the preview.
-    link: /^\[\[(?:work|person):[^|]*\]\]$/.test(marker) ? name : label(marker),
+    link: /^\[\[(?:work|person|note):[^|]*\]\]$/.test(marker) ? name : label(marker),
     after: closing(letters.slice(offset + end - start).join('')).replace(LINK, label),
     marker,
   }

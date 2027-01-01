@@ -38,6 +38,7 @@ from backend.domain.organization import folders, playlists
 from backend.domain.people import roles
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
+from backend.domain.sources import registry
 from backend.domain.works import metadata, pictures, revisions
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
@@ -58,11 +59,13 @@ VALUES (%(library_id)s, %(manifestation_id)s, %(work_id)s, %(doc_type)s, %(year)
 _INSERT_ASSET: LiteralString = """
 INSERT INTO prks.assets (library_id, id, manifestation_id, work_id, kind, storage_locator,
                          source_locator, provider, provider_id, url, media_type, byte_size,
-                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, media_format)
+                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, media_format, supersedes_asset_id,
+                         origin_source, origin_ref, origin_url, origin_version, origin_rights, captured_at)
 VALUES (%(library_id)s, %(asset_id)s, %(manifestation_id)s, %(work_id)s, %(kind)s, %(storage_locator)s,
         %(source_locator)s, %(provider)s, %(provider_id)s, %(url)s, %(media_type)s, %(byte_size)s,
-        %(ingest_sha256)s, %(sha256)s, %(origin)s, %(thumb_page)s, %(thumb_url)s,
-        %(media_format)s)
+        %(ingest_sha256)s, %(sha256)s, %(origin)s, %(thumb_page)s, %(thumb_url)s, %(media_format)s,
+        %(supersedes)s,
+        %(origin_source)s, %(origin_ref)s, %(origin_url)s, %(origin_version)s, %(origin_rights)s, %(captured_at)s)
 """
 _INSERT_NOTE: LiteralString = """
 INSERT INTO prks.work_notes (library_id, work_id, kind, body)
@@ -92,6 +95,9 @@ class ManagedFile:
     media_format: Optional[str] = None
     # The name of a picture where it came from.
     name: str = ""
+    #: The outside source it was taken from, and when.
+    saved_from: Optional[registry.SavedFrom] = None
+    saved_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -207,10 +213,10 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
 
 
 def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: NewAsset,
-                  objects: Optional[StorageBackend]) -> None:
+                  objects: Optional[StorageBackend], supersedes: Optional[str] = None) -> None:
     source = asset.source
     values: dict[str, object] = {
-        **ids, "media_type": asset.media_type, "thumb_page": asset.thumb_page,
+        **ids, **registry.NOT_SAVED_FROM, "captured_at": None, "supersedes": supersedes, "media_type": asset.media_type, "thumb_page": asset.thumb_page,
         "thumb_url": asset.thumb_url, "media_format": None,
     }
     if isinstance(source, ManagedFile):
@@ -232,6 +238,8 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
                       provider=None, provider_id=None, url=None, byte_size=source.byte_size,
                       sha256=source.sha256, ingest_sha256=source.ingest_sha256 or source.sha256,
                       origin=source.origin)
+        if source.saved_from is not None:
+            values.update(source.saved_from.columns(), captured_at=source.saved_at)
     else:
         values.update(kind="external_stream", storage_locator=None, source_locator=None,
                       provider=source.provider, provider_id=source.provider_id, url=source.url,
@@ -257,27 +265,34 @@ WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
 """
 
 
-def refuse_file(row: Optional[dict[str, Any]]) -> Optional[str]:
-    """Why the Work of a ``metadata.target`` row cannot take a first file, or None."""
+def refuse_file(row: Optional[dict[str, Any]], saved_from: Optional[registry.SavedFrom] = None) -> Optional[str]:
+    """Why the Work of a ``metadata.target`` row cannot take a first file, or None.
+
+    A Work that plays an item of an outside source takes a PDF of that item.
+    """
     if row is None:
         return WORK_NOT_FOUND
-    return None if row["asset_id"] is None else WORK_HAS_FILE
+    played = row["asset_kind"] == "external_stream" and saved_from is not None \
+        and saved_from.is_of(row["provider"], row["provider_id"])
+    return None if row["asset_id"] is None or played else WORK_HAS_FILE
 
 
 def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile,
              objects: StorageBackend) -> Optional[str]:
-    """Give a Work without a file or stream its file; a refusal code when it changed nothing.
+    """Give a Work without a file its PDF, sound file or picture; a refusal code when it changed nothing.
 
     A picture also becomes the last page of a Work that is made of pictures.
 
     ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
     source already: a file that another session added is never replaced here.
     ``WORK_PAGES_FULL`` when a source of pictures has no room for a page.
+    The PDF takes the place of the player of the same item (:func:`refuse_file`),
+    whose Asset stays as the one it supersedes; its address becomes the Work's.
     The caller claims the keys it stored for a refused file. The Work's other
     rows stay, and its source revision advances (``source_rules``).
     """
     row = metadata.target(scope, work_id, for_update=True)
-    refused = refuse_file(row)
+    refused = refuse_file(row, file.saved_from)
     another_page = (row is not None and row["asset_kind"] == media_files.PICTURE_KIND
                     and file.media_format in media_files.PICTURES)
     if row is None or (refused is not None and not another_page):
@@ -286,11 +301,13 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
         return WORK_PAGES_FULL
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
                                      "asset_id": asset_id}
-    _insert_asset(scope, ids, NewAsset(source=file), objects)
+    _insert_asset(scope, ids, NewAsset(source=file), objects, supersedes=None if another_page else row["asset_id"])
     if another_page:
         revisions.touch_works(scope, [work_id])
         return None
     scope.execute(_SET_PRIMARY_ASSET, ids)
+    if row["stream_url"] and (now := metadata.target(scope, work_id, for_update=True)) is not None and not now["url"]:
+        metadata.set_synced_field(scope, now, "source_url", str(row["stream_url"]))
     key = source_rules.scope_key(work_id)
     revisions.lock(scope, source_rules.SCOPE_TYPE, key)
     revisions.advance(scope, source_rules.SCOPE_TYPE, key)

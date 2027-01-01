@@ -14,6 +14,8 @@ here, and everything else in the payload by SQLite's rules. A Version-aware
 list repeats a Work freely and refuses only an exact repeat; a Version the
 database does not have, or has under another Work, is a named refusal
 (``ARGUMENT_SOURCE_VERSION_NOT_FOUND``, ``ARGUMENT_SOURCE_VERSION_MISMATCH``).
+An entry of either shape may carry ``passage_id``, the Passage it quotes; a
+Passage the cited Work does not have is ``ARGUMENT_SOURCE_PASSAGE_NOT_FOUND``.
 
 Creation is construction: the id is client-minted, a create of an id that
 already exists acknowledges it (``changed: false``), and a refused list
@@ -36,9 +38,7 @@ from backend.domain.research import argument_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.research import rules as research_rules
 from backend.domain.research import arguments
-from backend.domain.research.rules import ResearchError
 from backend.sync.envelope import is_dict, is_list
 from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
@@ -54,21 +54,14 @@ def _check_versioned_sources(sources: list[object]) -> None:
     """
     if len(sources) > rules.MAX_SOURCES:
         raise ValueError("INVALID_ENVELOPE")
-    seen: set[tuple[str, str | None, str]] = set()
+    seen: set[tuple[object, ...]] = set()
     for raw in sources:
-        if not is_dict(raw) or frozenset(raw) != _VERSIONED_KEYS:
+        if not is_dict(raw) or frozenset(raw) - {"passage_id"} != _VERSIONED_KEYS:
             raise ValueError("INVALID_ENVELOPE")
-        work_id, pin, pages = raw["work_id"], raw["manifestation_id"], raw["pages"]
-        if not isinstance(work_id, str) or not work_id.strip() or work_id != work_id.strip():
-            raise ValueError("INVALID_ENVELOPE")
+        pin = raw["manifestation_id"]
         if pin is not None and (not isinstance(pin, str) or not pin.strip() or pin != pin.strip()):
             raise ValueError("INVALID_ENVELOPE")
-        if not isinstance(pages, str):
-            raise ValueError("INVALID_ENVELOPE")
-        try:
-            identity = (work_id, pin, research_rules.canonical_pages(pages))
-        except ResearchError:
-            raise ValueError("INVALID_ENVELOPE") from None
+        identity = rules.source_identity(raw, pin)
         if identity in seen:
             raise ValueError("INVALID_ENVELOPE")
         seen.add(identity)
@@ -145,7 +138,7 @@ def cited_work_ids(op: dict[str, Any]) -> list[str]:
 
 
 _SOURCES = frozenset({"WORK_NOT_FOUND", "ARGUMENT_SOURCE_VERSION_REQUIRED", "ARGUMENT_SOURCE_VERSION_NOT_FOUND",
-                      "ARGUMENT_SOURCE_VERSION_MISMATCH"})
+                      "ARGUMENT_SOURCE_VERSION_MISMATCH", "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND"})
 _TARGETS = frozenset({"POSITION_NOT_FOUND", "TARGET_NOT_FOUND", "INVALID_VERDICT", "ARGUMENT_CYCLE"})
 
 CREATE_HANDLER = FamilyHandler(validate_create, apply_create, isolation=Isolation.SERIALIZABLE,

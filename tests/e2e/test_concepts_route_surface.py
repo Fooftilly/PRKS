@@ -85,11 +85,10 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         parents.get_by_text("Top-level concept").wait_for()
 
         page.locator("#prks-concept-edit-def").click()
-        text = page.locator(".prks-modal-prompt__input--multiline")
+        text = page.locator("[data-prks-role='research-text-form'] textarea")
         text.fill("Whole from parts")
         text.press("Escape")
-        unsaved = page.locator("#prks-modal-unsaved-confirm")
-        unsaved.get_by_role("button", name="Keep editing").click()
+        page.get_by_role("button", name="Keep editing", exact=True).click()
         self.assertEqual(text.input_value(), "Whole from parts")
         self.assertTrue(text.evaluate("el => el === document.activeElement"))
         text.press("Control+Enter")

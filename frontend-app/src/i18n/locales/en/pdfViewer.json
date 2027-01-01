@@ -18,12 +18,28 @@
   "twoPagesCover": "Two pages with a cover",
   "pagesInRow": "Pages side by side",
   "noRoomForTwo": "Two pages need a wider pane.",
+  "map": {
+    "show": "Map of the document",
+    "page": "Page {{page}}",
+    "marks_one": "{{count}} annotation here",
+    "marks_other": "{{count}} annotations here",
+    "results_one": "{{count}} result here",
+    "results_other": "{{count}} results here"
+  },
   "pageColor": "Page color",
   "pageColorWhite": "White",
   "pageColorWarm": "Warm",
   "pageColorDark": "Dark",
   "scan": "This PDF is a scan without text.",
   "blankPage": "This page has no text to select.",
+  "sentence": {
+    "select": "Select by sentence",
+    "next": "Sentence",
+    "more": "Longer or shorter",
+    "word": "Word",
+    "actions": "Actions",
+    "end": "End"
+  },
   "pagesWithoutText_one": "{{without}} of {{count}} page has no text",
   "pagesWithoutText_other": "{{without}} of {{count}} pages have no text",
   "drawRegion": "Drag a rectangle on the page. Esc cancels."

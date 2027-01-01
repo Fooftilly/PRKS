@@ -10,6 +10,7 @@ thin reconnect conflict park, and browser-local recovery of Research Notes
 (#466 slices 2-3) and Work Reminders (#474) text across a reload or a closed tab.
 """
 import os
+import re
 import time
 import unittest
 import zipfile
@@ -18,10 +19,14 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library, seed_page_labels_library
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.harness import AppServer, choose_video, open_app_page, require_chromium, unlink_person, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
+
+
+SYNC = '/api/sync/operations'
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -45,8 +50,8 @@ else:
 
 
 class _WorkNotesPage(_PageBase):
-    def start(self, without_locks=False):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, without_locks=False, seed_fn=seed_library):
+        server = AppServer(seed_fn=seed_fn)
         self.addCleanup(server.stop_later); server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
         self.addCleanup(context.close)
@@ -316,6 +321,120 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
         self.assertEqual(self.editor_text(page), 'Body A then B')
+
+    def hold_answers(self, page, path):
+        """The server answers requests for `path`; the page gets each answer after `release_answers`."""
+        page.evaluate(
+            """(path) => {
+                const real = window.fetch;
+                const held = window.__heldAnswers ||= {};
+                const gate = held[path] = { count: 0 };
+                gate.open = new Promise(resolve => { gate.release = resolve; });
+                window.fetch = async function (input, init) {
+                    const answer = await real.call(window, input, init);
+                    if (new URL(input.url || input, location.href).pathname === path) {
+                        gate.count += 1;
+                        await gate.open;
+                    }
+                    return answer;
+                };
+            }""", path)
+
+    def wait_held_answers(self, page, path):
+        page.wait_for_function('path => window.__heldAnswers[path].count > 0', arg=path)
+
+    def release_answers(self, page, path):
+        page.evaluate('path => window.__heldAnswers[path].release()', path)
+
+    def open_work(self, page, work, text):
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work)
+        page.wait_for_function(
+            """([id, text]) => {
+                const ctx = window.prksGetFocusedTabContext();
+                const work = ctx && ctx.getEntity('work');
+                const notes = ctx && ctx.getResource('workNotes');
+                return !!(work && work.id === id && notes && notes.editor && notes.editor.value() === text);
+            }""",
+            arg=[work, text])
+
+    def write_here_then_on_another_device(self, server, page):
+        """This page shows its own note and waits for the answer; the server has a newer one."""
+        work = server.ids['work_a']
+        self.hold_answers(page, SYNC)
+        self.set_notes(page, 'This device wrote first')
+        self.wait_held_answers(page, SYNC)
+        self.other_device_writes_research(server, work, 'The other device wrote last')
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        self.open_work(page, work, 'This device wrote first')
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote last')
+        return work
+
+    def test_an_answer_that_comes_after_newer_text_leaves_the_newer_text(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+
+        self.release_answers(page, SYNC)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.wait_for_function(
+            "text => window.prksGetFocusedTabContext().getResource('workNotes').editor.value() === text",
+            arg='The other device wrote last')
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote last')
+
+        self.set_notes(page, 'Written on the newer text')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.server_text(server, work), 'Written on the newer text')
+
+    def test_an_answer_that_comes_on_another_page_leaves_the_newer_text(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        self.release_answers(page, SYNC)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.editor_text(page), 'Related notes.')
+        self.open_work(page, work, 'The other device wrote last')
+
+    def test_an_answer_that_comes_after_a_newer_reminder_leaves_the_newer_reminder(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        reminders = page.locator('#prks-private-notes-work-' + work)
+        self.hold_answers(page, SYNC)
+        reminders.fill('First reminder')
+        reminders.blur()
+        self.wait_held_answers(page, SYNC)
+        self.other_device_writes_reminder(server, work, 'Last reminder')
+        self.open_work(page, server.ids['work_b'], 'Related notes.')
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work)
+        self.wait_cached_field(page, work, 'private_notes', 'Last reminder')
+        shows = "([id, text]) => document.querySelector('#prks-private-notes-work-' + id)?.value === text"
+        page.wait_for_function(shows, arg=[work, 'First reminder'])
+
+        self.release_answers(page, SYNC)
+        page.wait_for_function(shows, arg=[work, 'Last reminder'])
+        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 0)
+
+    def test_a_repair_that_ends_on_another_page_changes_only_its_own_file(self):
+        server, page, _context = self.start()
+        work = self.write_here_then_on_another_device(server, page)
+        other = server.ids['work_b']
+
+        self.other_device_writes_research(server, work, 'The other device wrote again')
+        read = '/api/works/' + work
+        self.hold_answers(page, read)
+        self.release_answers(page, SYNC)
+        self.wait_held_answers(page, read)
+        self.open_work(page, other, 'Related notes.')
+        self.release_answers(page, read)
+        self.wait_cached_field(page, work, 'text_content', 'The other device wrote again')
+        self.assertEqual(page.evaluate("""() => {
+            const ctx = window.prksGetFocusedTabContext();
+            const work = ctx.getEntity('work');
+            return [work.id, work.text_content, ctx.getResource('workNotes').editor.value()];
+        }"""), [other, 'Related notes.', 'Related notes.'])
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.open_work(page, work, 'The other device wrote again')
+        self.wait_cached_field(page, other, 'text_content', 'Related notes.')
+        self.open_work(page, other, 'Related notes.')
 
     def test_a_stale_research_revision_is_a_conflict(self):
         """Thin reconnect boundary: a stale base parks as conflict.
@@ -692,6 +811,137 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         page.locator('#prks-modal-confirm:not(.hidden)', has_text='1 note links to this file.').wait_for()
 
 
+class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
+    """The templates that an empty note offers, and those of the user (#2386)."""
+
+    START = '[data-notes-start]'
+    MENU = '[data-notes-templates]'
+
+    def open_menu(self, page):
+        if not page.locator('.prks-notes-template').is_visible():
+            page.locator('.prks-notes-more').click()
+        page.locator('.prks-notes-template').click()
+        page.locator(self.MENU).wait_for()
+
+    def test_chapters_take_page_names_that_come_after_the_pdf(self):
+        server, page, _context = self.start(seed_fn=seed_page_labels_library)
+        held = []
+        page.route('**/api/works/*/page-labels', lambda route: held.append(route))
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        _wait_pdf_viewer(page)
+        page.locator('.CodeMirror').wait_for()
+        self.set_notes(page, '')
+        chapters = page.locator(self.START).locator('button', has_text='Chapter by chapter')
+        chapters.wait_for()
+        names = """async () => (await prksWorkPdfChapters(prksGetFocusedTabContext())).map((one) => one.pageName)"""
+        before = page.evaluate(names)
+        page.unroute('**/api/works/*/page-labels')
+        for route in held:
+            route.continue_()
+        page.wait_for_function(
+            "() => !!prksGetFocusedTabContext().getResource('pdf').pageLabels")
+        after = page.evaluate(names)
+        self.assertNotEqual(before, after)
+        chapters.click()
+        text = self.editor_text(page)
+        for name in after:
+            self.assertIn(f'|{name}]]', text)
+
+    def test_an_empty_note_starts_with_the_chapters_of_its_pdf(self):
+        server, page, _context = self.start(seed_fn=seed_page_labels_library)
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        _wait_pdf_viewer(page)
+        page.locator('.CodeMirror').wait_for()
+        self.set_notes(page, '')
+        start = page.locator(self.START)
+        chapters = start.locator('button', has_text='Chapter by chapter')
+        chapters.wait_for()
+
+        # The keyboard: from the text to the first template, then Enter.
+        page.locator('.CodeMirror').click(position={'x': 20, 'y': 10})
+        page.keyboard.type('x')
+        start.wait_for(state='detached')
+        page.keyboard.press('Backspace')
+        chapters.wait_for()
+        page.keyboard.press('Tab')
+        self.assertTrue(start.evaluate('node => node.contains(document.activeElement)'))
+        self.assertEqual(self.editor_text(page), '')
+        chapters.focus()
+        page.keyboard.press('Enter')
+        start.wait_for(state='detached')
+        text = self.editor_text(page)
+        self.assertRegex(text, r'^## .+ \[\[work:%s#page=1\|[^\]]+\]\]\n\n\n\n## .+ \[\[work:%s#page=5\|[^\]]+\]\]\n\n$'
+                         % ((re.escape(server.ids['work_b']),) * 2))
+        page.keyboard.type('My words')
+        self.assertIn(']]\n\nMy words\n', self.editor_text(page))
+
+        page.locator('.editor-toolbar .preview').click()
+        page.locator('.editor-preview-active h2 a').nth(1).click()
+        page.wait_for_function(
+            "() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 5")
+
+        page.locator('.editor-toolbar .preview').click()
+        page.locator('.CodeMirror textarea').focus()
+        page.evaluate("""text => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            while (cm.getValue() && cm.getValue() !== text) cm.undo();
+            cm.undo();
+        }""", text)
+        self.assertEqual(self.editor_text(page), '')
+        start.wait_for()
+
+    def test_an_own_template_is_made_changed_used_offline_and_deleted(self):
+        server, page, context = self.start()
+        body = '# {{title}}\n\nRead on {{date}}.\n'
+        self.set_notes(page, body)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.open_menu(page)
+        menu = page.locator(self.MENU)
+        self.assertEqual(menu.locator('button', has_text='Chapter by chapter').count(), 0)
+        menu.get_by_role('button', name='Save this note as a template').click()
+        page.keyboard.type('Letters')
+        held = []
+        page.route('**/api/note-templates', lambda route: held.append(route))
+        page.keyboard.press('Enter')
+        menu.locator('input[readonly]').wait_for()
+        page.unroute('**/api/note-templates')
+        for route in held:
+            route.continue_()
+        menu.locator('li', has_text='Letters').wait_for()
+
+        menu.get_by_role('button', name='My templates').click()
+        page.wait_for_function("() => document.activeElement?.id === 'prks-settings-note-templates'")
+        settings = page.locator('.note-template-settings')
+        settings.get_by_role('button', name='Edit Letters').click()
+        self.assertEqual(page.locator('#prks-note-template-text').input_value(), body)
+        page.locator('#prks-note-template-name').fill('Old letters')
+        settings.get_by_role('button', name='Save', exact=True).click()
+        settings.locator('li', has_text='Old letters').wait_for()
+        settings.get_by_role('switch').click()
+        page.keyboard.press('Escape')
+        page.locator('#settings-modal').wait_for(state='hidden')
+
+        self.offline(page, context)
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('.CodeMirror')
+        self.open_menu(page)
+        self.assertEqual(menu.locator('li').all_inner_texts(), ['Old letters'])
+        menu.locator('li button').click()
+        self.assertEqual(self.editor_text(page).count(WORK_A_TITLE), 1)
+        offline_editor = page.locator('.CodeMirror').element_handle()
+        self.reconnect(page, context)
+        # The page draws again, and an open menu goes with the old editor.
+        page.wait_for_function(
+            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
+
+        self.open_menu(page)
+        menu.get_by_role('button', name='My templates').click()
+        settings.get_by_role('button', name='Delete Old letters').click()
+        page.locator('#prks-modal-confirm').get_by_role('button', name='Delete template').click()
+        settings.locator('li').wait_for(state='detached')
+        self.assertEqual(page.evaluate("() => fetch('/api/note-templates').then(r => r.json())"), [])
+
+
 class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
     """#2241: an open note without own changes takes the newest saved text."""
 
@@ -952,7 +1202,7 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
                 page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '1')", work)
                 page.reload(wait_until='domcontentloaded')
                 page.locator('.work-workspace--notes-collapsed .CodeMirror').wait_for(state='attached')
-                page.get_by_role('button', name='Expand research notes', exact=False).click()
+                page.get_by_role('button', name='Expand file notes', exact=False).click()
                 text = 'Initial research notes.' if online else 'The cobalt lantern.'
                 page.wait_for_function(shown, arg=text)
                 preview = page.locator('.editor-toolbar button.preview')
@@ -1024,8 +1274,8 @@ class NoteExportTests(_WorkNotesPage, unittest.TestCase):
 
 
 class _RecoveryPage(_WorkNotesPage):
-    def start(self, without_locks=False):
-        server, page, context = super().start(without_locks=without_locks)
+    def start(self, without_locks=False, seed_fn=seed_library):
+        server, page, context = super().start(without_locks=without_locks, seed_fn=seed_fn)
         self.dialogs = []
         self._dialog_handler = lambda d: (self.dialogs.append(d.type), d.accept())
         page.on('dialog', self._dialog_handler)
@@ -1478,7 +1728,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         self.other_device_writes_research(server, work, 'Another device wrote this.')
         tab = self.new_tab(context, server)
         self.notice(tab).wait_for()
-        self.assertIn('Unsaved Research Notes from an earlier session are available.', self.notice(tab).inner_text())
+        self.assertIn('Unsaved file notes from an earlier session are available.', self.notice(tab).inner_text())
         self.assertEqual(self.editor_text(tab), 'Another device wrote this.')
         self.assertEqual(self.note_rows(tab), [])
         tab.set_viewport_size({'width': 390, 'height': 844})
@@ -1605,7 +1855,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         self.close_tab(second)
         tab = self.new_tab(context, server)
         self.notice(tab).wait_for()
-        self.assertIn('2 unsaved Research Notes drafts', self.notice(tab).inner_text())
+        self.assertIn('2 unsaved drafts of file notes', self.notice(tab).inner_text())
         self.assertEqual(self.editor_text(tab), original)
         self.assertEqual(self.note_rows(tab), [])
         dialog = self.open_review(tab)
@@ -1617,7 +1867,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         dialog.wait_for(state='detached')
         tab.wait_for_function(
             "text => prksGetFocusedTabContext().getResource('workNotes')?.editor.value() === text", arg=chosen)
-        self.notice(tab).filter(has_text='Unsaved Research Notes from an earlier session are available.').wait_for()
+        self.notice(tab).filter(has_text='Unsaved file notes from an earlier session are available.').wait_for()
         self.wait_server_text(tab, work, chosen)
         # The restored draft goes once its save is acknowledged; the other stays.
         self.wait_record_count(tab, work, 1)
@@ -2339,7 +2589,7 @@ class EditorRecoveryDiagnosticsTests(_RecoveryPage, unittest.TestCase):
         self.assertEqual(tab.locator('[data-sync-diagnostics] [data-prks-role="editor-recovery-diagnostics"]').count(), 0)
         rows = self.rows(section, 'record')
         self.assertEqual(rows.count(), 2)
-        notes = rows.filter(has_text='Research Notes')
+        notes = rows.filter(has_text='File notes')
         self.assertEqual(notes.get_attribute('data-entity-id'), work)
         meta = notes.locator('[data-prks-role="editor-recovery-diag-meta"]').inner_text()
         self.assertIn('A browser tab that was closed', meta)
@@ -2355,7 +2605,7 @@ class EditorRecoveryDiagnosticsTests(_RecoveryPage, unittest.TestCase):
             notes.locator('[data-prks-role="editor-recovery-diag-download"]').click()
         with open(download.value.path(), encoding='utf-8') as fh:
             self.assertEqual(fh.read(), text)
-        self.assertTrue(download.value.suggested_filename.startswith('prks-recovered-research-notes-'))
+        self.assertTrue(download.value.suggested_filename.startswith('prks-recovered-file-notes-'))
         # Reading changed nothing, and the server was never asked about the Work.
         self.assertEqual(sorted(self.all_records(tab)), ['work-private-note:' + work, 'work-research-note:' + work])
         self.assertEqual(probes, [])

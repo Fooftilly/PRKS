@@ -1,0 +1,2369 @@
+{
+ "dates": [
+  {
+   "text": "1844",
+   "edtf": "1844",
+   "words": "1844",
+   "first": "1844-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "around 1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "circa 1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "c. 1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "c.1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "c1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "ca. 1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "~1844",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "1844~",
+   "edtf": "1844~",
+   "words": "around 1844",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "1844?",
+   "edtf": "1844?",
+   "words": "1844?",
+   "first": "1844-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "c. 1844 ?",
+   "edtf": "1844%",
+   "words": "around 1844?",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "before March 1851",
+   "edtf": "[..1851-02]",
+   "words": "before March 1851",
+   "first": null,
+   "last": "1851-02-28"
+  },
+  {
+   "text": "after 12 May 1813",
+   "edtf": "[1813-05-13..]",
+   "words": "after 12 May 1813",
+   "first": "1813-05-13",
+   "last": null
+  },
+  {
+   "text": "before 1851",
+   "edtf": "[..1850]",
+   "words": "before 1851",
+   "first": null,
+   "last": "1850-12-31"
+  },
+  {
+   "text": "after 31 December 1844",
+   "edtf": "[1845-01-01..]",
+   "words": "after 31 December 1844",
+   "first": "1845-01-01",
+   "last": null
+  },
+  {
+   "text": "1840\u20131850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "1840-50",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "1914/18",
+   "edtf": "1914/1918",
+   "words": "1914 \u2013 1918",
+   "first": "1914-01-01",
+   "last": "1918-12-31"
+  },
+  {
+   "text": "1999\u201300",
+   "edtf": "1999/2000",
+   "words": "1999 \u2013 2000",
+   "first": "1999-01-01",
+   "last": "2000-12-31"
+  },
+  {
+   "text": "1998-9",
+   "edtf": "1998/1999",
+   "words": "1998 \u2013 1999",
+   "first": "1998-01-01",
+   "last": "1999-12-31"
+  },
+  {
+   "text": "950\u2013951",
+   "edtf": "0950/0951",
+   "words": "950 \u2013 951",
+   "first": "0950-01-01",
+   "last": "0951-12-31"
+  },
+  {
+   "text": "1914/1918",
+   "edtf": "1914/1918",
+   "words": "1914 \u2013 1918",
+   "first": "1914-01-01",
+   "last": "1918-12-31"
+  },
+  {
+   "text": "between 1840 and 1850",
+   "edtf": "[1840..1850]",
+   "words": "between 1840 and 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "from 1840 to 1850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "between May and June 1844",
+   "edtf": "[1844-05..1844-06]",
+   "words": "between May 1844 and June 1844",
+   "first": "1844-05-01",
+   "last": "1844-06-30"
+  },
+  {
+   "text": "3-5 May 1844",
+   "edtf": "1844-05-03/1844-05-05",
+   "words": "3 May 1844 \u2013 5 May 1844",
+   "first": "1844-05-03",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "May\u2013June 1844",
+   "edtf": "1844-05/1844-06",
+   "words": "May 1844 \u2013 June 1844",
+   "first": "1844-05-01",
+   "last": "1844-06-30"
+  },
+  {
+   "text": "3 May - 5 June 1844",
+   "edtf": "1844-05-03/1844-06-05",
+   "words": "3 May 1844 \u2013 5 June 1844",
+   "first": "1844-05-03",
+   "last": "1844-06-05"
+  },
+  {
+   "text": "1840s",
+   "edtf": "184X",
+   "words": "1840s",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "the 1840s",
+   "edtf": "184X",
+   "words": "1840s",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "1840's",
+   "edtf": "184X",
+   "words": "1840s",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "1800s",
+   "edtf": "18XX",
+   "words": "19th century",
+   "first": "1800-01-01",
+   "last": "1899-12-31"
+  },
+  {
+   "text": "60s AD",
+   "edtf": "006X",
+   "words": "60s AD",
+   "first": "0060-01-01",
+   "last": "0069-12-31"
+  },
+  {
+   "text": "60s",
+   "edtf": null
+  },
+  {
+   "text": "420s BC",
+   "edtf": "[-0428..-0419]",
+   "words": "between 429 BC and 420 BC",
+   "first": "-0428-01-01",
+   "last": "-0419-12-31"
+  },
+  {
+   "text": "5th century BC",
+   "edtf": "-04XX",
+   "words": "5th century BC",
+   "first": "-0499-01-01",
+   "last": "-0400-12-31"
+  },
+  {
+   "text": "the 19th century",
+   "edtf": "18XX",
+   "words": "19th century",
+   "first": "1800-01-01",
+   "last": "1899-12-31"
+  },
+  {
+   "text": "early 19th century",
+   "edtf": "[1800..1833]",
+   "words": "between 1800 and 1833",
+   "first": "1800-01-01",
+   "last": "1833-12-31"
+  },
+  {
+   "text": "mid-19th century",
+   "edtf": "[1834..1866]",
+   "words": "between 1834 and 1866",
+   "first": "1834-01-01",
+   "last": "1866-12-31"
+  },
+  {
+   "text": "late 1840s",
+   "edtf": "[1847..1849]",
+   "words": "between 1847 and 1849",
+   "first": "1847-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "early 1844",
+   "edtf": "[1844-01..1844-04]",
+   "words": "between January 1844 and April 1844",
+   "first": "1844-01-01",
+   "last": "1844-04-30"
+  },
+  {
+   "text": "late May 1844",
+   "edtf": "[1844-05-21..1844-05-31]",
+   "words": "between 21 May 1844 and 31 May 1844",
+   "first": "1844-05-21",
+   "last": "1844-05-31"
+  },
+  {
+   "text": "middle of 1844",
+   "edtf": "[1844-05..1844-08]",
+   "words": "between May 1844 and August 1844",
+   "first": "1844-05-01",
+   "last": "1844-08-31"
+  },
+  {
+   "text": "early 5th century BC",
+   "edtf": "[-0499..-0466]",
+   "words": "between 500 BC and 467 BC",
+   "first": "-0499-01-01",
+   "last": "-0466-12-31"
+  },
+  {
+   "text": "5th\u20134th century BC",
+   "edtf": "-04XX/-03XX",
+   "words": "5th century BC \u2013 4th century BC",
+   "first": "-0499-01-01",
+   "last": "-0300-12-31"
+  },
+  {
+   "text": "c. 535 \u2013 c. 475 BC",
+   "edtf": "-0534~/-0474~",
+   "words": "around 535 BC \u2013 around 475 BC",
+   "first": "-0539-01-01",
+   "last": "-0469-12-31"
+  },
+  {
+   "text": "428 BC",
+   "edtf": "-0427",
+   "words": "428 BC",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "428 B.C.E.",
+   "edtf": "-0427",
+   "words": "428 BC",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "-428",
+   "edtf": "-0427",
+   "words": "428 BC",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "-1200",
+   "edtf": "-1199",
+   "words": "1200 BC",
+   "first": "-1199-01-01",
+   "last": "-1199-12-31"
+  },
+  {
+   "text": "-0427",
+   "edtf": "-0427",
+   "words": "428 BC",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "-1199-05-01",
+   "edtf": "-1199-05-01",
+   "words": "1 May 1200 BC",
+   "first": "-1199-05-01",
+   "last": "-1199-05-01"
+  },
+  {
+   "text": "AD 79",
+   "edtf": "0079",
+   "words": "79 AD",
+   "first": "0079-01-01",
+   "last": "0079-12-31"
+  },
+  {
+   "text": "79 A.D.",
+   "edtf": "0079",
+   "words": "79 AD",
+   "first": "0079-01-01",
+   "last": "0079-12-31"
+  },
+  {
+   "text": "August 24, 79 AD",
+   "edtf": "0079-08-24",
+   "words": "24 August 79 AD",
+   "first": "0079-08-24",
+   "last": "0079-08-24"
+  },
+  {
+   "text": "May 1844",
+   "edtf": "1844-05",
+   "words": "May 1844",
+   "first": "1844-05-01",
+   "last": "1844-05-31"
+  },
+  {
+   "text": "Sept. 1844",
+   "edtf": "1844-09",
+   "words": "September 1844",
+   "first": "1844-09-01",
+   "last": "1844-09-30"
+  },
+  {
+   "text": "5th of May, 1844",
+   "edtf": "1844-05-05",
+   "words": "5 May 1844",
+   "first": "1844-05-05",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "May 5, 1844",
+   "edtf": "1844-05-05",
+   "words": "5 May 1844",
+   "first": "1844-05-05",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "20/02/2001",
+   "edtf": "2001-02-20",
+   "words": "20 February 2001",
+   "first": "2001-02-20",
+   "last": "2001-02-20"
+  },
+  {
+   "text": "20-02-2001",
+   "edtf": "2001-02-20",
+   "words": "20 February 2001",
+   "first": "2001-02-20",
+   "last": "2001-02-20"
+  },
+  {
+   "text": "15/03/-384",
+   "edtf": "-0383-03-15",
+   "words": "15 March 384 BC",
+   "first": "-0383-03-15",
+   "last": "-0383-03-15"
+  },
+  {
+   "text": "20022001",
+   "edtf": "2001-02-20",
+   "words": "20 February 2001",
+   "first": "2001-02-20",
+   "last": "2001-02-20"
+  },
+  {
+   "text": "2020-05",
+   "edtf": "2020-05",
+   "words": "May 2020",
+   "first": "2020-05-01",
+   "last": "2020-05-31"
+  },
+  {
+   "text": "2024-5-2",
+   "edtf": "2024-05-02",
+   "words": "2 May 2024",
+   "first": "2024-05-02",
+   "last": "2024-05-02"
+  },
+  {
+   "text": "1844-05-06",
+   "edtf": "1844-05-06",
+   "words": "6 May 1844",
+   "first": "1844-05-06",
+   "last": "1844-05-06"
+  },
+  {
+   "text": "25 October 1917 (old style)",
+   "edtf": "1917-10-25",
+   "words": "25 October 1917 (old style)",
+   "first": "1917-11-07",
+   "last": "1917-11-07",
+   "calendar": "julian"
+  },
+  {
+   "text": "1917 (Julian)",
+   "edtf": "1917",
+   "words": "1917 (old style)",
+   "first": "1917-01-14",
+   "last": "1918-01-13",
+   "calendar": "julian"
+  },
+  {
+   "text": "25 October 1917 O.S.",
+   "edtf": "1917-10-25",
+   "words": "25 October 1917 (old style)",
+   "first": "1917-11-07",
+   "last": "1917-11-07",
+   "calendar": "julian"
+  },
+  {
+   "text": "18XX",
+   "edtf": "18XX",
+   "words": "19th century",
+   "first": "1800-01-01",
+   "last": "1899-12-31"
+  },
+  {
+   "text": "184X",
+   "edtf": "184X",
+   "words": "1840s",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "-04XX",
+   "edtf": "-04XX",
+   "words": "5th century BC",
+   "first": "-0499-01-01",
+   "last": "-0400-12-31"
+  },
+  {
+   "text": "180X",
+   "edtf": "180X",
+   "words": "decade of 1800",
+   "first": "1800-01-01",
+   "last": "1809-12-31"
+  },
+  {
+   "text": "[1840..1850]",
+   "edtf": "[1840..1850]",
+   "words": "between 1840 and 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "[..1850]",
+   "edtf": "[..1850]",
+   "words": "before 1851",
+   "first": null,
+   "last": "1850-12-31"
+  },
+  {
+   "text": "../1850",
+   "edtf": "../1850",
+   "words": "until 1850",
+   "first": null,
+   "last": "1850-12-31"
+  },
+  {
+   "text": "1840/..",
+   "edtf": "1840/..",
+   "words": "since 1840",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "1840-",
+   "edtf": "1840/..",
+   "words": "since 1840",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "since 1840",
+   "edtf": "1840/..",
+   "words": "since 1840",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "until 1850",
+   "edtf": "../1850",
+   "words": "until 1850",
+   "first": null,
+   "last": "1850-12-31"
+  },
+  {
+   "text": "10 BC - 14 AD",
+   "edtf": "-0009/0014",
+   "words": "10 BC \u2013 14 AD",
+   "first": "-0009-01-01",
+   "last": "0014-12-31"
+  },
+  {
+   "text": "44 - 14 BC",
+   "edtf": "-0043/-0013",
+   "words": "44 BC \u2013 14 BC",
+   "first": "-0043-01-01",
+   "last": "-0013-12-31"
+  },
+  {
+   "text": "early - mid 19th century",
+   "edtf": "1800/1866",
+   "words": "1800 \u2013 1866",
+   "first": "1800-01-01",
+   "last": "1866-12-31"
+  },
+  {
+   "text": "1st century AD",
+   "edtf": "00XX",
+   "words": "1st century",
+   "first": "0001-01-01",
+   "last": "0099-12-31"
+  },
+  {
+   "text": "1st century BC",
+   "edtf": "-00XX",
+   "words": "1st century BC",
+   "first": "-0099-01-01",
+   "last": "0000-12-31"
+  },
+  {
+   "text": "100 BC",
+   "edtf": "-0099",
+   "words": "100 BC",
+   "first": "-0099-01-01",
+   "last": "-0099-12-31"
+  },
+  {
+   "text": "unknown",
+   "edtf": null
+  },
+  {
+   "text": "19",
+   "edtf": "0019",
+   "words": "19 AD",
+   "first": "0019-01-01",
+   "last": "0019-12-31"
+  },
+  {
+   "text": "May 18",
+   "edtf": null
+  },
+  {
+   "text": "32 May 1844",
+   "edtf": null
+  },
+  {
+   "text": "29 February 1900",
+   "edtf": null
+  },
+  {
+   "text": "29 February 1900 (old style)",
+   "edtf": "1900-02-29",
+   "words": "29 February 1900 (old style)",
+   "first": "1900-03-13",
+   "last": "1900-03-13",
+   "calendar": "julian"
+  },
+  {
+   "text": "before 9999-12-31",
+   "edtf": "[..9999-12-30]",
+   "words": "before 31 December 9999",
+   "first": null,
+   "last": "9999-12-30"
+  },
+  {
+   "text": "1850-1840",
+   "edtf": null
+  },
+  {
+   "text": "0",
+   "edtf": null
+  },
+  {
+   "text": "05/13/1844",
+   "edtf": null
+  },
+  {
+   "text": "5/1844",
+   "edtf": null
+  },
+  {
+   "text": "early 1840s - late 1850s",
+   "edtf": "1840/1859",
+   "words": "1840 \u2013 1859",
+   "first": "1840-01-01",
+   "last": "1859-12-31"
+  },
+  {
+   "text": "before the 19th century",
+   "edtf": "[..1799]",
+   "words": "before 1800",
+   "first": null,
+   "last": "1799-12-31"
+  },
+  {
+   "text": "after the 5th century BC",
+   "edtf": "[-0399..]",
+   "words": "after 401 BC",
+   "first": "-0399-01-01",
+   "last": null
+  },
+  {
+   "text": "before c. 1844",
+   "edtf": "[..1843~]",
+   "words": "before around 1844",
+   "first": null,
+   "last": "1848-12-31"
+  },
+  {
+   "text": "c. mid 19th century",
+   "edtf": "[1834~..1866~]",
+   "words": "between around 1834 and around 1866",
+   "first": "1829-01-01",
+   "last": "1871-12-31"
+  },
+  {
+   "text": "1900",
+   "edtf": "1900",
+   "words": "1900",
+   "first": "1900-01-01",
+   "last": "1900-12-31"
+  },
+  {
+   "text": "\u20131850",
+   "edtf": null
+  },
+  {
+   "text": "\ud835\udfd9844",
+   "edtf": null
+  },
+  {
+   "text": "1 May 1844 - 1845",
+   "edtf": "1844-05-01/1845",
+   "words": "1 May 1844 \u2013 1845",
+   "first": "1844-05-01",
+   "last": "1845-12-31"
+  },
+  {
+   "text": "[18XX..19XX]",
+   "edtf": "[18XX..19XX]",
+   "words": "between the 19th century and the 20th century",
+   "first": "1800-01-01",
+   "last": "1999-12-31"
+  },
+  {
+   "text": "18XX/19XX",
+   "edtf": "18XX/19XX",
+   "words": "19th century \u2013 20th century",
+   "first": "1800-01-01",
+   "last": "1999-12-31"
+  },
+  {
+   "text": "1844%",
+   "edtf": "1844%",
+   "words": "around 1844?",
+   "first": "1839-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "1903",
+   "edtf": "1903",
+   "words": "1903",
+   "first": "1903-01-01",
+   "last": "1903-12-31"
+  },
+  {
+   "text": "399 BCE",
+   "edtf": "-0398",
+   "words": "399 BC",
+   "first": "-0398-01-01",
+   "last": "-0398-12-31"
+  },
+  {
+   "text": "44 bc",
+   "edtf": "-0043",
+   "words": "44 BC",
+   "first": "-0043-01-01",
+   "last": "-0043-12-31"
+  },
+  {
+   "text": "2024 CE",
+   "edtf": "2024",
+   "words": "2024",
+   "first": "2024-01-01",
+   "last": "2024-12-31"
+  },
+  {
+   "text": "ad 1066",
+   "edtf": "1066",
+   "words": "1066",
+   "first": "1066-01-01",
+   "last": "1066-12-31"
+  },
+  {
+   "text": "CE 500",
+   "edtf": "0500",
+   "words": "500",
+   "first": "0500-01-01",
+   "last": "0500-12-31"
+  },
+  {
+   "text": "1066AD",
+   "edtf": "1066",
+   "words": "1066",
+   "first": "1066-01-01",
+   "last": "1066-12-31"
+  },
+  {
+   "text": "5",
+   "edtf": "0005",
+   "words": "5 AD",
+   "first": "0005-01-01",
+   "last": "0005-12-31"
+  },
+  {
+   "text": "0044",
+   "edtf": "0044",
+   "words": "44 AD",
+   "first": "0044-01-01",
+   "last": "0044-12-31"
+  },
+  {
+   "text": "12 BC?",
+   "edtf": "-0011?",
+   "words": "12 BC?",
+   "first": "-0011-01-01",
+   "last": "-0011-12-31"
+  },
+  {
+   "text": "approximately 1500",
+   "edtf": "1500~",
+   "words": "around 1500",
+   "first": "1495-01-01",
+   "last": "1505-12-31"
+  },
+  {
+   "text": "approx. 1500",
+   "edtf": "1500~",
+   "words": "around 1500",
+   "first": "1495-01-01",
+   "last": "1505-12-31"
+  },
+  {
+   "text": "approx 1500",
+   "edtf": "1500~",
+   "words": "around 1500",
+   "first": "1495-01-01",
+   "last": "1505-12-31"
+  },
+  {
+   "text": "about 1500",
+   "edtf": "1500~",
+   "words": "around 1500",
+   "first": "1495-01-01",
+   "last": "1505-12-31"
+  },
+  {
+   "text": "c 1500",
+   "edtf": "1500~",
+   "words": "around 1500",
+   "first": "1495-01-01",
+   "last": "1505-12-31"
+  },
+  {
+   "text": "circa 300 BC",
+   "edtf": "-0299~",
+   "words": "around 300 BC",
+   "first": "-0304-01-01",
+   "last": "-0294-12-31"
+  },
+  {
+   "text": "c. -428",
+   "edtf": "-0427~",
+   "words": "around 428 BC",
+   "first": "-0432-01-01",
+   "last": "-0422-12-31"
+  },
+  {
+   "text": "c. May 1844",
+   "edtf": "1844-05~",
+   "words": "around May 1844",
+   "first": "1844-02-01",
+   "last": "1844-08-31"
+  },
+  {
+   "text": "c. 12 May 1844",
+   "edtf": "1844-05-12~",
+   "words": "around 12 May 1844",
+   "first": "1844-05-02",
+   "last": "1844-05-22"
+  },
+  {
+   "text": "around the 1840s",
+   "edtf": "184X~",
+   "words": "around the 1840s",
+   "first": "1835-01-01",
+   "last": "1854-12-31"
+  },
+  {
+   "text": "around the 14th century",
+   "edtf": "13XX~",
+   "words": "around the 14th century",
+   "first": "1275-01-01",
+   "last": "1424-12-31"
+  },
+  {
+   "text": "14th cent.",
+   "edtf": "13XX",
+   "words": "14th century",
+   "first": "1300-01-01",
+   "last": "1399-12-31"
+  },
+  {
+   "text": "2nd century BCE",
+   "edtf": "-01XX",
+   "words": "2nd century BC",
+   "first": "-0199-01-01",
+   "last": "-0100-12-31"
+  },
+  {
+   "text": "3rd century CE",
+   "edtf": "02XX",
+   "words": "3rd century",
+   "first": "0200-01-01",
+   "last": "0299-12-31"
+  },
+  {
+   "text": "11th century",
+   "edtf": "10XX",
+   "words": "11th century",
+   "first": "1000-01-01",
+   "last": "1099-12-31"
+  },
+  {
+   "text": "12th century",
+   "edtf": "11XX",
+   "words": "12th century",
+   "first": "1100-01-01",
+   "last": "1199-12-31"
+  },
+  {
+   "text": "13th century",
+   "edtf": "12XX",
+   "words": "13th century",
+   "first": "1200-01-01",
+   "last": "1299-12-31"
+  },
+  {
+   "text": "21st century",
+   "edtf": "20XX",
+   "words": "21st century",
+   "first": "2000-01-01",
+   "last": "2099-12-31"
+  },
+  {
+   "text": "22nd century",
+   "edtf": "21XX",
+   "words": "22nd century",
+   "first": "2100-01-01",
+   "last": "2199-12-31"
+  },
+  {
+   "text": "23rd century BC",
+   "edtf": "-22XX",
+   "words": "23rd century BC",
+   "first": "-2299-01-01",
+   "last": "-2200-12-31"
+  },
+  {
+   "text": "fifth century",
+   "edtf": null
+  },
+  {
+   "text": "100th century",
+   "edtf": null
+  },
+  {
+   "text": "101st century",
+   "edtf": null
+  },
+  {
+   "text": "0th century",
+   "edtf": null
+  },
+  {
+   "text": "early 1st century",
+   "edtf": "[0001..0033]",
+   "words": "between 1 AD and 33 AD",
+   "first": "0001-01-01",
+   "last": "0033-12-31"
+  },
+  {
+   "text": "late 1st century BC",
+   "edtf": "[-0032..0000]",
+   "words": "between 33 BC and 1 BC",
+   "first": "-0032-01-01",
+   "last": "0000-12-31"
+  },
+  {
+   "text": "middle of the 19th century",
+   "edtf": "[1834..1866]",
+   "words": "between 1834 and 1866",
+   "first": "1834-01-01",
+   "last": "1866-12-31"
+  },
+  {
+   "text": "early in the 1840s",
+   "edtf": "[1840..1843]",
+   "words": "between 1840 and 1843",
+   "first": "1840-01-01",
+   "last": "1843-12-31"
+  },
+  {
+   "text": "early 2nd century BC",
+   "edtf": "[-0199..-0166]",
+   "words": "between 200 BC and 167 BC",
+   "first": "-0199-01-01",
+   "last": "-0166-12-31"
+  },
+  {
+   "text": "mid 420s BC",
+   "edtf": "[-0424..-0422]",
+   "words": "between 425 BC and 423 BC",
+   "first": "-0424-01-01",
+   "last": "-0422-12-31"
+  },
+  {
+   "text": "early 400s BC",
+   "edtf": "[-0498..-0465]",
+   "words": "between 499 BC and 466 BC",
+   "first": "-0498-01-01",
+   "last": "-0465-12-31"
+  },
+  {
+   "text": "400s BC",
+   "edtf": "[-0498..-0399]",
+   "words": "between 499 BC and 400 BC",
+   "first": "-0498-01-01",
+   "last": "-0399-12-31"
+  },
+  {
+   "text": "late-1844",
+   "edtf": "[1844-09..1844-12]",
+   "words": "between September 1844 and December 1844",
+   "first": "1844-09-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "early January 1900",
+   "edtf": "[1900-01-01..1900-01-10]",
+   "words": "between 1 January 1900 and 10 January 1900",
+   "first": "1900-01-01",
+   "last": "1900-01-10"
+  },
+  {
+   "text": "mid-February 1844",
+   "edtf": "[1844-02-11..1844-02-20]",
+   "words": "between 11 February 1844 and 20 February 1844",
+   "first": "1844-02-11",
+   "last": "1844-02-20"
+  },
+  {
+   "text": "late February 1845",
+   "edtf": "[1845-02-21..1845-02-28]",
+   "words": "between 21 February 1845 and 28 February 1845",
+   "first": "1845-02-21",
+   "last": "1845-02-28"
+  },
+  {
+   "text": "early 12 May 1844",
+   "edtf": null
+  },
+  {
+   "text": "early",
+   "edtf": null
+  },
+  {
+   "text": "before 5 March 1851",
+   "edtf": "[..1851-03-04]",
+   "words": "before 5 March 1851",
+   "first": null,
+   "last": "1851-03-04"
+  },
+  {
+   "text": "before 1 March 1844",
+   "edtf": "[..1844-02-29]",
+   "words": "before 1 March 1844",
+   "first": null,
+   "last": "1844-02-29"
+  },
+  {
+   "text": "before 1 March 1900",
+   "edtf": "[..1900-02-28]",
+   "words": "before 1 March 1900",
+   "first": null,
+   "last": "1900-02-28"
+  },
+  {
+   "text": "before 1 March 1900 (old style)",
+   "edtf": "[..1900-02-29]",
+   "words": "before 1 March 1900 (old style)",
+   "first": null,
+   "last": "1900-03-13",
+   "calendar": "julian"
+  },
+  {
+   "text": "before 1 January 1844",
+   "edtf": "[..1843-12-31]",
+   "words": "before 1 January 1844",
+   "first": null,
+   "last": "1843-12-31"
+  },
+  {
+   "text": "before 1 AD",
+   "edtf": "[..0000]",
+   "words": "before 1 AD",
+   "first": null,
+   "last": "0000-12-31"
+  },
+  {
+   "text": "after 1 BC",
+   "edtf": "[0001..]",
+   "words": "after 1 BC",
+   "first": "0001-01-01",
+   "last": null
+  },
+  {
+   "text": "after 1851",
+   "edtf": "[1852..]",
+   "words": "after 1851",
+   "first": "1852-01-01",
+   "last": null
+  },
+  {
+   "text": "after February 1851",
+   "edtf": "[1851-03..]",
+   "words": "after February 1851",
+   "first": "1851-03-01",
+   "last": null
+  },
+  {
+   "text": "after December 1851",
+   "edtf": "[1852-01..]",
+   "words": "after December 1851",
+   "first": "1852-01-01",
+   "last": null
+  },
+  {
+   "text": "after 28 February 1844",
+   "edtf": "[1844-02-29..]",
+   "words": "after 28 February 1844",
+   "first": "1844-02-29",
+   "last": null
+  },
+  {
+   "text": "after the 1840s",
+   "edtf": "[1850..]",
+   "words": "after 1849",
+   "first": "1850-01-01",
+   "last": null
+  },
+  {
+   "text": "before 428 BC",
+   "edtf": "[..-0428]",
+   "words": "before 428 BC",
+   "first": null,
+   "last": "-0428-12-31"
+  },
+  {
+   "text": "after c. 300 BC",
+   "edtf": "[-0298~..]",
+   "words": "after around 300 BC",
+   "first": "-0303-01-01",
+   "last": null
+  },
+  {
+   "text": "before 1844?",
+   "edtf": "[..1843?]",
+   "words": "before 1844?",
+   "first": null,
+   "last": "1843-12-31"
+  },
+  {
+   "text": "before the beginning",
+   "edtf": null
+  },
+  {
+   "text": "since May 1844",
+   "edtf": "1844-05/..",
+   "words": "since May 1844",
+   "first": "1844-05-01",
+   "last": null
+  },
+  {
+   "text": "from 1840",
+   "edtf": "1840/..",
+   "words": "since 1840",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "from the 1840s",
+   "edtf": "184X/..",
+   "words": "since the 1840s",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "till 1850",
+   "edtf": "../1850",
+   "words": "until 1850",
+   "first": null,
+   "last": "1850-12-31"
+  },
+  {
+   "text": "until the 5th century BC",
+   "edtf": "../-04XX",
+   "words": "until the 5th century BC",
+   "first": null,
+   "last": "-0400-12-31"
+  },
+  {
+   "text": "1840 to 1850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "1840 until 1850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "from 1840 till 1850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "from May 1844 to June 1845",
+   "edtf": "1844-05/1845-06",
+   "words": "May 1844 \u2013 June 1845",
+   "first": "1844-05-01",
+   "last": "1845-06-30"
+  },
+  {
+   "text": "1840 - c. 1850",
+   "edtf": "1840/1850~",
+   "words": "1840 \u2013 around 1850",
+   "first": "1840-01-01",
+   "last": "1855-12-31"
+  },
+  {
+   "text": "c. 1840-50",
+   "edtf": "1840~/1850",
+   "words": "around 1840 \u2013 1850",
+   "first": "1835-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "c. 1840\u20131850?",
+   "edtf": "1840~/1850?",
+   "words": "around 1840 \u2013 1850?",
+   "first": "1835-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "1840s\u20131850s",
+   "edtf": "184X/185X",
+   "words": "1840s \u2013 1850s",
+   "first": "1840-01-01",
+   "last": "1859-12-31"
+  },
+  {
+   "text": "1840s - 1850s",
+   "edtf": "184X/185X",
+   "words": "1840s \u2013 1850s",
+   "first": "1840-01-01",
+   "last": "1859-12-31"
+  },
+  {
+   "text": "18th-19th century",
+   "edtf": "17XX/18XX",
+   "words": "18th century \u2013 19th century",
+   "first": "1700-01-01",
+   "last": "1899-12-31"
+  },
+  {
+   "text": "the 18th to the 19th century",
+   "edtf": "17XX/18XX",
+   "words": "18th century \u2013 19th century",
+   "first": "1700-01-01",
+   "last": "1899-12-31"
+  },
+  {
+   "text": "2nd century BC - 1st century AD",
+   "edtf": "-01XX/00XX",
+   "words": "2nd century BC \u2013 1st century",
+   "first": "-0199-01-01",
+   "last": "0099-12-31"
+  },
+  {
+   "text": "500 - 401 BC",
+   "edtf": "-0499/-0400",
+   "words": "500 BC \u2013 401 BC",
+   "first": "-0499-01-01",
+   "last": "-0400-12-31"
+  },
+  {
+   "text": "between 500 and 401 BC",
+   "edtf": "[-0499..-0400]",
+   "words": "between 500 BC and 401 BC",
+   "first": "-0499-01-01",
+   "last": "-0400-12-31"
+  },
+  {
+   "text": "between 5th and 4th century BC",
+   "edtf": "[-04XX..-03XX]",
+   "words": "between the 5th century BC and the 4th century BC",
+   "first": "-0499-01-01",
+   "last": "-0300-12-31"
+  },
+  {
+   "text": "between c. 1840 and c. 1850",
+   "edtf": "[1840~..1850~]",
+   "words": "between around 1840 and around 1850",
+   "first": "1835-01-01",
+   "last": "1855-12-31"
+  },
+  {
+   "text": "between 3 and 5 May 1844",
+   "edtf": "[1844-05-03..1844-05-05]",
+   "words": "between 3 May 1844 and 5 May 1844",
+   "first": "1844-05-03",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "between 3 May and 5 June 1844",
+   "edtf": "[1844-05-03..1844-06-05]",
+   "words": "between 3 May 1844 and 5 June 1844",
+   "first": "1844-05-03",
+   "last": "1844-06-05"
+  },
+  {
+   "text": "between 1840-1850",
+   "edtf": "[1840..1850]",
+   "words": "between 1840 and 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "between 1850 and 1840",
+   "edtf": null
+  },
+  {
+   "text": "between 1840",
+   "edtf": null
+  },
+  {
+   "text": "3\u20135 March 1844?",
+   "edtf": "1844-03-03/1844-03-05?",
+   "words": "3 March 1844 \u2013 5 March 1844?",
+   "first": "1844-03-03",
+   "last": "1844-03-05"
+  },
+  {
+   "text": "May 1844 \u2013 1846",
+   "edtf": "1844-05/1846",
+   "words": "May 1844 \u2013 1846",
+   "first": "1844-05-01",
+   "last": "1846-12-31"
+  },
+  {
+   "text": "1844 \u2013 May 1844",
+   "edtf": null
+  },
+  {
+   "text": "May - 1844",
+   "edtf": null
+  },
+  {
+   "text": "12 - 1844",
+   "edtf": null
+  },
+  {
+   "text": "1914/1912",
+   "edtf": null
+  },
+  {
+   "text": "1998-99",
+   "edtf": "1998/1999",
+   "words": "1998 \u2013 1999",
+   "first": "1998-01-01",
+   "last": "1999-12-31"
+  },
+  {
+   "text": "1840-1849",
+   "edtf": "1840/1849",
+   "words": "1840 \u2013 1849",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "12 May 1844 - 13 May 1844",
+   "edtf": "1844-05-12/1844-05-13",
+   "words": "12 May 1844 \u2013 13 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-13"
+  },
+  {
+   "text": "12/05/1844 - 13/05/1844",
+   "edtf": "1844-05-12/1844-05-13",
+   "words": "12 May 1844 \u2013 13 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-13"
+  },
+  {
+   "text": "1844-05-12/1844-05-13",
+   "edtf": "1844-05-12/1844-05-13",
+   "words": "12 May 1844 \u2013 13 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-13"
+  },
+  {
+   "text": "1844-05/1844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "1844-05~",
+   "edtf": "1844-05~",
+   "words": "around May 1844",
+   "first": "1844-02-01",
+   "last": "1844-08-31"
+  },
+  {
+   "text": "1844-05-12?",
+   "edtf": "1844-05-12?",
+   "words": "12 May 1844?",
+   "first": "1844-05-12",
+   "last": "1844-05-12"
+  },
+  {
+   "text": "1844-05-12%",
+   "edtf": "1844-05-12%",
+   "words": "around 12 May 1844?",
+   "first": "1844-05-02",
+   "last": "1844-05-22"
+  },
+  {
+   "text": "-0427~",
+   "edtf": "-0427~",
+   "words": "around 428 BC",
+   "first": "-0432-01-01",
+   "last": "-0422-12-31"
+  },
+  {
+   "text": "-0099",
+   "edtf": "-0099",
+   "words": "100 BC",
+   "first": "-0099-01-01",
+   "last": "-0099-12-31"
+  },
+  {
+   "text": "-0000",
+   "edtf": null
+  },
+  {
+   "text": "0000",
+   "edtf": "0000",
+   "words": "1 BC",
+   "first": "0000-01-01",
+   "last": "0000-12-31"
+  },
+  {
+   "text": "-428?",
+   "edtf": "-0427?",
+   "words": "428 BC?",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "-1200?",
+   "edtf": "-1199?",
+   "words": "1200 BC?",
+   "first": "-1199-01-01",
+   "last": "-1199-12-31"
+  },
+  {
+   "text": "-1199~",
+   "edtf": "-1199~",
+   "words": "around 1200 BC",
+   "first": "-1204-01-01",
+   "last": "-1194-12-31"
+  },
+  {
+   "text": "-1199/-1099",
+   "edtf": "-1199/-1099",
+   "words": "1200 BC \u2013 1100 BC",
+   "first": "-1199-01-01",
+   "last": "-1099-12-31"
+  },
+  {
+   "text": "-428-05",
+   "edtf": "-0427-05",
+   "words": "May 428 BC",
+   "first": "-0427-05-01",
+   "last": "-0427-05-31"
+  },
+  {
+   "text": "-428-5-1",
+   "edtf": "-0427-05-01",
+   "words": "1 May 428 BC",
+   "first": "-0427-05-01",
+   "last": "-0427-05-01"
+  },
+  {
+   "text": "-0427-05",
+   "edtf": "-0427-05",
+   "words": "May 428 BC",
+   "first": "-0427-05-01",
+   "last": "-0427-05-31"
+  },
+  {
+   "text": "~-428",
+   "edtf": "-0427~",
+   "words": "around 428 BC",
+   "first": "-0432-01-01",
+   "last": "-0422-12-31"
+  },
+  {
+   "text": "[1840-05..1840-07]",
+   "edtf": "[1840-05..1840-07]",
+   "words": "between May 1840 and July 1840",
+   "first": "1840-05-01",
+   "last": "1840-07-31"
+  },
+  {
+   "text": "[1844~..1850?]",
+   "edtf": "[1844~..1850?]",
+   "words": "between around 1844 and 1850?",
+   "first": "1839-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "[1840..]",
+   "edtf": "[1840..]",
+   "words": "after 1839",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "[..1840-05-01]",
+   "edtf": "[..1840-05-01]",
+   "words": "before 2 May 1840",
+   "first": null,
+   "last": "1840-05-01"
+  },
+  {
+   "text": "[1850..1840]",
+   "edtf": null
+  },
+  {
+   "text": "[..]",
+   "edtf": null
+  },
+  {
+   "text": "../..",
+   "edtf": null
+  },
+  {
+   "text": "1840/",
+   "edtf": null
+  },
+  {
+   "text": "/1840",
+   "edtf": null
+  },
+  {
+   "text": "[1840/1850]",
+   "edtf": null
+  },
+  {
+   "text": "[1840]",
+   "edtf": null
+  },
+  {
+   "text": "000X",
+   "edtf": null
+  },
+  {
+   "text": "-042X",
+   "edtf": null
+  },
+  {
+   "text": "00XX",
+   "edtf": "00XX",
+   "words": "1st century",
+   "first": "0001-01-01",
+   "last": "0099-12-31"
+  },
+  {
+   "text": "-00XX",
+   "edtf": "-00XX",
+   "words": "1st century BC",
+   "first": "-0099-01-01",
+   "last": "0000-12-31"
+  },
+  {
+   "text": "99XX",
+   "edtf": null
+  },
+  {
+   "text": "-98XX",
+   "edtf": "-98XX",
+   "words": "99th century BC",
+   "first": "-9899-01-01",
+   "last": "-9800-12-31"
+  },
+  {
+   "text": "-99XX",
+   "edtf": null
+  },
+  {
+   "text": "184X~",
+   "edtf": "184X~",
+   "words": "around the 1840s",
+   "first": "1835-01-01",
+   "last": "1854-12-31"
+  },
+  {
+   "text": "184X/185X",
+   "edtf": "184X/185X",
+   "words": "1840s \u2013 1850s",
+   "first": "1840-01-01",
+   "last": "1859-12-31"
+  },
+  {
+   "text": "2020-13",
+   "edtf": null
+  },
+  {
+   "text": "2020-00",
+   "edtf": null
+  },
+  {
+   "text": "2020-02-30",
+   "edtf": null
+  },
+  {
+   "text": "2020-02-29",
+   "edtf": "2020-02-29",
+   "words": "29 February 2020",
+   "first": "2020-02-29",
+   "last": "2020-02-29"
+  },
+  {
+   "text": "1844-21",
+   "edtf": null
+  },
+  {
+   "text": "1844-5",
+   "edtf": "1844/1845",
+   "words": "1844 \u2013 1845",
+   "first": "1844-01-01",
+   "last": "1845-12-31"
+  },
+  {
+   "text": "12.5.1844",
+   "edtf": "1844-05-12",
+   "words": "12 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-12"
+  },
+  {
+   "text": "12/5-1844",
+   "edtf": null
+  },
+  {
+   "text": "12/5/44",
+   "edtf": null
+  },
+  {
+   "text": "31/04/1844",
+   "edtf": null
+  },
+  {
+   "text": "29/02/1844",
+   "edtf": "1844-02-29",
+   "words": "29 February 1844",
+   "first": "1844-02-29",
+   "last": "1844-02-29"
+  },
+  {
+   "text": "29/02/1900",
+   "edtf": null
+  },
+  {
+   "text": "01/01/0000",
+   "edtf": null
+  },
+  {
+   "text": "20010220",
+   "edtf": null
+  },
+  {
+   "text": "24121999",
+   "edtf": "1999-12-24",
+   "words": "24 December 1999",
+   "first": "1999-12-24",
+   "last": "1999-12-24"
+  },
+  {
+   "text": "1 May 44",
+   "edtf": null
+  },
+  {
+   "text": "1 May 44 BC",
+   "edtf": "-0043-05-01",
+   "words": "1 May 44 BC",
+   "first": "-0043-05-01",
+   "last": "-0043-05-01"
+  },
+  {
+   "text": "March 44 BC",
+   "edtf": "-0043-03",
+   "words": "March 44 BC",
+   "first": "-0043-03-01",
+   "last": "-0043-03-31"
+  },
+  {
+   "text": "15 March 44 BC",
+   "edtf": "-0043-03-15",
+   "words": "15 March 44 BC",
+   "first": "-0043-03-15",
+   "last": "-0043-03-15"
+  },
+  {
+   "text": "the 15th of March, 44 BC",
+   "edtf": "-0043-03-15",
+   "words": "15 March 44 BC",
+   "first": "-0043-03-15",
+   "last": "-0043-03-15"
+  },
+  {
+   "text": "15th March 44 B.C.",
+   "edtf": "-0043-03-15",
+   "words": "15 March 44 BC",
+   "first": "-0043-03-15",
+   "last": "-0043-03-15"
+  },
+  {
+   "text": "March 15, 44 BC",
+   "edtf": "-0043-03-15",
+   "words": "15 March 44 BC",
+   "first": "-0043-03-15",
+   "last": "-0043-03-15"
+  },
+  {
+   "text": "Mar 15 1844",
+   "edtf": "1844-03-15",
+   "words": "15 March 1844",
+   "first": "1844-03-15",
+   "last": "1844-03-15"
+  },
+  {
+   "text": "mar. 1844",
+   "edtf": "1844-03",
+   "words": "March 1844",
+   "first": "1844-03-01",
+   "last": "1844-03-31"
+  },
+  {
+   "text": "September 1844",
+   "edtf": "1844-09",
+   "words": "September 1844",
+   "first": "1844-09-01",
+   "last": "1844-09-30"
+  },
+  {
+   "text": "sept 1844",
+   "edtf": "1844-09",
+   "words": "September 1844",
+   "first": "1844-09-01",
+   "last": "1844-09-30"
+  },
+  {
+   "text": "sep 1844",
+   "edtf": "1844-09",
+   "words": "September 1844",
+   "first": "1844-09-01",
+   "last": "1844-09-30"
+  },
+  {
+   "text": "Smarch 1844",
+   "edtf": null
+  },
+  {
+   "text": "May of 1844",
+   "edtf": "1844-05",
+   "words": "May 1844",
+   "first": "1844-05-01",
+   "last": "1844-05-31"
+  },
+  {
+   "text": "May, 1844",
+   "edtf": "1844-05",
+   "words": "May 1844",
+   "first": "1844-05-01",
+   "last": "1844-05-31"
+  },
+  {
+   "text": "1844 May",
+   "edtf": null
+  },
+  {
+   "text": "29 February 1500 (Julian)",
+   "edtf": "1500-02-29",
+   "words": "29 February 1500 (old style)",
+   "first": "1500-03-10",
+   "last": "1500-03-10",
+   "calendar": "julian"
+  },
+  {
+   "text": "4 October 1582 (old style)",
+   "edtf": "1582-10-04",
+   "words": "4 October 1582 (old style)",
+   "first": "1582-10-14",
+   "last": "1582-10-14",
+   "calendar": "julian"
+  },
+  {
+   "text": "15 October 1582",
+   "edtf": "1582-10-15",
+   "words": "15 October 1582",
+   "first": "1582-10-15",
+   "last": "1582-10-15"
+  },
+  {
+   "text": "5 March 44 BC (old style)",
+   "edtf": "-0043-03-05",
+   "words": "5 March 44 BC (old style)",
+   "first": "-0043-03-03",
+   "last": "-0043-03-03",
+   "calendar": "julian"
+  },
+  {
+   "text": "c. 1500 (old style)",
+   "edtf": "1500~",
+   "words": "around 1500 (old style)",
+   "first": "1495-01-10",
+   "last": "1506-01-10",
+   "calendar": "julian"
+  },
+  {
+   "text": "before March 1700 (Julian calendar)",
+   "edtf": "[..1700-02]",
+   "words": "before March 1700 (old style)",
+   "first": null,
+   "last": "1700-03-11",
+   "calendar": "julian"
+  },
+  {
+   "text": "1700\u20131710, old style",
+   "edtf": "1700/1710",
+   "words": "1700 \u2013 1710 (old style)",
+   "first": "1700-01-11",
+   "last": "1711-01-11",
+   "calendar": "julian"
+  },
+  {
+   "text": "5th century BC (Julian)",
+   "edtf": "-04XX",
+   "words": "5th century BC (old style)",
+   "first": "-0500-12-27",
+   "last": "-0400-12-26",
+   "calendar": "julian"
+  },
+  {
+   "text": "(old style)",
+   "edtf": null
+  },
+  {
+   "text": "decade of 1800",
+   "edtf": "180X",
+   "words": "decade of 1800",
+   "first": "1800-01-01",
+   "last": "1809-12-31"
+  },
+  {
+   "text": "decade of 1900?",
+   "edtf": "190X?",
+   "words": "decade of 1900?",
+   "first": "1900-01-01",
+   "last": "1909-12-31"
+  },
+  {
+   "text": "decade of 1845",
+   "edtf": null
+  },
+  {
+   "text": "1900s",
+   "edtf": "19XX",
+   "words": "20th century",
+   "first": "1900-01-01",
+   "last": "1999-12-31"
+  },
+  {
+   "text": "100s",
+   "edtf": "01XX",
+   "words": "2nd century",
+   "first": "0100-01-01",
+   "last": "0199-12-31"
+  },
+  {
+   "text": "90s BC",
+   "edtf": "[-0098..-0089]",
+   "words": "between 99 BC and 90 BC",
+   "first": "-0098-01-01",
+   "last": "-0089-12-31"
+  },
+  {
+   "text": "0s",
+   "edtf": null
+  },
+  {
+   "text": "1845s",
+   "edtf": null
+  },
+  {
+   "text": "1840s?",
+   "edtf": "184X?",
+   "words": "1840s?",
+   "first": "1840-01-01",
+   "last": "1849-12-31"
+  },
+  {
+   "text": "around 1840s?",
+   "edtf": "184X%",
+   "words": "around the 1840s?",
+   "first": "1835-01-01",
+   "last": "1854-12-31"
+  },
+  {
+   "text": "9999",
+   "edtf": "9999",
+   "words": "9999",
+   "first": "9999-01-01",
+   "last": "9999-12-31"
+  },
+  {
+   "text": "after 9999",
+   "edtf": null
+  },
+  {
+   "text": "10000",
+   "edtf": null
+  },
+  {
+   "text": "before -9999",
+   "edtf": null
+  },
+  {
+   "text": "circa",
+   "edtf": null
+  },
+  {
+   "text": "around",
+   "edtf": null
+  },
+  {
+   "text": "?",
+   "edtf": null
+  },
+  {
+   "text": "BC",
+   "edtf": null
+  },
+  {
+   "text": "1844 BC AD",
+   "edtf": null
+  },
+  {
+   "text": "AD 1844 BC",
+   "edtf": null
+  },
+  {
+   "text": "1844 or 1845",
+   "edtf": null
+  },
+  {
+   "text": "1844, 1845",
+   "edtf": null
+  },
+  {
+   "text": "no date",
+   "edtf": null
+  },
+  {
+   "text": "n.d.",
+   "edtf": null
+  },
+  {
+   "text": "forthcoming",
+   "edtf": null
+  },
+  {
+   "text": "spring 1844",
+   "edtf": null
+  },
+  {
+   "text": "\u0662\u0660\u0662\u0660",
+   "edtf": null
+  },
+  {
+   "text": "18\u096a\u096a",
+   "edtf": null
+  },
+  {
+   "text": "  1844  ",
+   "edtf": "1844",
+   "words": "1844",
+   "first": "1844-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "from  1840   to 1850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "\u2212428",
+   "edtf": "-0427",
+   "words": "428 BC",
+   "first": "-0427-01-01",
+   "last": "-0427-12-31"
+  },
+  {
+   "text": "1840\u20141850",
+   "edtf": "1840/1850",
+   "words": "1840 \u2013 1850",
+   "first": "1840-01-01",
+   "last": "1850-12-31"
+  },
+  {
+   "text": "\u20141850",
+   "edtf": null
+  },
+  {
+   "text": "1840 \u2014",
+   "edtf": "1840/..",
+   "words": "since 1840",
+   "first": "1840-01-01",
+   "last": null
+  },
+  {
+   "text": "May 3 AD \u2013 5 May 1844",
+   "edtf": "0003-05/1844-05-05",
+   "words": "May 3 AD \u2013 5 May 1844",
+   "first": "0003-05-01",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "mid-3-5 May 1844",
+   "edtf": null
+  },
+  {
+   "text": "early 5",
+   "edtf": null
+  },
+  {
+   "text": "9999 BC",
+   "edtf": "-9998",
+   "words": "9999 BC",
+   "first": "-9998-01-01",
+   "last": "-9998-12-31"
+  },
+  {
+   "text": "10000 BC",
+   "edtf": null
+  },
+  {
+   "text": "after 9999 BC",
+   "edtf": "[-9997..]",
+   "words": "after 9999 BC",
+   "first": "-9997-01-01",
+   "last": null
+  },
+  {
+   "text": "before 9999 BC",
+   "edtf": null
+  },
+  {
+   "text": "-9999-01-01",
+   "edtf": null
+  },
+  {
+   "text": "-9998-01-01",
+   "edtf": "-9998-01-01",
+   "words": "1 January 9999 BC",
+   "first": "-9998-01-01",
+   "last": "-9998-01-01"
+  },
+  {
+   "text": "[..-9998]",
+   "edtf": "[..-9998]",
+   "words": "before 9998 BC",
+   "first": null,
+   "last": "-9998-12-31"
+  },
+  {
+   "text": "May 3 - May 5, 1844 AD",
+   "edtf": "1844-05-03/1844-05-05",
+   "words": "3 May 1844 \u2013 5 May 1844",
+   "first": "1844-05-03",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "3-5 May 1844 AD",
+   "edtf": "1844-05-03/1844-05-05",
+   "words": "3 May 1844 \u2013 5 May 1844",
+   "first": "1844-05-03",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "between May 3 and May 5, 1844 AD",
+   "edtf": "[1844-05-03..1844-05-05]",
+   "words": "between 3 May 1844 and 5 May 1844",
+   "first": "1844-05-03",
+   "last": "1844-05-05"
+  },
+  {
+   "text": "May 3 - June 1844 AD",
+   "edtf": "1844-05-03/1844-06",
+   "words": "3 May 1844 \u2013 June 1844",
+   "first": "1844-05-03",
+   "last": "1844-06-30"
+  },
+  {
+   "text": "May - June 5, 1844 AD",
+   "edtf": "1844-05/1844-06-05",
+   "words": "May 1844 \u2013 5 June 1844",
+   "first": "1844-05-01",
+   "last": "1844-06-05"
+  },
+  {
+   "text": "May 535 - June 475 BC",
+   "edtf": "-0534-05/-0474-06",
+   "words": "May 535 BC \u2013 June 475 BC",
+   "first": "-0534-05-01",
+   "last": "-0474-06-30"
+  },
+  {
+   "text": "",
+   "edtf": null
+  },
+  {
+   "text": "1844\n",
+   "edtf": "1844",
+   "words": "1844",
+   "first": "1844-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "1844\u00a0",
+   "edtf": "1844",
+   "words": "1844",
+   "first": "1844-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "edtf": null
+  },
+  {
+   "text": "-0-05",
+   "edtf": null
+  },
+  {
+   "text": "-0000-05",
+   "edtf": null
+  },
+  {
+   "text": "-00-05-01",
+   "edtf": null
+  },
+  {
+   "text": "-0000-05-01",
+   "edtf": null
+  },
+  {
+   "text": "\t\u20131850",
+   "edtf": null
+  },
+  {
+   "text": "\n\u20131850",
+   "edtf": null
+  },
+  {
+   "text": "\r\n \u20131850",
+   "edtf": null
+  },
+  {
+   "text": "0000-05",
+   "edtf": "0000-05",
+   "words": "May 1 BC",
+   "first": "0000-05-01",
+   "last": "0000-05-31"
+  },
+  {
+   "text": "\t-1850",
+   "edtf": "-1849",
+   "words": "1850 BC",
+   "first": "-1849-01-01",
+   "last": "-1849-12-31"
+  },
+  {
+   "text": "after around the 19th century",
+   "edtf": "[1900~..]",
+   "words": "after around 1899",
+   "first": "1895-01-01",
+   "last": null
+  },
+  {
+   "text": "before around the 19th century",
+   "edtf": "[..1799~]",
+   "words": "before around 1800",
+   "first": null,
+   "last": "1804-12-31"
+  },
+  {
+   "text": "2001\u201305",
+   "edtf": "2001/2005",
+   "words": "2001 \u2013 2005",
+   "first": "2001-01-01",
+   "last": "2005-12-31"
+  },
+  {
+   "text": "2001\u201405",
+   "edtf": "2001/2005",
+   "words": "2001 \u2013 2005",
+   "first": "2001-01-01",
+   "last": "2005-12-31"
+  },
+  {
+   "text": "from 2001\u201305",
+   "edtf": "2001/2005",
+   "words": "2001 \u2013 2005",
+   "first": "2001-01-01",
+   "last": "2005-12-31"
+  },
+  {
+   "text": "c. 2001\u201305",
+   "edtf": "2001~/2005",
+   "words": "around 2001 \u2013 2005",
+   "first": "1996-01-01",
+   "last": "2005-12-31"
+  },
+  {
+   "text": "2001\u201005",
+   "edtf": "2001-05",
+   "words": "May 2001",
+   "first": "2001-05-01",
+   "last": "2001-05-31"
+  },
+  {
+   "text": "1844\u201305",
+   "edtf": null
+  },
+  {
+   "text": "12\u201305\u20131844",
+   "edtf": "1844-05-12",
+   "words": "12 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-12"
+  },
+  {
+   "text": "1844\u201305\u201312",
+   "edtf": "1844-05-12",
+   "words": "12 May 1844",
+   "first": "1844-05-12",
+   "last": "1844-05-12"
+  },
+  {
+   "text": "from 1844-05 to 1844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "1844-05 \u2013 1844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "1844-05\u20131844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "1844-05 until 1844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "May 1844 - 1844-07",
+   "edtf": "1844-05/1844-07",
+   "words": "May 1844 \u2013 July 1844",
+   "first": "1844-05-01",
+   "last": "1844-07-31"
+  },
+  {
+   "text": "1840 to 1844-12",
+   "edtf": "1840/1844-12",
+   "words": "1840 \u2013 December 1844",
+   "first": "1840-01-01",
+   "last": "1844-12-31"
+  },
+  {
+   "text": "50-05-12",
+   "edtf": null
+  }
+ ],
+ "works": [
+  {
+   "year": "1844",
+   "published": null,
+   "edtf": "1844"
+  },
+  {
+   "year": "1844",
+   "published": "1844-05-06",
+   "edtf": "1844-05-06"
+  },
+  {
+   "year": "1844",
+   "published": "soon",
+   "edtf": "1844"
+  },
+  {
+   "year": "",
+   "published": "399 BCE",
+   "edtf": "-0398"
+  },
+  {
+   "year": null,
+   "published": null,
+   "edtf": null
+  },
+  {
+   "year": "19th century",
+   "published": "",
+   "edtf": "18XX"
+  },
+  {
+   "year": null,
+   "published": "950-05-12",
+   "edtf": "0950-05-12"
+  },
+  {
+   "year": null,
+   "published": "50-05-12",
+   "edtf": "0050-05-12"
+  },
+  {
+   "year": null,
+   "published": "0-05-12",
+   "edtf": null
+  },
+  {
+   "year": null,
+   "published": "950-13-12",
+   "edtf": null
+  }
+ ]
+}

@@ -9,11 +9,12 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
-import { nameMatches } from '../name-filter'
+import { keyHas, nameFilterKey, nameMatches } from '../name-filter'
 import { clock } from '../places/place'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { matchParts } from '../search/result-matches'
+import { holdsPhrase, matchParts } from '../search/found-text'
 import { takeState } from './recordings'
+import { spanFinder, wholeText } from './transcript-find'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
 const props = defineProps<{
@@ -51,41 +52,72 @@ const lang = computed(() => languageOf(shown.value?.name ?? ''))
 const query = ref('')
 /** Texts of the search that wait for the transcript. */
 let wanted = props.found ?? null
+/** Those texts again, after one of the transcripts could not be read. */
+let unsure: typeof wanted = null
 const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 const notRead = ref<LiveText | null>(null)
 const deleted = ref<Transcript | null>(null)
-/** The file that the server did not confirm. It may have it: only the same request is safe to send again. */
-const unsaved = shallowRef<{ id: string; name: string; cues: readonly TranscriptCue[]; revision: number | null } | null>(null)
+interface Upload {
+  readonly id: string
+  readonly name: string
+  readonly cues: readonly TranscriptCue[]
+  readonly revision: number | null
+  readonly failed?: true
+  /** The transcript that it should replace is another one now. */
+  readonly apart?: true
+}
+/** The files that the server did not confirm. It may have them: only the same request is safe to send again. */
+const unsaved = shallowRef<readonly Upload[]>([])
 
-const leave = useDetailEditLeave(null, () => !!unsaved.value, () => t('sound.transcript.discard'))
-watch(unsaved, leave.sync)
+/** The chosen file, until its words are read. */
+const opening = shallowRef<File | null>(null)
+/** A file is read or a change is sent: the next one waits. */
+const working = computed(() => busy.value || !!opening.value)
+
+const leave = useDetailEditLeave(null, () => unsaved.value.length > 0 || !!opening.value, () => t('sound.transcript.discard'))
+watch([unsaved, opening], leave.sync)
 
 // -- reading ----------------------------------------------------------------------------
 
 let reading = new AbortController()
 async function open(): Promise<void> {
   reading.abort()
-  notRead.value = null
   const wants = shown.value
-  if (!wants || isRead(wants)) return
+  if (!unsure) notRead.value = null
+  if (!wants || (isRead(wants) && !wanted)) return
+  notRead.value = null
+  unsure = null
   const { signal } = reading = new AbortController()
-  const wordsIn = (one: Transcript) => wanted?.find((words) => one.cues.some((cue) => nameMatches(cue.text, words)))
+  /** Which text of the search it holds: the first ones say more. */
+  const rank = (one: Transcript) => {
+    const text = wholeText(one.cues)
+    const key = nameFilterKey(text)
+    for (const [at, words] of (wanted ?? []).entries()) {
+      if (holdsPhrase(text, words)) return 3 * at
+      // Inside other words, then in another order.
+      if (keyHas(key, nameFilterKey(words))) return 3 * at + 1
+      if (one.cues.some((cue) => nameMatches(cue.text, words))) return 3 * at + 2
+    }
+    return Infinity
+  }
   try {
     let answer = await readTranscript(props.assetId, wants.id, signal)
-    let words = wordsIn(answer)
+    let best = rank(answer)
+    let missed = false
     // The search does not tell which transcript has its words.
-    const others = wanted && words === undefined ? names.value.filter(({ id }) => id !== wants.id) : []
-    for (const { id } of others) {
+    for (const { id } of wanted ? names.value.filter((one) => one.id !== wants.id) : []) {
+      if (!best || signal.aborted) break
       const other = await readTranscript(props.assetId, id, signal).catch(() => null)
-      if (signal.aborted) return
-      words = other ? wordsIn(other) : undefined
-      if (other && words !== undefined) {
-        answer = other
-        break
-      }
+      missed ||= !other
+      if (other && rank(other) < best) [answer, best] = [other, rank(other)]
     }
     if (signal.aborted) return
+    const words = wanted?.[Math.floor(best / 3)]
+    if (missed && best) {
+      unsure = wanted
+      notRead.value = () => t('sound.transcript.notAllRead')
+    }
     wanted = null
     read.value = answer
     query.value = words ?? query.value
@@ -93,24 +125,42 @@ async function open(): Promise<void> {
     // Somebody replaced it after this page read the file.
     const listed = names.value.find(({ id }) => id === answer.id)
     if (listed && listed.revision < answer.revision) Object.assign(listed, { name: answer.name, revision: answer.revision })
+    if (!words) return
+    // The new choice calls `open` again, which must not end this one.
+    reading = new AbortController()
+    await nextTick()
+    // Many marks can stand above it.
+    root.value?.scrollIntoView?.({ block: 'nearest' })
   } catch (error) {
     if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
   }
 }
 watch(() => `${shown.value?.id} ${shown.value?.revision}`, () => { void open() }, { immediate: true })
-onBeforeUnmount(() => reading.abort())
+onBeforeUnmount(() => {
+  reading.abort()
+  opening.value = null
+})
+
+function retry(): void {
+  wanted = unsure ?? wanted
+  void open()
+}
 
 function choice(id: string): void {
-  wanted = null
+  wanted = unsure = null
   chosen.value = id
 }
 
 // -- the list ---------------------------------------------------------------------------
 
 const search = computed(() => query.value.trim())
-const rows = computed(() => cues.value
-  .map((cue, at) => ({ cue, at }))
-  .filter(({ cue }) => !search.value || nameMatches(cue.text, search.value)))
+const spansOf = computed(() => spanFinder(cues.value))
+const rows = computed(() => {
+  const all = cues.value.map((cue, at) => ({ cue, at }))
+  if (!search.value) return all
+  const spans = spansOf.value(search.value)
+  return all.filter(({ cue, at }) => spans.has(at) || nameMatches(cue.text, search.value) || holdsPhrase(cue.text, search.value))
+})
 const now = computed(() => cueAt(cues.value, props.time))
 
 const rowOf = (at: number) => list.value?.querySelector<HTMLElement>(`[data-cue="${at}"]`) ?? null
@@ -128,7 +178,7 @@ function showRow(at: number): void {
 // The list follows the sound until the user scrolls the present part out of sight.
 watch(now, (at, before) => {
   const row = rowOf(before)
-  if (before < 0 || (row && inView(row))) void nextTick(() => showRow(at))
+  if ((before < 0 && !search.value) || (row && inView(row))) void nextTick(() => showRow(at))
 })
 watch([read, search], () => {
   if (!search.value) void nextTick(() => showRow(now.value))
@@ -188,27 +238,40 @@ function choose(instead: TranscriptName | null): void {
 }
 async function picked(): Promise<void> {
   const file = picker.value?.files?.[0]
-  if (!file || busy.value) return
+  if (!file || working.value) return
   const instead = replaced
   problem.value = null
-  const added = await readTranscriptFile(file)
+  opening.value = file
   picker.value!.value = ''
-  if (typeof added === 'string') {
-    problem.value = PROBLEMS[added]
+  const added = await readTranscriptFile(file).catch(() => null)
+  // The pane was closed, and the user agreed to lose the file.
+  if (opening.value !== file) return
+  opening.value = null
+  if (!added || typeof added === 'string') {
+    problem.value = added ? PROBLEMS[added] : () => t('sound.transcript.notRead')
     return
   }
   deleted.value = null
   const name = file.name.trim().slice(-255)
-  const before = unsaved.value
-  const same = before?.name === name && JSON.stringify(before.cues) === JSON.stringify(added)
-    && before.revision === (instead?.revision ?? null) && (!instead || before.id === instead.id)
-  await send(same ? before : { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
+  const sameWords = (one: Upload) => one.name === name && JSON.stringify(one.cues) === JSON.stringify(added)
+  unsaved.value = unsaved.value.filter((one) => !one.apart || !sameWords(one))
+  const same = unsaved.value.find((one) => sameWords(one)
+    && one.revision === (instead?.revision ?? null) && (!instead || one.id === instead.id))
+  await send(same ?? { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
 }
 
-async function send(one: NonNullable<typeof unsaved.value>): Promise<void> {
-  unsaved.value = one
+function discard(one: Upload): void {
+  unsaved.value = unsaved.value.filter((other) => other !== one)
+}
+
+async function send(one: Upload): Promise<void> {
+  if (!unsaved.value.includes(one)) unsaved.value = [...unsaved.value, one]
   const kept = await keep(one.id, one.name, one.cues, one.revision)
-  if (kept || refused) unsaved.value = null
+  unsaved.value = unsaved.value.flatMap((other) => {
+    if (other !== one) return [other]
+    if (kept || (refused && one.revision === null)) return []
+    return [{ ...one, failed: true as const, ...(refused && { id: newTranscriptId(), revision: null, apart: true as const }) }]
+  })
   if (kept) void focus('[data-transcript-add]')
 }
 
@@ -244,7 +307,7 @@ async function undo(): Promise<void> {
     <p v-if="!names.length && !deleted" class="meta-row">{{ t('sound.transcript.none') }}</p>
     <p v-if="notRead" class="prks-status prks-status--danger sound-transcript__line" role="alert">
       {{ notRead() }}
-      <PrksButton size="sm" @click="open">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" @click="retry">{{ t('common.action.retry') }}</PrksButton>
     </p>
     <p v-else-if="shown && !cues.length" class="meta-row" role="status">{{ t('sound.transcript.loading') }}</p>
     <p v-if="search && cues.length" class="meta-row" role="status">{{ rows.length ? t('sound.transcript.count', { count: rows.length }) : t('sound.transcript.noHit') }}</p>
@@ -258,17 +321,19 @@ async function undo(): Promise<void> {
     </div>
     <p v-if="deleted" class="sound-transcript__line" data-prks-edit>
       <span role="status">{{ t('sound.transcript.deleted', { name: deleted.name }) }}</span>
-      <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="working" @click="undo">{{ t('undo.action') }}</PrksButton>
     </p>
-    <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">
-      {{ problem() }}
-      <PrksButton v-if="unsaved && !busy" size="sm" @click="send(unsaved)">{{ t('common.action.retry') }}</PrksButton>
+    <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">{{ problem() }}</p>
+    <p v-for="one in unsaved.filter(({ failed }) => failed)" :key="`${one.id} ${one.revision}`" class="sound-transcript__line" data-prks-edit data-transcript-unsaved>
+      <span>{{ t('sound.transcript.waits', { name: one.name }) }}</span>
+      <PrksButton size="sm" :disabled="working" @click="send(one)">{{ one.apart ? t('sound.transcript.addApart') : t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" :disabled="working" @click="discard(one)">{{ t('sound.transcript.discardFile') }}</PrksButton>
     </p>
     <div class="sound-transcript__actions" data-prks-edit>
-      <PrksButton size="sm" icon="plus" data-transcript-add :busy="busy" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
+      <PrksButton size="sm" icon="plus" data-transcript-add :busy="working" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
       <template v-if="shown">
-        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
-        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="working || !cues.length" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="working || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
       </template>
       <span v-if="busy" class="prks-sr-only" role="status">{{ t('sound.transcript.saving') }}</span>
       <input ref="picker" class="hidden" type="file" accept=".srt,.vtt,.txt,.md,text/plain,text/vtt" :aria-label="t('sound.transcript.add')" @change="picked">
@@ -317,7 +382,7 @@ async function undo(): Promise<void> {
 .sound-transcript__time:hover { text-decoration: underline; }
 .sound-transcript__text { flex: 1 1 auto; min-width: 0; margin: 0; padding: var(--space-sm) 0; overflow-wrap: anywhere; white-space: pre-line; }
 .sound-transcript__text--plays { cursor: pointer; }
-mark { background: var(--note-mark); color: var(--text-primary); }
+mark { background: var(--search-mark); color: var(--text-primary); }
 @media (any-pointer: coarse) {
   .sound-transcript__time { min-height: 44px; }
 }

@@ -4,7 +4,7 @@ Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
 - ``POST /api/processing-items``: upload one PDF or sound file (raw body, below).
-- ``POST /api/processing-items/from-archive``: take one PDF of the Internet Archive.
+- ``POST /api/processing-items/from-source``: take one PDF of an outside source.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
 - ``DELETE /api/processing-items/{id}``: remove a ``ready`` item.
@@ -37,14 +37,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
 
-from backend.api.pdfs import PDF_RANGE_REPLIES, MEDIA_TYPES, RANGE, range_replies
+from backend.api.pdfs import MEDIA_TYPES, PDF_RANGE_REPLIES, RANGE, range_replies
+from backend.api.sources import retry_header
 from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
-    ProcessingArchiveRequest,
+    IMPORT_BATCH_MAX,
     ProcessingImportRequest,
     ProcessingImportResults,
     ProcessingItem,
@@ -54,6 +56,7 @@ from backend.api_contract.processing_items import (
     ProcessingItemRefusal,
     ProcessingItemUpdateRequest,
     ProcessingItemUploaded,
+    ProcessingSourceRequest,
 )
 from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS
 from backend.media.picture_tiles import MAX_PIXELS
@@ -72,8 +75,7 @@ LOGGER = logging.getLogger("prks.api.processing")
 
 COLLECTION = "/api/processing-items"
 BATCH_IMPORT = COLLECTION + "/import"
-FROM_ARCHIVE = COLLECTION + "/from-archive"
-MAX_BATCH = 500
+FROM_SOURCE = COLLECTION + "/from-source"
 FILENAME_HEADER = "PRKS-Filename"
 FOLDER_HEADER = "PRKS-Folder-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -95,11 +97,15 @@ _MESSAGES = {
     "PROCESSING_NOT_THE_PICTURE": "The upload is not the kind of picture that it was sent as.",
     "PROCESSING_PICTURE_UNREADABLE": "PRKS cannot read this picture. It can be damaged.",
     "PROCESSING_PICTURE_TOO_LARGE": f"The picture has more than {MAX_PIXELS // 1_000_000} megapixels.",
+    "PROCESSING_PICTURE_NO_MEMORY": "This server has too little memory for a picture of this size.",
     "PROCESSING_PICTURE_NOT_CHECKED": "PRKS cannot check pictures now. Try again later.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
     "THUMBNAIL_UNAVAILABLE": "The first page cannot be shown.",
+    "SOURCE_FILE_NOT_OFFERED": "The source does not offer this PDF for download.",
+    "SOURCE_UNAVAILABLE": "The source did not send the PDF. Nothing was saved.",
+    "SOURCE_BUSY": "The source asks to wait. Nothing was saved.",
     "PROCESSING_OBJECT_MISSING": "The item's stored file is missing.",
     "PROCESSING_OBJECT_UNREADABLE": "The item's stored file could not be read. Import it again later.",
 }
@@ -109,6 +115,7 @@ _UPLOAD_STATUS = {
     "PROCESSING_NOT_THE_PICTURE": 415,
     "PROCESSING_PICTURE_UNREADABLE": 422,
     "PROCESSING_PICTURE_TOO_LARGE": 422,
+    "PROCESSING_PICTURE_NO_MEMORY": 422,
     "PROCESSING_PICTURE_NOT_CHECKED": 503,
     "PROCESSING_UPLOAD_TOO_LARGE": 413,
     "PROCESSING_UPLOAD_INCOMPLETE": 400,
@@ -138,11 +145,11 @@ def _item_id(req: Request) -> str:
 
 
 def _error(req: Request, status: int, code: str, message: Optional[str] = None,
-           item: Optional[dict[str, Any]] = None) -> Response:
+           item: Optional[dict[str, Any]] = None, headers: Iterable[tuple[str, str]] = ()) -> Response:
     body: dict[str, Any] = {"error": code, "code": code, "message": message or _MESSAGES.get(code, code)}
     if item is not None:
         body["item"] = item
-    return json_response(req, status, body)
+    return json_response(req, status, body, headers=headers)
 
 
 def _invalid(req: Request, message: str) -> Response:
@@ -312,8 +319,8 @@ def upload(req: Request) -> Response:
                          {"item": uploaded.item, "created": uploaded.created, "duplicates": uploaded.duplicates})
 
 
-def from_archive(req: Request) -> Response:
-    """``POST /api/processing-items/from-archive``: a PDF of the Internet Archive into the queue (#2368).
+def from_source(req: Request) -> Response:
+    """``POST /api/processing-items/from-source``: a PDF of an outside source into the queue (``docs/sources.md``).
 
     The same item as an upload of that file, under the same kind of key: a
     used key is answered without another download, and a download that
@@ -322,28 +329,33 @@ def from_archive(req: Request) -> Response:
     from backend.domain.objects import malware_scan
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, items, uploads
-    from backend.domain.works import internet_archive
+    from backend.domain.sources import registry
+    from backend.domain.sources.interface import NotOffered, Unavailable, Wait
     from backend.runtime.outbound import DownloadBroken
 
-    wanted, _refusal = parse_request(ProcessingArchiveRequest, req.data)
-    if wanted is None:
-        return _invalid(req, "The request is not valid.")
+    wanted, _refusal = parse_request(ProcessingSourceRequest, req.data)
+    source = registry.SOURCES.get(wanted.source) if wanted is not None else None
+    if wanted is None or source is None or not source.is_id(wanted.id):
+        return _invalid(req, "The request names no item of a source PRKS knows.")
     library = _library(req)
     upload_key = single_header(req, IDEMPOTENCY_HEADER) or ""
     try:
         found = commands.uploaded(library.database, req.ctx, upload_key)
         if found is None:
-            with internet_archive.open_pdf(wanted.identifier, wanted.file) as (body, length):
+            with registry.take_pdf(source, wanted.id, wanted.file) as (body, saved_from):
                 found = commands.upload(
                     library.database, req.ctx, _storage(library), upload_key=upload_key, filename=wanted.file,
-                    body=body, content_length=length, max_bytes=MAX_PDF_BYTES)
-    except internet_archive.NotFree:
-        return _error(req, 409, "ARCHIVE_FILE_NOT_FREE", "The Internet Archive does not offer this PDF for download.")
-    except (internet_archive.Unavailable, DownloadBroken):
-        LOGGER.warning("processing_archive_download_failed")
-        return _archive_unavailable(req)
+                    body=body, content_length=body.length, max_bytes=MAX_PDF_BYTES, saved_from=saved_from)
+    except NotOffered:
+        return _error(req, 409, "SOURCE_FILE_NOT_OFFERED")
+    except Wait as wait:
+        return _error(req, 503, "SOURCE_BUSY", headers=retry_header(wait))
+    except (Unavailable, DownloadBroken):
+        LOGGER.warning("processing_source_download_failed source=%s", source.id)
+        return _error(req, 502, "SOURCE_UNAVAILABLE")
     except uploads.UploadRefused as exc:
-        return _archive_unavailable(req) if exc.code == uploads.INCOMPLETE else _error(req, _UPLOAD_STATUS[exc.code], exc.code)
+        return _error(req, 502, "SOURCE_UNAVAILABLE") if exc.code == uploads.INCOMPLETE \
+            else _error(req, _UPLOAD_STATUS[exc.code], exc.code)
     except malware_scan.MalwareRefused as exc:
         return _error(req, exc.status, exc.code, exc.message)
     except items.Refused as exc:
@@ -352,13 +364,10 @@ def from_archive(req: Request) -> Response:
         return _error(req, 409, "PROCESSING_OBJECT_MISSING")
     except ValueError as exc:
         return _invalid(req, str(exc))
-    LOGGER.info("processing_item_from_archive created=%s", safe_log_label("true" if found.created else "false"))
+    LOGGER.info("processing_item_from_source source=%s created=%s", source.id,
+                safe_log_label("true" if found.created else "false"))
     return json_response(req, 201 if found.created else 200,
                          {"item": found.item, "created": found.created, "duplicates": found.duplicates})
-
-
-def _archive_unavailable(req: Request) -> Response:
-    return _error(req, 502, "ARCHIVE_UNAVAILABLE", "The Internet Archive did not send the PDF. Nothing was saved.")
 
 
 # -- edit, delete, import -----------------------------------------------------------
@@ -395,6 +404,7 @@ def delete(req: Request) -> Response:
 def import_one(req: Request) -> Response:
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, imports, items
+    from backend.domain.sources import registry
 
     wanted, _refusal = parse_request(ProcessingItemImportRequest, req.data)
     if wanted is None:
@@ -408,6 +418,8 @@ def import_one(req: Request) -> Response:
             for one in wanted.new_people), wanted.work_id, tuple(wanted.page_item_ids))
     library = _library(req)
     try:
+        if (origin := wanted.saved_from) is not None:
+            chosen = replace(chosen, saved_from=registry.stated(origin.source, origin.id, origin.version, origin.rights))
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
     except items.Refused as exc:
         return _refused(req, exc)
@@ -431,8 +443,8 @@ def import_batch(req: Request) -> Response:
     ids = data.get("item_ids")
     if not isinstance(ids, list) or not ids or not all(isinstance(one, str) for one in ids):
         return _invalid(req, "item_ids must be a non-empty array of item ids.")
-    if len(ids) > MAX_BATCH:
-        return _invalid(req, f"At most {MAX_BATCH} items per import.")
+    if len(ids) > IMPORT_BATCH_MAX:
+        return _invalid(req, f"At most {IMPORT_BATCH_MAX} items per import.")
     library = _library(req)
     results = commands.import_many(library.database, req.ctx, _storage(library), ids)
     _drop_thumbnails(req, [one.item_id for one in results if one.ok])
@@ -485,7 +497,8 @@ ROUTES = (
          415: _refusal("Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start "
                        "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE)."),
          422: _refusal("The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded "
-                       "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE); "
+                       "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE), "
+                       "or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); "
                        "no item was registered."),
          503: _refusal("Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the "
                        "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered.")},
@@ -502,20 +515,20 @@ ROUTES = (
         description="The body is the file. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
                     "`Connection: close`. Duplicates by content are a warning only.")),
-    route("POST", FROM_ARCHIVE, from_archive, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
-        "takeArchivePdf", "Download one PDF of the Internet Archive into the queue", _TAG,
+    route("POST", FROM_SOURCE, from_source, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
+        "takeSourcePdf", "Download one PDF of an outside source into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
-         400: _refusal("A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR)."),
-         409: _refusal("The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was "
-                       "deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING)."),
+         400: _refusal("A bad Idempotency-Key, source, identifier or file name (VALIDATION_ERROR)."),
+         409: _refusal("The source does not offer this PDF for download (SOURCE_FILE_NOT_OFFERED), the key's "
+                       "item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
          415: _refusal("The file does not start with %PDF- (PROCESSING_NOT_A_PDF)."),
          422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
-         502: _refusal("The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE)."),
-         503: _refusal("Scanning is required and the file got no clean verdict; no item was registered "
-                       "(MALWARE_SCAN_INCOMPLETE).")},
-        request=body(ProcessingArchiveRequest),
+         502: _refusal("The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE)."),
+         503: _refusal("The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean "
+                       "verdict (MALWARE_SCAN_INCOMPLETE); no item was registered.")},
+        request=body(ProcessingSourceRequest),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True, description="As for an upload: send it again to repeat a download that failed."),),
         description="The answer comes when the whole file is stored, which can take minutes.")),
@@ -568,7 +581,8 @@ ROUTES = (
                        "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that "
                        "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
-                       "(PROCESSING_OBJECT_MISSING).")},
+                       "(PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside "
+                       "source (PROCESSING_NOT_A_PDF).")},
         request=body(ProcessingItemImportRequest, "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )
