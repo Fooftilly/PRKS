@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** "More files" in the Details of a source: what belongs to it beside its main file. */
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { deleteFile, FilesChanged, readFiles, renameFile, useAsMainFile, type MoreFile, type MoreFiles } from '../../api/more-files'
 import PrksButton from '../../components/PrksButton.vue'
@@ -16,6 +16,7 @@ import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
 import { becomesMain, closeFile, dropFile, heldFiles, mayBecomeMain, openFile, revealFile, putFiles, putRead, shownFile } from './files'
 import { factsOf, iconOf, madeOn, viewOf } from './kinds'
+import { dropUnchangedNames, nameDrafts, type NameDraft } from './names'
 
 const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
 
@@ -133,27 +134,25 @@ function download({ url, name }: MoreFile): void {
   link.click()
 }
 
-const renaming = ref('')
-const name = ref('')
+const draftOf = ({ asset_id: id }: MoreFile) => (canEdit.value ? nameDrafts.get(id) : undefined)
+onBeforeUnmount(() => dropUnchangedNames(props.workId))
 function startRename(file: MoreFile): void {
-  renaming.value = file.asset_id
-  name.value = file.name
+  nameDrafts.set(file.asset_id, { workId: props.workId, name: file.name, was: file.name })
   void nextTick(() => {
-    const field = document.getElementById(nameId) as HTMLInputElement | null
+    const field = document.getElementById(`${nameId}-${file.asset_id}`) as HTMLInputElement | null
     field?.focus()
     // The ending tells what the file is.
     field?.setSelectionRange(0, file.name.includes('.') ? file.name.lastIndexOf('.') : file.name.length)
   })
 }
-async function rename(): Promise<void> {
-  const [id, sent] = [renaming.value, name.value]
+async function rename({ asset_id: id }: MoreFile, draft: NameDraft): Promise<void> {
+  const sent = draft.name
   if (!sent.trim() || !(await change(() => renameFile(props.workId, id, sent, held.value!.changed), () => t('moreFiles.notSaved')))) return
   // What was typed during the request stays in the field.
-  if (renaming.value === id && name.value === sent) endRename()
+  if (nameDrafts.get(id) === draft && draft.name === sent) endRename(id)
 }
-function endRename(): void {
-  const id = renaming.value
-  renaming.value = ''
+function endRename(id: string): void {
+  nameDrafts.delete(id)
   void nextTick(() => focus(id))
 }
 
@@ -220,11 +219,11 @@ async function makeMain(file: MoreFile): Promise<void> {
     <p v-if="!files.length && !adding.length" class="meta-row more-files__none">{{ t('moreFiles.none') }}</p>
     <ul v-if="files.length" class="more-files__list">
       <li v-for="file in files" :key="file.asset_id" class="more-files__row" :class="{ 'more-files__row--open': file.asset_id === open }">
-        <form v-if="renaming === file.asset_id" class="more-files__form" @submit.prevent="rename" @keydown.esc.stop.prevent="endRename">
-          <input :id="nameId" v-model="name" class="prks-input" maxlength="250" :aria-label="t('moreFiles.name')">
+        <form v-if="draftOf(file)" class="more-files__form" @submit.prevent="rename(file, draftOf(file)!)" @keydown.esc.stop.prevent="endRename(file.asset_id)">
+          <input :id="`${nameId}-${file.asset_id}`" v-model="draftOf(file)!.name" class="prks-input" maxlength="250" :aria-label="t('moreFiles.name')">
           <span class="more-files__buttons">
-            <PrksButton size="sm" variant="primary" type="submit" :busy="busy" :disabled="!connected || !name.trim()">{{ t('common.action.save') }}</PrksButton>
-            <PrksButton size="sm" variant="ghost" @click="endRename">{{ t('common.action.cancel') }}</PrksButton>
+            <PrksButton size="sm" variant="primary" type="submit" :busy="busy" :disabled="!connected || !draftOf(file)!.name.trim()">{{ t('common.action.save') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" @click="endRename(file.asset_id)">{{ t('common.action.cancel') }}</PrksButton>
           </span>
         </form>
         <template v-else>
