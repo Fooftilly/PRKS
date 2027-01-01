@@ -153,7 +153,7 @@ On group detail, each subgroup opens directly. The member count moves focus to t
 - The pointer on a mark shows a line down the year and a card with year, type, status, title and age. “About” stands before an age that comes from years only. A click opens the file. A finger opens the card first, and the card opens the file.
 - Minus and plus change how many years fit; the drawing then scrolls to the side, and the names stay. Order: by birth, by first file, by name.
 - The drawing is hidden from screen readers and has no tab stop. **Show as table** has the same facts.
-- When PRKS cannot read the people and files again, the old timeline stays with a message and **Try again**.
+- When PRKS cannot read the people and files again, the old timeline stays with a message and **Try again**. A message also says how many linked people and files the lists on this device do not have yet.
 - **Not on the line** names each file and person whose date PRKS cannot read as a year.
 
 Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, and Edit group stands in the page header. The page has no Details panel. The line under the name shows the parent group as a link, or “Top-level group”; the way to the list is the back link. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.

@@ -22,8 +22,8 @@ afterEach(() => {
   delete window.prksPeopleAndWorks
 })
 
-async function open(people = ['P-1', 'P-2']) {
-  const wrapper = mount(PeopleTimeline, { props: { people }, attachTo: document.body })
+async function open(people = ['P-1', 'P-2'], works?: string[]) {
+  const wrapper = mount(PeopleTimeline, { props: { people, works }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -194,6 +194,46 @@ describe('PeopleTimeline', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('keeps the warning when an older read answers after the newest one failed', async () => {
+    let tell = (_event?: unknown) => {}
+    window.prksPeopleAndWorks = async () => records
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return () => {} } })
+    vi.useFakeTimers()
+    try {
+      const wrapper = await open()
+      let answer = (_: typeof records) => {}
+      window.prksPeopleAndWorks = () => new Promise((resolve) => { answer = resolve })
+      tell({ op: { entity_type: 'work' } })
+      await vi.runAllTimersAsync()
+      window.prksPeopleAndWorks = async () => null
+      tell({ op: { entity_type: 'work' } })
+      await vi.runAllTimersAsync()
+      answer(records)
+      await flushPromises()
+      expect(wrapper.text()).toContain('The timeline can be out of date.')
+      window.prksPeopleAndWorks = async () => records
+      await wrapper.get('[data-timeline-retry]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-timeline-retry]').exists()).toBe(false)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says how many people and files the lists of this device do not have', async () => {
+    window.prksPeopleAndWorks = async () => records
+    const wrapper = await open(['P-9'], ['W-9'])
+    expect(wrapper.get('[data-timeline-absent]').text()).toContain('2 people or files are not in the lists on this device yet')
+    expect(wrapper.text()).not.toContain('No person or file here has a date.')
+    const [person] = records.people
+    window.prksPeopleAndWorks = async () => ({ people: [{ ...person, id: 'P-9' }], works: [{ id: 'W-9', title: 'Late', year: '1990' }] })
+    await wrapper.get('[data-timeline-retry]').trigger('click')
+    await flushPromises()
+    expect([wrapper.find('[data-timeline-absent]').exists(), wrapper.findAll('.timeline__mark').length]).toEqual([false, 1])
+    wrapper.unmount()
   })
 
   it('says what is missing when nobody has a date', async () => {

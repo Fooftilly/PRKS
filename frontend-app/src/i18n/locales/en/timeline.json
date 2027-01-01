@@ -19,6 +19,8 @@
   "loading": "Loading the timeline…",
   "failed": "PRKS could not load the timeline.",
   "old": "PRKS could not read the people and files again. The timeline can be out of date.",
+  "absent_one": "{{count}} person or file is not in the lists on this device yet, so the timeline does not show its dates.",
+  "absent_other": "{{count}} people or files are not in the lists on this device yet, so the timeline does not show their dates.",
   "retry": "Try again",
   "empty": "No person or file here has a date. Add dates of birth and death, or the years of files, to see a timeline.",
   "noPerson": "Files without a linked person",

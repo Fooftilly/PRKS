@@ -4692,6 +4692,7 @@ export interface MessageParams {
   'tags.vocabulary.merged': never
   'tags.vocabulary.nameTaken': never
   'tags.vocabulary.pendingElsewhere': never
+  'timeline.absent': { count: number }
   'timeline.afterDeath': { name: string | number }
   'timeline.age': { count: number; name: string | number }
   'timeline.ageAround': { count: number; name: string | number }

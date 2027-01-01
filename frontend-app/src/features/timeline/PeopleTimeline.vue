@@ -35,11 +35,15 @@ const scroller = ref<HTMLElement | null>(null)
 
 const records = shallowRef<{ people: Record<string, unknown>[]; works: Record<string, unknown>[] } | null>(null)
 const failed = ref(false)
-/** The newest read that began, and the newest one that answered. */
-let [reading, answered] = [0, 0]
+/** The newest read that began, the newest one that answered, and the newest one that failed. */
+let [reading, answered, lost] = [0, 0, 0]
+const wanted = () => [...props.people.map((one) => `person ${one}`), ...(props.works ?? []).map((one) => `work ${one}`)]
+/** What the timeline wanted when the read of `records` began. */
+const asked = shallowRef<readonly string[]>([])
 
 async function read(): Promise<void> {
   const own = ++reading
+  const askedNow = wanted()
   failed.value = false
   let answer: typeof records.value = null
   try {
@@ -49,10 +53,15 @@ async function read(): Promise<void> {
   }
   if (answer && own > answered) {
     answered = own
-    failed.value = false
+    // The rows on the screen were of before the newer read, and so can these be.
+    failed.value = !!records.value && lost > own
     closeTip()
     records.value = answer
-  } else if (own === reading) failed.value = !answer
+    asked.value = askedNow
+  } else if (!answer) {
+    lost = Math.max(lost, own)
+    if (own === reading) failed.value = true
+  }
 }
 onMounted(read)
 useConnected(() => void read())
@@ -66,10 +75,17 @@ const stopHearing = window.prksSync?.subscribe?.((event) => {
   if (!op || op.entity_type === 'person' || op.entity_type === 'work') readSoon()
 })
 onBeforeUnmount(() => stopHearing?.())
-watch(() => [props.people, props.works ?? []].join(), () => {
+const held = computed(() => new Set([
+  ...(records.value?.people ?? []).map((row) => `person ${String(row.id)}`), ...(records.value?.works ?? []).map((row) => `work ${String(row.id)}`),
+]))
+watch(() => wanted().join(), () => {
   closeTip()
-  const held = records.value && new Set([...records.value.people, ...records.value.works].map((row) => String(row.id)))
-  if (!held || [...props.people, ...props.works ?? []].some((one) => !held.has(one))) void read()
+  if (!records.value || wanted().some((one) => !held.value.has(one))) void read()
+})
+/** The lists on this device can be older than the group or project, so they do not prove that somebody has no date. */
+const absent = computed(() => {
+  const now = new Set(wanted())
+  return asked.value.filter((one) => now.has(one) && !held.value.has(one)).length
 })
 
 const sort = ref<TimelineSort>('birth')
@@ -255,6 +271,10 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
       {{ t(records ? 'timeline.old' : 'timeline.failed') }}
       <PrksButton size="sm" data-timeline-retry @click="read">{{ t('timeline.retry') }}</PrksButton>
     </PrksInlineMessage>
+    <PrksInlineMessage v-else-if="absent" tone="warning" status data-timeline-absent>
+      {{ t('timeline.absent', { count: absent }) }}
+      <PrksButton size="sm" data-timeline-retry @click="read">{{ t('timeline.retry') }}</PrksButton>
+    </PrksInlineMessage>
     <PrksState v-else-if="!records" kind="loading" :message="t('timeline.loading')" />
     <template v-if="records">
       <div v-if="years" class="timeline__tools">
@@ -273,7 +293,7 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
           {{ table ? t('timeline.hideTable') : t('timeline.showTable') }}
         </PrksButton>
       </div>
-      <p v-else class="meta-row">{{ t('timeline.empty') }}</p>
+      <p v-else-if="!absent" class="meta-row">{{ t('timeline.empty') }}</p>
 
       <div
         v-if="years"
