@@ -14,6 +14,7 @@ they are, but only when they start as a JPEG, PNG or WebP.
 from __future__ import annotations
 
 import json
+import math
 import struct
 import threading
 import time
@@ -42,6 +43,8 @@ WHOLE = outbound.Service("IIIF whole picture", timeout_seconds=180, max_answer_b
 SMALL = (400, 800)
 _TILE = 512
 _TILE_MOST = 4096
+#: A library that gives only smaller pictures would be asked for thousands of them.
+_TILE_LEAST = 64
 _SIDE_MOST = 1_000_000
 _LEVELS_MOST = 32
 _KEPT_SIZES = 1024
@@ -65,6 +68,15 @@ class Picture:
 
 
 @dataclass(frozen=True)
+class Limits:
+    """The largest picture that a service makes, in pixels."""
+
+    width: int = _SIDE_MOST
+    height: int = _SIDE_MOST
+    area: int = _SIDE_MOST ** 2
+
+
+@dataclass(frozen=True)
 class Size:
     version: int
     width: int
@@ -77,6 +89,7 @@ class Size:
     any_size: bool
     #: The ready sizes that ``info.json`` lists, the smallest first.
     ready: tuple[tuple[int, int], ...] = ()
+    limits: Limits = Limits()
 
 
 def _failed(error: OSError) -> NoReturn:
@@ -146,6 +159,14 @@ def _halvings(width: int, height: int, tile: int) -> tuple[int, ...]:
     return tuple(scales)
 
 
+def _limits(said: dict[str, Any], version: int) -> Limits:
+    """The largest picture that the service makes. Version 2 says it beside the name of its profile."""
+    if version == 2:
+        said = {key: value for one in _list(said.get("profile")) for key, value in _dict(one).items()}
+    wide = _side(said.get("maxWidth")) or _SIDE_MOST
+    return Limits(wide, _side(said.get("maxHeight")) or wide, _side(said.get("maxArea"), _SIDE_MOST ** 2) or _SIDE_MOST ** 2)
+
+
 def read_info(info: object, version: int) -> Size:
     """What ``info.json`` says; :class:`Unavailable` when it is none."""
     said = _dict(info)
@@ -154,6 +175,7 @@ def read_info(info: object, version: int) -> Size:
         raise Unavailable
     profile = said.get("profile")
     level = str(_list(profile)[0] if _list(profile) else profile)
+    limits = _limits(said, version)
     any_size = not level.endswith(("level0", "level0.json", "#level0"))
     tiles = _dict(next(iter(_list(said.get("tiles"))), None))
     if version == 1:
@@ -162,13 +184,16 @@ def read_info(info: object, version: int) -> Size:
     high = tile if tiles.get("height") is None else _side(tiles.get("height"), _TILE_MOST)
     if any_size:
         # Parts of a size that the service has ready come faster.
-        tile = high = tile if tile == high and tile >= 128 else _TILE
+        most = min(limits.width, limits.height, math.isqrt(limits.area))
+        if most < min(_TILE_LEAST, width, height):
+            raise Unavailable
+        tile = high = tile if tile == high and 128 <= tile <= most else min(_TILE, most)
         scales = _halvings(width, height, tile)
     elif not (tile and high and (scales := _factors(tiles.get("scaleFactors")))):
         tile, high, scales = width, height, (1,)
     ready = sorted((wide, high) for wide, high in (
         (_side(_dict(one).get("width")), _side(_dict(one).get("height"))) for one in _list(said.get("sizes"))) if wide and high)
-    return Size(version, width, height, tile, high, scales, any_size, tuple(ready))
+    return Size(version, width, height, tile, high, scales, any_size, tuple(ready), limits)
 
 
 _sizes: "OrderedDict[str, tuple[float, Size]]" = OrderedDict()
@@ -234,9 +259,11 @@ def tile(picture: Picture, level: int, column: int, row: int) -> Optional[tuple[
     return None if url is None else _picture(url)
 
 
-def _fitting(width: int, height: int) -> tuple[int, int]:
+def _fitting(width: int, height: int, limits: Limits = Limits()) -> tuple[int, int]:
     share = min(1.0, SMALL[0] / width, SMALL[1] / height)
-    return max(1, round(width * share)), max(1, round(height * share))
+    share = min(share, limits.width / width, limits.height / height, math.sqrt(limits.area / (width * height)))
+    whole_number = round if limits == Limits() else math.floor
+    return max(1, whole_number(width * share)), max(1, whole_number(height * share))
 
 
 @dataclass(frozen=True)
@@ -322,7 +349,7 @@ def _small(picture: Picture, turn: int) -> Small:
     found = size(picture)
     ready = next((one for one in found.ready if one[0] >= SMALL[0] // 2), None)
     if found.any_size:
-        ready = _fitting(found.width, found.height)
+        ready = _fitting(found.width, found.height, found.limits)
     if ready is None or ready == asked:
         raise Unavailable
     return Small(*_picture(_address(picture.address, picture.version, "full", *ready)),
