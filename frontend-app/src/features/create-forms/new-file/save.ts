@@ -10,7 +10,7 @@ import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { ArchivePdf } from '../../../api/archive-item'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
-import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
+import { processingErrorMessage, uploadWasRefused, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
 /** `sound` and `film`: a sound file and a video of this device. `video`: one of a site. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
 export type SourceKind = 'pdf' | 'sound' | 'film' | 'pictures' | 'video' | 'archive' | 'reference' | 'paper'
@@ -419,10 +419,10 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     }
     if (isAbortError(error)) {
       if (stillOpening()) deps.setStatus(t('addSource.large.stopped'))
+      else if (takesLong) showMessage(t(sent > 1 ? 'addSource.large.stoppedPages' : 'addSource.large.stoppedFile', { file: pdf.name }))
       return
     }
-    const refused = error instanceof PrksApiError && !error.local &&
-      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'ARCHIVE_UNAVAILABLE', 'STORAGE_FULL'].includes(error.code ?? ''))
+    const refused = uploadWasRefused(error)
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: credited.length > 0 })
     if (!stillOpening()) {
@@ -439,7 +439,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     } else {
       deps.setStatus(PDF_UNCONFIRMED())
     }
-    const code = refused && error instanceof PrksApiError ? error.code : null
+    const code = refused ? error.code : null
     if (code === 'FOLDER_NOT_FOUND') {
       deps.setFieldError('folder', FOLDER_GONE())
       deps.focusField('folder')

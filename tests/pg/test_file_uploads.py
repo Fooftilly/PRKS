@@ -10,8 +10,10 @@ from typing import Any, Optional
 from unittest import mock
 
 from backend.db.errors import map_database_error
-from backend.domain.processing import uploads
-from backend.storage.objects import LocalFilesystemStorage, Space, StorageFull
+from backend.domain.identity import sessions
+from backend.domain.identity.request_context import RequestContext
+from backend.domain.processing import commands, uploads
+from backend.storage.objects import LocalFilesystemStorage, PartialGone, Space, StorageFull
 from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_pictures import BLUE, GREEN, picture
@@ -28,6 +30,11 @@ class PartsTestCase(ServerApiTestCase):
         small = mock.patch.object(uploads, "PART_BYTES", PART)
         small.start()
         self.addCleanup(small.stop)
+        limits = mock.patch.dict(os.environ)
+        limits.start()
+        self.addCleanup(limits.stop)
+        for name in ("PDF", "SOUND", "PICTURE"):
+            os.environ.pop(f"PRKS_MAX_{name}_BYTES", None)
         assert self.storage is not None
         self.pdfs_dir = self.storage.pdfs_dir
         self.before = set(os.listdir(self.pdfs_dir))
@@ -105,6 +112,45 @@ class PartsTests(PartsTestCase):
             self.assertEqual(self.refused(self.finish(key), 507)["code"], "STORAGE_FULL")
         self.assertEqual(self.received(), len(self.data))
         self.assertEqual(self.ok(self.finish(key), 201)["item"]["byte_size"], len(self.data))
+
+    def test_an_upload_waits_for_the_database_and_needs_no_second_copy(self) -> None:
+        for at in range(0, len(self.data), PART):
+            self.ok(self.part(at))
+        key = uuid.uuid4().hex
+        with mock.patch.object(uploads, "register", side_effect=ConnectionError("the database stopped")):
+            self.assertEqual(self.finish(key).status, 500)
+        self.assertEqual(self.received(), len(self.data))
+        with self.disk(free=0):
+            done = self.ok(self.finish(key), 201)
+        self.assertEqual(self.get(f"/api/processing-items/{done['item']['id']}/pdf").raw, self.data)
+        self.assertEqual(self.received(), 0)
+
+    def test_the_parts_belong_to_one_library(self) -> None:
+        whole = self.data[:PART]
+        self.ok(self.part(0, whole, size=PART))
+        other = self.library("Other")
+        self.join(self.owner, other, "owner")
+        new = self.db.command(lambda tx: sessions.create_session(tx, user_id=self.owner, library_id=other))
+        valid = sessions.resolve_session(self.db, new.token.reveal())
+        assert valid is not None
+        # One process serves one Library, so the other one is asked without HTTP.
+        there, storage = RequestContext.for_session(valid, epoch=self.library_epoch(other)), LocalFilesystemStorage(self.pdfs_dir)
+        self.assertEqual(commands.received(self.db, there, storage, "one").received, 0)
+        with self.assertRaises(PartialGone):
+            commands.add_part(self.db, there, storage, "one", offset=PART, size=2 * PART, length=PART,
+                              media_format=None, generation=MINE, takes="", read=lambda: whole)
+        with self.assertRaises(PartialGone):
+            commands.finish_parts(self.db, there, storage, "one", generation=MINE, upload_key=uuid.uuid4().hex,
+                                  filename="lecture.pdf", size=PART, folder_id="", media_format=None,
+                                  cache_dir="")
+        commands.drop_parts(self.db, there, storage, "one", MINE)
+        self.assertEqual(self.received(), PART)
+
+    def test_a_stop_while_the_file_is_saved_says_what_is_left(self) -> None:
+        self.ok(self.part(0))
+        with mock.patch.object(LocalFilesystemStorage, "drop_partial", return_value=False):
+            left = self.ok(self.send("DELETE", f"/api/file-uploads/one?generation={MINE}"))
+        self.assertEqual((left["received"], left["busy"]), (PART, True))
 
     def test_the_parts_belong_to_one_account(self) -> None:
         self.ok(self.part(0))

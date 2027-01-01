@@ -16,6 +16,7 @@ import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive, ref } from 'vue'
 import type { Look } from '../looks/looks'
 import {
+  uploadWasRefused,
   deleteProcessingItem,
   getProcessingItem,
   importProcessingItem,
@@ -345,7 +346,7 @@ export class ProcessingQueue {
    * A page read after every pending write has answered, and taken again when
    * a write starts or ends, or an upload of a closed page arrives, while it is in flight, so a read never paints over
    * a newer save, import, removal or upload. Null when writes kept overtaking
-   * it: what is painted already holds their answers.
+   * it: what is painted already holds the answers of this page's own writes.
    */
   private async freshPage(cursor: string | null): Promise<ProcessingItemPage | null> {
     for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
@@ -363,9 +364,13 @@ export class ProcessingQueue {
     if (more && !this.state.nextCursor) return
     this.state.loading = true
     const before = arrived.value
+    let again = more
     try {
       const page = await this.freshPage(more ? this.state.nextCursor : null)
-      if (!page) return
+      if (!page) {
+        again = true
+        return
+      }
       if (more) {
         const known = new Set(this.state.items.map((one) => one.id))
         this.state.items = [...this.state.items, ...page.items.filter((one) => !known.has(one.id))]
@@ -392,8 +397,8 @@ export class ProcessingQueue {
       this.state.loadError = errorText(error, LOAD_FAILURE)
     } finally {
       this.state.loading = false
-      // A next page does not list what arrived.
-      if (more && before !== arrived.value) void this.load()
+      // A next page does not list what arrived, and nothing that is painted does when uploads kept overtaking the read.
+      if (again && before !== arrived.value) void this.load()
     }
   }
 
@@ -452,7 +457,7 @@ export class ProcessingQueue {
         const reason = errorText(error, UPLOAD_FAILURE)
         Object.assign(note(), { state: 'failed', message: reason })
         // Nothing shows this row any more.
-        if (this.closed) showMessage(t('addSource.large.notAdded', { file: file.name, reason: reason() }))
+        if (this.closed) showMessage(uploadWasRefused(error) ? t('addSource.large.notAdded', { file: file.name, reason: reason() }) : t('addSource.large.unknown', { file: file.name }))
       } finally {
         this.state.uploading -= 1
       }
