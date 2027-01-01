@@ -161,11 +161,14 @@ WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.cont
 ORDER BY a.id COLLATE "C"
 LIMIT %(batch)s
 """
+# A row of a sound file joins several transcripts, so only the job, which has them apart, writes it.
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
 SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
     updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
+  AND EXISTS (SELECT 1 FROM prks.assets a
+              WHERE a.library_id = %(library_id)s AND a.id = asset_id AND a.kind = 'managed_file')
 """
 _TEXT_ORPHANS: LiteralString = """
 DELETE FROM derived.asset_text t

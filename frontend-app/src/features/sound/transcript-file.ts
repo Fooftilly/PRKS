@@ -23,11 +23,14 @@ function milliseconds(written: string): number | null {
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', nbsp: ' ', quot: '"', apos: "'", '#39': "'", lrm: '\u200e', rlm: '\u200f' }
 
-/** The words of a subtitle without its styles. A speaker (`<v Ana>`) stays as "Ana: ". */
+/**
+ * The words of a subtitle without its styles. A speaker (`<v Ana>`) stays as "Ana: ".
+ * No pattern goes over the next `<` or `{`, so a file of tags that never close is read in one pass.
+ */
 function words(subtitle: string): string {
   return subtitle
-    .replace(/<v(?:\.[^\s>]*)?\s+([^>]+)>/gi, (_, name: string) => `${name.trim()}: `)
-    .replace(/<\/?(?:b|i|u|s|c|v|ruby|rt|lang|font|span)(?:[\s.][^>]*)?>|<[\d:.]+>|\{\\[^}]*\}/gi, '')
+    .replace(/<v(?:\.[^\s<>]*)?\s([^<>]*)>/gi, (_, name: string) => (name.trim() ? `${name.trim()}: ` : ''))
+    .replace(/<\/?(?:b|i|u|s|c|v|ruby|rt|lang|font|span)(?:[\s.][^<>]*)?>|<[\d:.]+>|\{\\[^{}]*\}/gi, '')
     .replace(/&(#39|[a-z]+);/gi, (whole, name: string) => NAMED[name.toLowerCase()] ?? whole)
 }
 

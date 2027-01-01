@@ -96,6 +96,17 @@ class AlikeWorkTests(AlikeTestCase):
         link("Zec", "Author")
         self.assertEqual((found("Horvat"), found("Zec")), ([], ["Ana Zec"]))
 
+    def test_a_person_interviewed_in_another_library_is_never_matched(self) -> None:
+        other = self.other_actor().context
+        for ctx in (self.ctx, other):
+            work = self.work(ctx=ctx)
+            role_commands.add(self.db, ctx, people_fixtures.add_person(self.db, ctx, "Ana", "Horvat" if ctx is other else "Kos"),
+                              work, "Interviewee")
+        self.without_row_security()
+        probe = alike.Probe(title=_TITLE, author="Horvat")
+        self.assertEqual([one["author"] for one in alike.read(self.db, other, probe)], ["Ana Horvat"])
+        self.assertEqual(alike.read(self.db, self.ctx, probe), [])
+
     def test_parts_of_one_work_are_not_alike(self) -> None:
         self.work("A History of Philosophy, Part 1", author_text="Copleston", year="1946")
         self.assertEqual(self.find(title="A History of Philosophy, Part 2", author="Copleston", year="1946"), [])

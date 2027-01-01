@@ -329,6 +329,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     paper.onPaper ||
     thumbPage ||
     language ||
+    text(effective?.quote_permission).trim() ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value

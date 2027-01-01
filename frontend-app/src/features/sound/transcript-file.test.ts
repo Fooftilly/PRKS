@@ -66,6 +66,15 @@ describe('a transcript file', () => {
   })
 })
 
+it('reads tags that never close in one pass', async () => {
+  for (const open of ['<v ', '<v.a ', '<b ', '{\\', '<v' + ' '.repeat(50_000)]) {
+    const text = open.repeat(Math.ceil(50_000 / open.length))
+    const started = performance.now()
+    await readTranscriptFile(new File([`00:00:01,000 --> 00:00:02,000\n${text}a`], 'a.srt'))
+    expect(performance.now() - started).toBeLessThan(1000)
+  }
+})
+
 it('knows the language that a file name ends in', () => {
   expect(['talk.sr.vtt', 'talk.pt-br.srt', 'talk.srt', 'part.two.srt'].map(languageOf)).toEqual(['sr', 'pt-BR', undefined, undefined])
 })

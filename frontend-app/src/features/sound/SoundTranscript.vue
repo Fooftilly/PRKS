@@ -67,6 +67,8 @@ const unsaved = shallowRef<readonly Upload[]>([])
 
 /** The chosen file, until its words are read. */
 const opening = shallowRef<File | null>(null)
+/** A file is read or a change is sent: the next one waits. */
+const working = computed(() => busy.value || !!opening.value)
 
 const leave = useDetailEditLeave(null, () => unsaved.value.length > 0 || !!opening.value, () => t('sound.transcript.discard'))
 watch([unsaved, opening], leave.sync)
@@ -206,7 +208,7 @@ function choose(instead: TranscriptName | null): void {
 }
 async function picked(): Promise<void> {
   const file = picker.value?.files?.[0]
-  if (!file || busy.value || opening.value) return
+  if (!file || working.value) return
   const instead = replaced
   problem.value = null
   opening.value = file
@@ -283,19 +285,19 @@ async function undo(): Promise<void> {
     </div>
     <p v-if="deleted" class="sound-transcript__line" data-prks-edit>
       <span role="status">{{ t('sound.transcript.deleted', { name: deleted.name }) }}</span>
-      <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="working" @click="undo">{{ t('undo.action') }}</PrksButton>
     </p>
     <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">{{ problem() }}</p>
     <p v-for="one in unsaved.filter(({ failed }) => failed)" :key="`${one.id} ${one.revision}`" class="sound-transcript__line" data-prks-edit data-transcript-unsaved>
       <span>{{ t('sound.transcript.waits', { name: one.name }) }}</span>
-      <PrksButton size="sm" :disabled="busy" @click="send(one)">{{ t('common.action.retry') }}</PrksButton>
-      <PrksButton size="sm" variant="ghost" :disabled="busy" @click="discard(one)">{{ t('sound.transcript.discardFile') }}</PrksButton>
+      <PrksButton size="sm" :disabled="working" @click="send(one)">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" :disabled="working" @click="discard(one)">{{ t('sound.transcript.discardFile') }}</PrksButton>
     </p>
     <div class="sound-transcript__actions" data-prks-edit>
-      <PrksButton size="sm" icon="plus" data-transcript-add :busy="busy" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
+      <PrksButton size="sm" icon="plus" data-transcript-add :busy="working" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
       <template v-if="shown">
-        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
-        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="working || !cues.length" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="working || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
       </template>
       <span v-if="busy" class="prks-sr-only" role="status">{{ t('sound.transcript.saving') }}</span>
       <input ref="picker" class="hidden" type="file" accept=".srt,.vtt,.txt,.md,text/plain,text/vtt" :aria-label="t('sound.transcript.add')" @change="picked">

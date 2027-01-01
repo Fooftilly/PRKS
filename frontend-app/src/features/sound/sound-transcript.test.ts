@@ -1,6 +1,6 @@
 import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, reactive } from 'vue'
+import { defineComponent, h, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Recording, TranscriptCue, TranscriptName } from '../../api/recordings'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
@@ -62,8 +62,8 @@ async function pick(page: Page, name: string, content: string) {
   const picker = page.get('input[type="file"]').element as HTMLInputElement
   Object.defineProperty(picker, 'files', { configurable: true, value: [new File([content], name)] })
   picker.dispatchEvent(new Event('change'))
+  await nextTick()
   await vi.waitFor(() => expect(page.findAll('[aria-busy="true"]')).toHaveLength(0))
-  await new Promise((done) => setTimeout(done, 5))
   await flushPromises()
 }
 
@@ -110,6 +110,28 @@ describe('the transcript of a recording', () => {
     expect(requests[0]!.id).toMatch(/^TR-[0-9A-F]{32}$/)
     expect(texts(page)).toEqual(['Hello'])
     expect(document.activeElement?.textContent).toContain('Add another')
+  })
+
+  it('makes no other change while it reads a file', async () => {
+    const page = await show()
+    let done: (bytes: ArrayBuffer) => void = () => {}
+    vi.spyOn(File.prototype, 'arrayBuffer').mockReturnValueOnce(new Promise((resolve) => { done = resolve }))
+    const picking = pick(page, 'new.txt', 'New')
+    await flushPromises()
+    await press(page, 'Delete')
+    expect(requests.map(({ method }) => method)).toEqual(['GET'])
+    done(new TextEncoder().encode('New').buffer as ArrayBuffer)
+    await picking
+    expect(requests.map(({ method }) => method)).toEqual(['GET', 'PUT'])
+  })
+
+  it('takes no answer that it cannot read', async () => {
+    refuse = () => json({ id: 'TR-A', name: 'talk.srt', revision: 1 })
+    const page = await show()
+    expect(page.text()).toContain('PRKS answered in')
+    refuse = () => json({ error: 'x', code: 'TRANSCRIPT_CHANGED', recording: { changed: 1 } }, 409)
+    await pick(page, 'new.txt', 'New')
+    expect(page.findAll('button').some((one) => one.text() === 'Retry')).toBe(true)
   })
 
   it('tells why it did not take a file, and sends nothing', async () => {
