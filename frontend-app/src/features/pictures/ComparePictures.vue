@@ -46,10 +46,11 @@ interface Side {
 const sides = files.map(({ page, pages }) => shallowReactive<Side>({
   page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), zoom: 0, view: null, size: null, matrix: null, problem: null, wanted: null, asked: new AbortController(),
 })) as [Side, Side]
+const shows = (side: Which) => !!sides[side].matrix && !sides[side].problem
 /** The side that the buttons for both are about: `side`, unless only the other one shows its picture. */
 const shownSide = (side: Which): Which => {
   const other = side ? 0 : 1
-  return sides[side].problem && !sides[other].problem ? other : side
+  return !shows(side) && shows(other) ? other : side
 }
 const percent = computed(() => {
   const { zoom } = sides[shownSide(0)]
@@ -87,10 +88,13 @@ function lead(side: Which): void {
   leader = side
 }
 
-function startFit(): void {
+function dropPoints(): void {
   points[0] = []
   points[1] = []
   kept = [[], []]
+  tooNear.value = false
+}
+function startFit(): void {
   const [first, second] = sides
   if (first.size && second.size) fit.value = inside({ ...first.size, turn: pageOf(0).turn }, { ...second.size, turn: pageOf(1).turn })
 }
@@ -101,7 +105,7 @@ function straighten(side: Which): void {
   if (matrix && Math.cos(Math.atan2(matrix.b, matrix.a) - turn * Math.PI / 180) < 1 - 1e-9) view?.turn(turn)
 }
 
-async function show(side: Which): Promise<void> {
+async function show(side: Which, again = false): Promise<void> {
   const own = sides[side]
   own.asked.abort()
   own.asked = new AbortController()
@@ -110,6 +114,7 @@ async function show(side: Which): Promise<void> {
   own.page = page.asset_id
   Object.assign(own, { matrix: null, size: null, problem: null })
   fit.value = null
+  if (!again) dropPoints()
   try {
     const size = await pictureSize(page.asset_id, signal, atLibrary(page))
     if (signal.aborted) return
@@ -149,7 +154,7 @@ async function show(side: Which): Promise<void> {
 /** Asks again for what did not come. A picture that already opened keeps how the two lie on each other. */
 function retry(side: Which): void {
   const own = sides[side]
-  if (!own.view || !own.size) return void show(side)
+  if (!own.view || !own.size) return void show(side, true)
   const page = pageOf(side)
   Object.assign(own, { matrix: null, problem: null })
   leader = side ? 0 : 1
@@ -198,7 +203,7 @@ const points = reactive<[Point[], Point[]]>([[], []])
 /** What the points were when the user began to set them. */
 let kept: [Point[], Point[]] = [[], []]
 let shownAs: 'slider' | 'beside' = 'slider'
-const complete = computed(() => points.every((own) => own.length === 2))
+const complete = computed(() => SIDES.every((side) => shows(side) && points[side].length === 2))
 const pins = (side: Which) => {
   const { matrix, size } = sides[side]
   return matrix && size ? points[side].map(({ x, y }) => onScreen(matrix, { x: x / size.width, y: y / size.height })) : []
@@ -251,6 +256,7 @@ function cancelAligning(): void {
   endAligning()
 }
 function resetFit(): void {
+  dropPoints()
   startFit()
   endAligning()
 }

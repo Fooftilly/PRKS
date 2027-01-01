@@ -68,43 +68,46 @@ export function drawnCover(title: string, type: string | null | undefined): Draw
 }
 
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-const split = (text: string): string[] => Array.from(letters.segment(text), (part) => part.segment)
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u
 /** Broad letters of an alphabet, then its capitals. */
 const BROAD = /[MWmw@%—…ЖМШЩЮФЫЉЊжмшщюфыљњ]/u
 const CAPITAL = /\p{Lu}/u
 const widthOf = (letter: string): number => (WIDE.test(letter) ? 1.8 : BROAD.test(letter) ? 1.75 : CAPITAL.test(letter) ? 1.3 : 1)
-const width = (text: string): number => split(text).reduce((sum, letter) => sum + widthOf(letter), 0)
 
-/** The longest start of `text` that is not wider than `room`. */
+/** The longest start of `text` that is not wider than `room`. A title can have 64 KiB, so nothing reads the rest. */
 function start(text: string, room: number): string {
-  let taken = ''
-  for (const letter of split(text)) {
-    if (width(taken + letter) > room) break
-    taken += letter
+  let wide = 0
+  for (const { segment, index } of letters.segment(text)) {
+    wide += widthOf(segment)
+    if (wide > room) return text.slice(0, index)
   }
-  return taken
+  return text
 }
+const fits = (text: string, room: number): boolean => start(text, room).length === text.length
 
 export function shorten(text: string, room: number): string {
-  return width(text) <= room ? text : `${start(text, room - 1).replace(/[\s,;:.]+$/, '')}…`
+  return fits(text, room) ? text : `${start(text, room - 1).replace(/[\s,;:.]+$/, '')}…`
 }
 
-/** The author and the year. A long name becomes shorter, so that the year stays. */
-export function creditLine(credit: string, year: string, room = 21): string {
-  return joinFacts([shorten(credit, year ? room - width(` · ${year}`) : room), year])
+/** The author and the year. A long name becomes shorter, so that the year stays. A long year has lines of its own. */
+export function creditLines(credit: string, year: string, room = 21): string[] {
+  if (!fits(year, room - 8)) return [...(credit ? [shorten(credit, room)] : []), ...titleLines(year, room)]
+  const taken = Array.from(letters.segment(year && ` · ${year}`)).reduce((sum, { segment }) => sum + widthOf(segment), 0)
+  return [joinFacts([shorten(credit, room - taken), year])].filter(Boolean)
 }
 
 /** The title in lines of about `room` letters. A longer word continues on the next line. */
 export function titleLines(title: string, room = 15, most = 4): string[] {
   const lines: string[] = []
-  for (let word of title.trim().split(/\s+/)) {
+  // A letter is at least 1 wide, so the lines and the one after them end before this.
+  const words = start(title.trim().replace(/\s+/g, ' '), 2 * (most + 1) * (room + 1))
+  for (let word of words.split(' ')) {
     const last = lines.at(-1)
-    if (last !== undefined && width(`${last} ${word}`) <= room) {
+    if (last !== undefined && fits(`${last} ${word}`, room)) {
       lines[lines.length - 1] = `${last} ${word}`
       continue
     }
-    while (width(word) > room && lines.length <= most) {
+    while (!fits(word, room) && lines.length <= most) {
       const plain = WIDE.test(word)
       const part = start(word, plain ? room : room - 1)
       lines.push(plain ? part : `${part}-`)

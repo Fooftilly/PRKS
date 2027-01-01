@@ -93,7 +93,7 @@ function open(id: string): void {
 }
 function turnTo(id: string): void {
   if (closed || id === current.value) return
-  wanted = null
+  dropView()
   current.value = id
   matrix.value = null
   stood = at.value
@@ -104,7 +104,7 @@ function step(by: number): void {
   if (next) open(next.asset_id)
 }
 function showPlace(place: PagePlace | TourPlace): void {
-  comparing.value = null
+  stopComparing()
   if (place.kind === 'tour') {
     const tour = tours.find(place.tour)
     if (tour) return startTour(tour)
@@ -229,6 +229,12 @@ const panel = ref(written.value)
 const panelId = newDomId()
 /** The part that a picture shows as soon as it stands in the pane. */
 let wanted: { readonly on: string; readonly box: Box; readonly fills: boolean } | null = null
+/** Counts the parts of a page that were asked for, so that an older one never comes after a newer one. */
+let viewsAsked = 0
+function dropView(): void {
+  wanted = null
+  viewsAsked += 1
+}
 /** Where the library found the words. */
 const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
@@ -276,14 +282,16 @@ function placed(next: Matrix): void {
   if (!wanted) return
   const { on, box, fills } = wanted
   wanted = null
+  const mine = viewsAsked
   // The viewer is still at work on the picture that it opened.
   requestAnimationFrame(() => {
-    if (current.value !== on) return
+    if (current.value !== on || mine !== viewsAsked) return
     if (fills) view.value?.fill(box, true)
     else view.value?.show(box)
   })
 }
 function showBox(box: Box): void {
+  dropView()
   if (matrix.value) view.value?.show(box)
   else wanted = { on: current.value, box, fills: false }
 }
@@ -346,6 +354,7 @@ function showStep({ steps }: PictureTour, at: number): void {
   foundBox.value = null
   const [left, top, right, bottom] = box as [number, number, number, number]
   const part = { left, top, right, bottom }
+  dropView()
   if (matrix.value) view.value?.fill(part)
   else wanted = { on: current.value, box: part, fills: true }
 }
@@ -358,9 +367,10 @@ function partOfStep(): typeof wanted {
 /** Each start gives a new card, which takes the focus. */
 const run = ref(0)
 function startTour(tour: PictureTour): void {
+  stopComparing()
   if (!tour.steps.length) {
     endTour()
-    wanted = null
+    dropView()
     tours.opened.value = tour.id
     panel.value = true
     return
@@ -392,6 +402,7 @@ function endTour(): void {
   const now = tours.running.value
   if (!now) return
   tours.running.value = null
+  dropView()
   if (hidPanel) panel.value = true
   hidPanel = false
 }
@@ -559,10 +570,18 @@ function onDrop(event: DragEvent): void {
 const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
 /** The number of the page on each side of the comparison. */
 const compared = shallowRef<readonly [number, number]>([1, 1])
+/** Counts the choices. An answer for an older one opens nothing. */
+let choice = 0
+function stopComparing(): void {
+  choice += 1
+  comparing.value = null
+}
 async function compare(): Promise<void> {
+  const mine = ++choice
+  const superseded = () => closed || mine !== choice
   const own = () => ({ workId: props.workId, title: props.title, pages, page: current.value })
-  const other = await pickComparison(props.workId, own, () => closed)
-  if (closed || !other) return
+  const other = await pickComparison(props.workId, own, superseded)
+  if (superseded() || !other) return
   endTour()
   marking.cancel()
   comparing.value = [own(), other]
@@ -575,7 +594,7 @@ function showBeside({ pages: of }: ComparedFile, place: PagePlace): void {
   if (!region) sayGone(place, of)
 }
 function endComparing(): void {
-  comparing.value = null
+  stopComparing()
   void nextTick(() => menuButton.value?.$el.focus())
 }
 
@@ -660,7 +679,7 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
-    <ComparePictures v-if="comparing" ref="comparison" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
+    <ComparePictures v-if="comparing" :key="`${comparing[1].workId} ${comparing[1].page}`" ref="comparison" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
     <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">

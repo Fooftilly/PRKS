@@ -30,19 +30,22 @@ const kept = (part: number) => Number(part.toFixed(5))
 const same = (one: TourStep, other: TourStep) =>
   one.asset_id === other.asset_id && one.title === other.title && one.note === other.note && one.box.join() === other.box.join()
 
-/** A step among the equal ones of its tour: how many there were besides it, and how many of them before it. */
-interface KnownStep { readonly step: TourStep; readonly others: number; readonly rank: number }
+const equalTo = (step: TourStep, list: readonly TourStep[]) => list.flatMap((one, place) => (same(one, step) ? [place] : []))
 
-function known(step: TourStep, steps: readonly TourStep[], at: number): KnownStep {
-  const equal = steps.flatMap((one, place) => (place !== at && same(one, step) ? [place] : []))
-  return { step: { ...step }, others: equal.length, rank: at < 0 ? equal.length : equal.filter((place) => place < at).length }
+/** A step and the list in which it stood. */
+interface KnownStep { readonly at: number; readonly steps: readonly TourStep[] }
+
+const known = (steps: readonly TourStep[], at: number): KnownStep => ({ at, steps: [...steps] })
+
+function placeOf({ at, steps: before }: KnownStep, steps: readonly TourStep[]): number {
+  if (steps.length === before.length && steps.every((one, place) => same(one, before[place]!))) return at
+  const now = equalTo(before[at]!, steps)
+  // In a changed list nobody can tell equal steps from each other.
+  return now.length === 1 && equalTo(before[at]!, before).length === 1 ? now[0]! : -1
 }
 
-function placeOf({ step, others, rank }: KnownStep, steps: readonly TourStep[]): number {
-  const equal = steps.flatMap((one, at) => (same(step, one) ? [at] : []))
-  // With fewer than before, nobody can tell which of the equal steps is gone.
-  return equal.length > others ? equal[rank]! : -1
-}
+/** With fewer equal steps than in the list that was sent, the server does not have it. */
+const mayBeIn = (steps: readonly TourStep[]) => ({ at, steps: sent }: KnownStep) => equalTo(sent[at]!, steps).length >= equalTo(sent[at]!, sent).length
 
 /** The tours of a file, and one form for the title of a tour or for a step. */
 export function useTours(workId: string, tours: PictureTours) {
@@ -117,7 +120,7 @@ export function useTours(workId: string, tours: PictureTours) {
     const step = tour.steps[at]!
     if (!(await leaves())) return false
     const { title, note } = step
-    openForm({ kind: 'step', tour: tour.id, title, note, view: step, step: known(step, tour.steps, at) })
+    openForm({ kind: 'step', tour: tour.id, title, note, view: step, step: known(tour.steps, at) })
     return true
   }
   async function addStep(tour: PictureTour, view: TourView): Promise<boolean> {
@@ -163,7 +166,8 @@ export function useTours(workId: string, tours: PictureTours) {
   }
   /** Where the step of the form stands now: another pane or member can have moved it. */
   function placeOfStep(steps: readonly TourStep[]): number {
-    return [...edit.sent, ...(edit.step ? [edit.step] : [])].map((one) => placeOf(one, steps)).find((at) => at >= 0) ?? -1
+    const places = new Set([...edit.sent, ...(edit.step ? [edit.step] : [])].map((one) => placeOf(one, steps)).filter((at) => at >= 0))
+    return places.size === 1 ? [...places][0]! : -1
   }
   /** The step whose place the form takes in the list, or -1 for a new one. */
   const formAt = computed(() => (edit.kind === 'step' ? placeOfStep(find(edit.tour)?.steps ?? []) : -1))
@@ -171,17 +175,19 @@ export function useTours(workId: string, tours: PictureTours) {
     const tour = find(edit.tour)
     if (!tour || !edit.view) return false
     const at = formAt.value
-    if (at < 0 && edit.step) {
+    if (at < 0 && (edit.step || edit.sent.some(mayBeIn(tour.steps)))) {
       edit.step = null
+      edit.sent = []
       problem.value = () => t('pictures.tour.stepGone')
       return false
     }
     const step = { asset_id: edit.view.asset_id, box: edit.view.box.map(kept) as TourStep['box'], title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
     const { sent } = edit
-    sent.unshift(known(step, tour.steps, at))
-    if (await put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })) return true
+    const steps = at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one))
+    sent.push(known(steps, at < 0 ? tour.steps.length : at))
+    if (await put(tour, { steps })) return true
     // An equal step in the list is then the one of somebody else.
-    if (failed === 'refused') sent.shift()
+    if (failed === 'refused') sent.pop()
     return false
   }
   async function submit(): Promise<boolean> {
@@ -196,14 +202,17 @@ export function useTours(workId: string, tours: PictureTours) {
 
   const move = (tour: PictureTour, from: number, to: number) => put(tour, { steps: moved(tour.steps, from, to) })
   async function removeStep(tour: PictureTour, at: number): Promise<boolean> {
-    const step = known(tour.steps[at]!, tour.steps, at)
+    const step = known(tour.steps, at)
     const confirmed = await window.prksConfirmDestructive?.({
       title: t('pictures.tour.deleteStepTitle', { number: at + 1 }), message: t('pictures.tour.deleteStepMessage'), confirmLabel: t('pictures.tour.deleteStep'),
     })
     if (!confirmed) return false
     const now = find(tour.id)
-    const there = now ? placeOf(step, now.steps) : -1
-    return there < 0 || put(now!, { steps: now!.steps.filter((_, place) => place !== there) })
+    if (!now) return true
+    const there = placeOf(step, now.steps)
+    if (there >= 0) return put(now, { steps: now.steps.filter((_, place) => place !== there) })
+    problem.value = () => t('pictures.tour.stepUnclear')
+    return false
   }
   async function remove(tour: PictureTour): Promise<boolean> {
     const confirmed = await window.prksConfirmDestructive?.({

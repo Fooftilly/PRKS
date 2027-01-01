@@ -9189,21 +9189,26 @@ export interface components {
             /** Height */
             height: number;
             /**
-             * Levels
-             * @description Level 0 has the full size, and each next one half of it, rounded up.
-             */
-            levels: number;
-            /**
              * Place
              * @description Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
              * @enum {string}
              */
             place: "none" | "held" | "unknown";
             /**
+             * Scales
+             * @description How many times smaller than the full size each level is, from level 0 on. Each side is rounded up.
+             */
+            scales: number[];
+            /**
              * Tile
-             * @description The width and height of a tile. The last one of a row or column can be smaller.
+             * @description The width of a tile. The last one of a row can be smaller.
              */
             tile: number;
+            /**
+             * Tile Height
+             * @description The height of a tile. The last one of a column can be smaller.
+             */
+            tile_height: number;
             /**
              * Width
              * @description Pixels, with the picture upright and before the turn of its page.
@@ -18552,7 +18557,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nothing of this generation is left. */
+            /** @description Nothing of this generation is left, or with ``busy`` another request works on the upload, so the parts stay. Nobody continues them, and they go by themselves after 24 hours. */
             200: {
                 headers: {
                     [name: string]: unknown;

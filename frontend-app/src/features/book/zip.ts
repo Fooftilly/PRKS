@@ -1,3 +1,5 @@
+import { crc32 } from '../../domain/crc32'
+
 /** Reads single entries of a ZIP archive that stays in a Blob: a book of 200 MB does not go into memory whole. */
 
 export type BookFault = 'damaged' | 'protected'
@@ -12,6 +14,7 @@ interface Entry {
   readonly method: number
   readonly packed: number
   readonly size: number
+  readonly crc: number
   readonly at: number
 }
 
@@ -51,6 +54,7 @@ export class Zip {
       if (next > list.byteLength) throw new BookProblem('damaged')
       entries.set(names.decode(new Uint8Array(list.buffer, row + CENTRAL_SIZE, nameSize)), {
         method: list.getUint16(row + 10, true),
+        crc: list.getUint32(row + 16, true),
         packed: list.getUint32(row + 20, true),
         size: list.getUint32(row + 24, true),
         at: list.getUint32(row + 42, true),
@@ -64,12 +68,12 @@ export class Zip {
     return this.entries.has(name)
   }
 
-  /** The size that the archive names. It is only good for a guess. */
+  /** The size that the archive names. An entry of another size is damaged. */
   sizeOf(name: string): number {
     return this.entries.get(name)?.size ?? 0
   }
 
-  /** One entry. What inflates to more than `most` bytes is damaged, whatever size the archive names. */
+  /** One entry, when it has the size and the checksum that the archive names: a damaged one can still inflate to other words. */
   async bytes(name: string, most: number): Promise<Uint8Array<ArrayBuffer>> {
     const entry = this.entries.get(name)
     if (!entry || entry.size > most || entry.packed > most) throw new BookProblem('damaged')
@@ -78,9 +82,10 @@ export class Zip {
     const start = entry.at + LOCAL_SIZE + head.getUint16(26, true) + head.getUint16(28, true)
     const packed = this.file.slice(start, start + entry.packed)
     if (packed.size !== entry.packed) throw new BookProblem('damaged')
-    if (entry.method === 0) return new Uint8Array(await packed.arrayBuffer())
-    if (entry.method !== 8) throw new BookProblem('damaged')
-    return inflate(packed, most)
+    if (entry.method !== 0 && entry.method !== 8) throw new BookProblem('damaged')
+    const read = entry.method === 0 ? new Uint8Array(await packed.arrayBuffer()) : await inflate(packed, entry.size)
+    if (read.length !== entry.size || crc32(read) !== entry.crc) throw new BookProblem('damaged')
+    return read
   }
 }
 

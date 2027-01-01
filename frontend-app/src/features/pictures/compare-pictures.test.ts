@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     const [path = ''] = String(url).split('?')
     if (down && path.includes(down)) throw new TypeError('offline')
-    if (path.endsWith('/picture')) return json({ width: 100, height: 200, tile: 512, levels: 1, frames: 1, place: 'none', has_copy: false })
+    if (path.endsWith('/picture')) return json({ width: 100, height: 200, tile: 512, tile_height: 512, scales: [1], frames: 1, place: 'none', has_copy: false })
     return json(works[path.split('/').at(-1)!] ?? { transcriptions: [] })
   })
 })
@@ -148,6 +148,38 @@ describe('two pictures that are compared', () => {
     only.on.zoomed(0.5)
     await press(pane, '[data-compare-in]')
     expect([views.length, only.zoomBy.mock.calls, pane.get('[data-compare-zoom]').text()]).toEqual([1, [[1.4]], '50%'])
+  })
+
+  it('zoom with the buttons while the first one is still on its way', async () => {
+    const late = new Promise<Response>(() => {})
+    const ask = fetch
+    vi.stubGlobal('fetch', (url: string) => (String(url).includes('/A/') ? late : ask(url)))
+    const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { workId: 'W-1', title: 'Chart', pages: [page('A')], page: 'A' }, second: { workId: 'W-2', title: 'Plan', pages: [page('X')], page: 'X' } } })
+    await flushPromises()
+    views[0]!.on.zoomed(0.5)
+    views[0]!.on.placed(at(1))
+    await press(pane, '[data-compare-in]')
+    expect([views.length, views[0]!.zoomBy.mock.calls, pane.get('[data-compare-zoom]').text()]).toEqual([1, [[1.4]], '50%'])
+  })
+
+  it('forget the points when another page comes', async () => {
+    const pane = await open()
+    await press(pane, '[data-align]')
+    views[0]!.on.placed(at(1))
+    views[1]!.on.placed(at(1))
+    for (const view of views) for (const x of [10, 60]) view.on.clicked({ x, y: 20 })
+    await flushPromises()
+    const use = () => pane.get('[data-align-use]').attributes('disabled') === undefined
+    expect(use()).toBe(true)
+    down = '/Y/'
+    await press(pane, '[data-compare-next]')
+    expect([use(), pane.get('[data-align-points]').text()]).toEqual([false, 'Points: 0 of 2 in the first picture, 0 of 2 in the second.'])
+    // What the user sets on the other half meanwhile stays when the page comes.
+    views[0]!.on.clicked({ x: 10, y: 20 })
+    down = ''
+    await press(pane, '.compare__problem button')
+    await flushPromises()
+    expect(pane.get('[data-align-points]').text()).toContain('1 of 2 in the first picture')
   })
 
   it('show the line where the user puts it', async () => {
@@ -370,6 +402,39 @@ describe('the choice of the other picture', () => {
       await new Promise((resolve) => { setTimeout(resolve) })
     }
     expect([say.mock.calls, pick.mock.calls]).toEqual([[], []])
+  })
+
+  it('opens the choice that came last, and none after a link of the file', async () => {
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: ['W-Y', 'W-Z'].map((id) => ({ id, title: id, source_kind: 'pictures' })) }))
+    const answers: Record<string, () => void> = {}
+    vi.stubGlobal('prksRecordPreview', (_kind: string, id: string) => new Promise((resolve) => { answers[id] = () => { resolve({ record: { id, pictures: [page(id)] }, gone: false }) } }))
+    let next = 'W-Y'
+    vi.stubGlobal('prksOpenResearchPicker', (options: { onPick: (id: string, type: string) => void }) => { options.onPick(next, 'work') })
+    const pane = await menu(['1'])
+    const again = async (id: string) => {
+      next = id
+      await press(pane, '[data-page-menu]')
+      document.querySelector<HTMLElement>('[data-page-action="compare"]')!.click()
+      await vi.waitFor(() => { expect(answers[id]).toBeDefined() })
+    }
+    await vi.waitFor(() => { expect(answers['W-Y']).toBeDefined() })
+    await again('W-Z')
+    answers['W-Z']!()
+    await flushPromises()
+    answers['W-Y']!()
+    await flushPromises()
+    expect(pane.findAll('.compare__title').map((one) => one.text())).toEqual([expect.any(String), 'W-Z'])
+    await press(pane, '[data-compare-end]')
+    delete answers['W-Y']
+    await again('W-Y')
+    putInTab(pane.element, 'W-1')
+    const link = document.createElement('a')
+    link.setAttribute('href', '#/works/W-1')
+    link.dataset.prksPlace = 'page=1'
+    expect(followPlaceLink(link, 't')).toBe('shown')
+    answers['W-Y']!()
+    await flushPromises()
+    expect(pane.find('[data-compare]').exists()).toBe(false)
   })
 
   it('says so when this device does not have the other file', async () => {
