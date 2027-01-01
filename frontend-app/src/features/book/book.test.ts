@@ -129,9 +129,24 @@ describe('openSection', () => {
   })
 
   it.each([
+    ['<mfrac><menclose notation="box"><mi>x</mi><mn>1</mn></menclose><mn>2</mn></mfrac>', '<mfrac><mrow><mi>x</mi><mn>1</mn></mrow><mn>2</mn></mfrac>', 'x12'],
+    ['<mi>f</mi><mfenced><mi>x</mi><mi>y</mi></mfenced>', '<mi>f</mi><mrow><mo>(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo>)</mo></mrow>', 'fxy'],
+    ['<mfenced open="[" close="" separators="; |"><mn>1</mn><mn>2</mn><mn>3</mn><mn>4</mn></mfenced>', '<mrow><mo>[</mo><mn>1</mn><mo>;</mo><mn>2</mn><mo>|</mo><mn>3</mn><mo>|</mo><mn>4</mn></mrow>', '1234'],
+    ['<mfenced separators=""><mi>x</mi><mi>y</mi></mfenced>', '<mrow><mo>(</mo><mi>x</mi><mi>y</mi><mo>)</mo></mrow>', 'xy'],
+    ['<mtable><mlabeledtr><mtd><mn>7</mn></mtd><mtd><mi>x</mi></mtd></mlabeledtr></mtable>', '<mtable><mtr><mtd><mn>7</mn></mtd><mtd><mi>x</mi></mtd></mtr></mtable>', '7x'],
+    ['<semantics><mi>x</mi><annotation-xml><menclose><mi>z</mi></menclose></annotation-xml></semantics>', '<mi>x</mi>', 'x'],
+    ['<apply><plus/><ci>a</ci><ci>b</ci></apply>', '', ''],
+  ])('shows what stands in parts of a formula that browsers do not know: %s', async (formula, shown, text) => {
+    const { section } = await sectionOf(`<p><math xmlns="http://www.w3.org/1998/Math/MathML">${formula}</math></p>`)
+    expect(section.shown.querySelector('math')!.innerHTML.replaceAll(' xmlns="http://www.w3.org/1998/Math/MathML"', '')).toBe(shown)
+    expect(section.text.trim()).toBe(text)
+  })
+
+  it.each([
     ['plain', ONE],
     ['hostile', HOSTILE],
     ['formula', '<p id="f">a<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation>tex</annotation></semantics></math>b</p><p id="g">c</p>'],
+    ['formula of old elements', '<p>a<math xmlns="http://www.w3.org/1998/Math/MathML"><mfenced><mi id="x">x</mi><menclose><mi>y</mi></menclose></mfenced></math>b</p>'],
     ['old HTML', '<p id="a">one<br>two<p id="b">three'],
   ])('search reads the same text as the page shows: %s', async (_name, body) => {
     const { book, section } = await sectionOf(body)
