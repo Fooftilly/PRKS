@@ -328,6 +328,26 @@ class CopiesTests(PicturesTestCase):
         asset = self.asset(self.upload_pdf(picture(xmp=more), "phone.jpg", "image/jpeg"))
         self.assertEqual(self.place(asset), ("unknown", True))
 
+    def test_the_name_of_a_place_is_a_place(self) -> None:
+        def described(body: bytes) -> bytes:
+            return picture(xmp=b'<x:xmpmeta xmlns:x="adobe:ns:meta/">' + body + b"</x:xmpmeta>")
+
+        def iptc(field: int, text: bytes) -> bytes:
+            data = bytes((0x1C, 2, field)) + len(text).to_bytes(2, "big") + text
+            block = b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + len(data).to_bytes(4, "big") + data + b"\0" * (len(data) % 2)
+            plain = picture()
+            return plain[:2] + b"\xff\xed" + (len(block) + 2).to_bytes(2, "big") + block + plain[2:]
+
+        for name, data, place in (
+            ("created", described(b"<ext:LocationCreated><ext:City>Oslo</ext:City></ext:LocationCreated>"), "held"),
+            ("attribute", described(b'<rdf:Description photoshop:City="Oslo"/>'), "held"),
+            ("author", described(b"<core:CiAdrCity>Oslo</core:CiAdrCity>"), "none"),
+            ("iptc city", iptc(90, b"Oslo"), "held"),
+            ("iptc title", iptc(5, b"Tide"), "none"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.place(self.asset(self.upload_pdf(data, "phone.jpg", "image/jpeg"))), (place, place == "held"))
+
     def test_the_copy_is_sent_in_parts(self) -> None:
         noise = Image.effect_noise((2000, 1500), 120).convert("RGB")
         data = io.BytesIO()
