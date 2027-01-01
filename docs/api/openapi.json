@@ -38413,14 +38413,22 @@
             "type": "integer"
           },
           "tile": {
-            "description": "The width and height of a tile. The last one of a row or column can be smaller.",
+            "description": "The width of a tile. The last one of a row can be smaller.",
             "title": "Tile",
             "type": "integer"
           },
-          "levels": {
-            "description": "Level 0 has the full size, and each next one half of it, rounded up.",
-            "title": "Levels",
+          "tile_height": {
+            "description": "The height of a tile. The last one of a column can be smaller.",
+            "title": "Tile Height",
             "type": "integer"
+          },
+          "scales": {
+            "description": "How many times smaller than the full size each level is, from level 0 on. Each side is rounded up.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Scales",
+            "type": "array"
           },
           "frames": {
             "description": "The pictures that the file holds. PRKS shows the first one.",
@@ -38447,7 +38455,8 @@
           "width",
           "height",
           "tile",
-          "levels",
+          "tile_height",
+          "scales",
           "frames",
           "place",
           "has_copy"

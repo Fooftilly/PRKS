@@ -175,15 +175,16 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
   viewer.addHandler('tile-load-failed', ({ message, maxReached }) => { if (maxReached && message !== 'Image load aborted.') on.failed() })
   const port = (run: (viewport: Viewport) => void) => { if (viewer.viewport) run(viewer.viewport) }
   return {
-    open(assetId, { width, height, tile, levels, atLibrary }, turn) {
+    open(assetId, { width, height, tile, tile_height: tileHeight, scales, atLibrary }, turn) {
       turned = turn
       shown = { width, height }
       opened = false
       matrix = null
       viewer.open({
-        width, height, tileSize: tile, tileOverlap: 0, minLevel: 0, maxLevel: levels - 1,
+        width, height, tileWidth: tile, tileHeight, tileOverlap: 0, minLevel: 0, maxLevel: scales.length - 1,
         // Its level 0 is the smallest copy, that of PRKS the full size.
-        getTileUrl: (level: number, column: number, row: number) => pictureTileUrl(assetId, levels - 1 - level, column, row, atLibrary),
+        getLevelScale: (level: number) => 1 / scales[scales.length - 1 - level]!,
+        getTileUrl: (level: number, column: number, row: number) => pictureTileUrl(assetId, scales.length - 1 - level, column, row, atLibrary),
       })
     },
     turn(to) {

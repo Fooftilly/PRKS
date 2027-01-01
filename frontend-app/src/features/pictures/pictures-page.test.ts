@@ -44,7 +44,7 @@ beforeEach(() => {
       body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
     }
     asked.push(one)
-    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames, ...photo })
+    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames, ...photo })
       : one.path.endsWith('/pages') ? json({ pages: (one.body.pages as { asset_id: string; turn: 0 }[]).map((row) => page(row.asset_id, { turn: row.turn })) })
         : json({}))
   })
@@ -204,7 +204,7 @@ describe('the page of a source of pictures', () => {
     const pane = await show(['P'])
     await openMenu(pane)
     expect([placeNote(), item('download')!.hasAttribute('data-disabled')]).toEqual(['PRKS checks if this photo holds the place where it was taken.', true])
-    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'held', has_copy: true }))
+    reply(json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames: 1, place: 'held', has_copy: true }))
     await flushPromises()
     expect([placeNote(), item('download')!.hasAttribute('data-disabled'), !!item('copy')]).toEqual(['This photo holds the place where it was taken.', false, true])
   })
@@ -704,7 +704,7 @@ describe('marked regions', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect([view.show.mock.calls.length, pane.find('[data-region-shape]').exists()]).toEqual([0, false])
-    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'none', has_copy: false }))
+    reply(json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames: 1, place: 'none', has_copy: false }))
     await flushPromises()
     await placed()
     await new Promise(requestAnimationFrame)
@@ -1488,7 +1488,7 @@ describe('adding pages', () => {
 })
 
 describe('pages that stay at a library', () => {
-  const size = { width: 2600, height: 3900, tile: 1024, levels: 3, frames: 1, place: 'none', has_copy: false }
+  const size = { width: 2600, height: 3900, tile: 1024, tile_height: 1024, scales: [1, 2, 4], frames: 1, place: 'none', has_copy: false }
 
   it('asks for the pictures through PRKS, and names the library and the terms', async () => {
     answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
@@ -1497,7 +1497,7 @@ describe('pages that stay at a library', () => {
     expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 2600, atLibrary: true }), 0)
     expect(pane.get('[data-page="B"] img').attributes('src')).toBe('/api/assets/B/iiif-picture/small?turn=0')
     expect(pane.get('[data-page-now]').text()).toBe('Page 1 of 2 · Ar')
-    expect((await show(['A'], null, { ...library, left_out: 3 })).get('[data-left-out]').text()).toBe('3 pages have no picture that PRKS can show')
+    expect((await show(['A'], null, { ...library, left_out: 3 })).get('[data-left-out]').text()).toBe('3 pages have no picture of the whole page that PRKS can show')
     const line = pane.get('[data-library-line]')
     expect(line.text()).toContain('Pictures from Example Library')
     expect(line.text()).toContain('Public domain')

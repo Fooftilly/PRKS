@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import unittest
 from dataclasses import replace
 from typing import Any
 from unittest import mock
+
+from PIL import Image, ImageOps
 
 from backend.domain.works import iiif_images, iiif_manifest, iiif_sources
 from backend.runtime import outbound, security_events
@@ -64,6 +67,25 @@ class ManifestTests(unittest.TestCase):
         found = iiif_manifest.read(manifest)
         self.assertEqual(([page.name for page in found.pages], found.left_out), (["1", "3"], 1))
         self.assertEqual(iiif_manifest.read(manifest3()).left_out, 0)
+
+    def test_a_picture_that_fills_only_a_part_of_its_page_is_no_page(self) -> None:
+        canvas = HOST + "/canvas/1"
+        for target, pages in (
+                (canvas, 1), (canvas + "#xywh=0,0,5200,7800", 1), (canvas + "#xywh=pixel:10,0,5180,7800", 1), (canvas + "#xywh=percent:0,0,100,100", 1),
+                ({"type": "SpecificResource", "source": canvas}, 1),
+                ({"source": canvas, "selector": {"type": "FragmentSelector", "value": "xywh=0,0,2600,7800"}}, 0),
+                ({"source": canvas, "selector": {"type": "SvgSelector", "value": "<svg/>"}}, 0),
+                (canvas + "#xywh=0,0,2600,7800", 0), (canvas + "#xywh=percent:50,0,50,100", 0), (canvas + "#t=1", 0)):
+            manifest = manifest3(2)
+            manifest["items"][0]["items"][0]["items"][0]["target"] = target
+            with self.subTest(target=target):
+                found = iiif_manifest.read(manifest)
+                self.assertEqual((len(found.pages), found.left_out), (1 + pages, 1 - pages))
+        halves = manifest3(1)
+        painted = halves["items"][0]["items"][0]["items"]
+        painted.insert(0, {**painted[0], "target": canvas + "#xywh=0,0,2600,7800", "body": {**painted[0]["body"], "service": []}})
+        painted[1]["target"] = canvas
+        self.assertEqual([page.image for page in iiif_manifest.read(halves).pages], [HOST + "/image/1"])
 
     def test_the_terms_of_a_page_count_beside_those_of_its_source(self) -> None:
         closed = "http://rightsstatements.org/vocab/InC/1.0/"
@@ -164,7 +186,7 @@ class AddressTests(unittest.TestCase):
 
     def test_the_tiles_cover_the_picture_and_nothing_else(self) -> None:
         size = iiif_images.read_info(INFO, 3)
-        self.assertEqual((size.tile, size.levels), (1024, 3))
+        self.assertEqual((size.tile, size.tile_height, size.scales), (1024, 1024, (1, 2, 4)))
         address = lambda *at: iiif_images.tile_address(_picture(), size, *at)  # noqa: E731
         self.assertEqual(address(0, 2, 3), HOST + "/image/1/2048,3072,552,828/552,828/0/default.jpg")
         self.assertEqual(address(1, 1, 1), HOST + "/image/1/2048,2048,552,1852/276,926/0/default.jpg")
@@ -182,9 +204,13 @@ class AddressTests(unittest.TestCase):
 
     def test_a_service_that_cuts_nothing_gives_only_its_ready_tiles(self) -> None:
         ready = {**INFO, "profile": "level0"}
-        self.assertEqual(iiif_images.read_info({**ready, "tiles": [{"width": 512, "scaleFactors": [1, 2, 8]}]}, 3).levels, 2)
+        wide = iiif_images.read_info({**ready, "tiles": [{"width": 512, "height": 256, "scaleFactors": [8, 1, 2, 2, 0, "4"]}]}, 3)
+        self.assertEqual((wide.tile, wide.tile_height, wide.scales), (512, 256, (1, 2, 8)))
+        self.assertEqual([iiif_images.tile_address(_picture(), wide, *at) for at in ((0, 5, 15), (1, 2, 7), (2, 0, 1), (2, 0, 2), (3, 0, 0))], [
+            HOST + "/image/1/2560,3840,40,60/40,60/0/default.jpg", HOST + "/image/1/2048,3584,552,316/276,158/0/default.jpg",
+            HOST + "/image/1/0,2048,2600,1852/325,232/0/default.jpg", None, None])
         none = iiif_images.read_info({**ready, "tiles": []}, 3)
-        self.assertEqual((none.tile, none.levels), (3900, 1))
+        self.assertEqual((none.tile, none.tile_height, none.scales), (2600, 3900, (1,)))
         self.assertEqual(iiif_images.tile_address(_picture(), none, 0, 0, 0), HOST + "/image/1/full/max/0/default.jpg")
 
     def test_a_size_that_no_picture_has_is_no_answer(self) -> None:
@@ -225,9 +251,34 @@ class AnswerTests(unittest.TestCase):
         with library(other):
             iiif_images.small(_picture(), 0)
             self.assertEqual(other.asked[-1], HOST + "/image/1/full/325,488/0/default.jpg")
-            with self.assertRaises(iiif_images.Unavailable):
+
+    def test_a_page_that_its_library_does_not_turn_has_a_turned_small_copy(self) -> None:
+        for picture, refused in ((_picture(), True), (iiif_images.Picture(HOST + "/image/1/full/max/0/default.jpg", 0, *SIDE), False)):
+            other = Library()
+            if refused:
                 other.other[HOST + "/image/1/full/400,600/90/default.jpg"] = (400, "text/plain", b"no")
-                iiif_images.small(_picture(), 90)
+            with self.subTest(picture=picture), library(other):
+                plain = Image.open(io.BytesIO(iiif_images.small(picture, 0).data))
+                for turn in (90, 180, 270):
+                    found = iiif_images.small(picture, turn)
+                    shown = ImageOps.exif_transpose(Image.open(io.BytesIO(found.data)))
+                    if turn != 90 and refused:
+                        continue
+                    self.assertEqual(found.original, not refused)
+                    self.assertEqual(shown.tobytes(), plain.rotate(-turn, expand=True).tobytes())
+
+    def test_a_turn_adds_to_the_one_that_the_picture_has(self) -> None:
+        def jpeg(orientation: int) -> bytes:
+            exif, out = Image.Exif(), io.BytesIO()
+            exif[0x0112] = orientation
+            Image.new("RGB", (8, 4)).save(out, "JPEG", exif=exif)
+            return out.getvalue()
+
+        seen = [Image.open(io.BytesIO(iiif_images.turned(jpeg(one), 90))).getexif()[0x0112] for one in (1, 6, 3, 8)]
+        self.assertEqual(seen, [6, 3, 8, 1])
+        for broken in (jpeg(2), jpeg(1)[:30], b"\xff\xd8\xff", b"\xff\xd8\xff\xe1\0\0" + b"\0" * 9):
+            with self.subTest(broken=broken[:30]), self.assertRaises(iiif_images.Unavailable):
+                iiif_images.turned(broken, 90)
 
     def test_a_small_copy_that_failed_is_not_asked_for_again(self) -> None:
         other = Library()

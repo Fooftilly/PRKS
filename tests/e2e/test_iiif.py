@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import open_app_page, require_chromium
 from tests.e2e.iiif_pages import server_with_library
-from tests.iiif_library import MANIFEST, Library, manifest3
+from tests.iiif_library import INFO, MANIFEST, Library, manifest3
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -78,6 +79,28 @@ class LibraryPagesTests(unittest.TestCase):
         self.library.gone = False
         page.locator(".work-pictures__problem button").click()
         self.drawn()
+
+    def test_a_library_with_ready_tiles_only_is_shown_from_them(self) -> None:
+        self.library.info = {**INFO, "profile": "level0", "tiles": [{"width": 1024, "height": 512, "scaleFactors": [1, 2, 8]}]}
+        self.create()
+        self.drawn()
+        with self.page.expect_response(re.compile(r"/0/\d+/\d+$")):
+            self.page.locator("[data-zoom]").click()
+        self.page.locator("[data-zoom]", has_text="100%").wait_for()
+        self.page.locator("[data-fit]").click()
+        # The upper left quarter of the page has its color also at the seams of the tiles.
+        self.page.wait_for_function("""() => {
+            const canvas = document.querySelector('.work-pictures__view canvas');
+            const pen = canvas.getContext('2d', { willReadFrequently: true });
+            const dark = (x, y) => pen.getImageData(Math.round(canvas.width * x), Math.round(canvas.height * y), 1, 1).data[1] < 120;
+            return dark(0.45, 0.45) && !dark(0.45, 0.55) && !dark(0.55, 0.45);
+        }""")
+        asked = [url.split("/image/1/")[1] for url in self.library.asked if "/image/1/" in url and url.endswith("default.jpg")]
+        tiles = [one for one in asked if not one.startswith("full/")]
+        self.assertTrue(tiles, self.library.asked)
+        ready = {f"{x},{y},{min(1024 * scale, 2600 - x)},{min(512 * scale, 3900 - y)}"
+                 for scale in (1, 2, 8) for x in range(0, 2600, 1024 * scale) for y in range(0, 3900, 512 * scale)} | {"full"}
+        self.assertEqual([one for one in asked if one.split("/")[0] not in ready], [])
 
     def test_five_hundred_pages_open_and_ask_only_for_what_is_seen(self) -> None:
         page = self.page
