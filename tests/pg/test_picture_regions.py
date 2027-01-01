@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.entity_ids import generate
-from backend.domain.identity.library_scope import Capability, library_command
+from backend.domain.identity import sessions
+from backend.domain.identity.library_scope import Capability, LibraryScope, library_command
+from backend.domain.identity.request_context import RequestContext
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.search import rebuild
 from backend.domain.search import text as search_text
-from backend.domain.works import picture_regions, reading_places
+from backend.domain.works import metadata, picture_regions, reading_places
+from tests.narrowing import require
 from tests.pg.facade_context import provision_actor
 from tests.pg.test_pictures import BLUE, GREEN, RED, PicturesTestCase
 
@@ -221,20 +224,49 @@ class TranscriptionTests(RegionsTestCase):
         self.assertEqual((self.found("list"), self.sql("SELECT count(*) AS n FROM derived.asset_text")), ([], [{"n": 0}]))
 
     def test_the_first_text_is_found_when_another_page_becomes_the_first_one_meanwhile(self) -> None:
-        follow, moving = reading_places.follow, threading.Event()
+        follow, lock_work = reading_places.follow, metadata.lock_work
+        moving, writing = threading.Event(), threading.Event()
 
         def slow(*args: Any) -> None:
             follow(*args)
             moving.set()
-            time.sleep(0.5)
+            self.assertTrue(writing.wait(10))
 
-        with mock.patch.object(reading_places, "follow", slow), ThreadPoolExecutor(1) as pool:
+        def lock(*args: Any) -> bool:
+            if moving.is_set():
+                writing.set()
+            return lock_work(*args)
+
+        with mock.patch.object(reading_places, "follow", slow), mock.patch.object(metadata, "lock_work", lock), \
+                ThreadPoolExecutor(1) as pool:
             arranged = pool.submit(self.put_pages, self.second, self.first, self.third)
             self.assertTrue(moving.wait(10))
             self.ok(self.write(self.third, "Twenty ships"))
             arranged.result(10)
         self.run_jobs()
         self.assertEqual(self.found("twenty"), [(self.work, ["transcription"])])
+
+    def test_a_job_that_waits_for_the_page_sees_that_it_became_the_first_one(self) -> None:
+        self.ok(self.write(self.third, "Twenty ships"))
+        self.run_jobs()
+        session = require(sessions.resolve_session(self.db, self.cookies["prks_session"]))
+        context = RequestContext.for_session(session, epoch=self.library_epoch())
+        run = lambda work: library_command(self.db, context, Capability.EDIT_LIBRARY, work)
+
+        def first(scope: LibraryScope) -> Future[Any]:
+            scope.execute(search_text._LOCK_PICTURE, {"asset_id": self.second}).fetchone()
+            job = pool.submit(run, lambda own: search_text._index_written(own, self.second, 100))
+            waiting = "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            end = time.monotonic() + 10
+            while not self.sql(waiting):
+                self.assertLess(time.monotonic(), end)
+                time.sleep(0.01)
+            scope.execute("UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s WHERE library_id = %(library_id)s"
+                          " AND primary_asset_id = %(before)s", {"asset_id": self.second, "before": self.first})
+            return job
+
+        with ThreadPoolExecutor(1) as pool:
+            self.assertEqual(run(first).result(10), "indexed")
 
     def test_a_rebuild_reads_the_texts_again(self) -> None:
         self.ok(self.write(self.second, "Twenty ships"))
