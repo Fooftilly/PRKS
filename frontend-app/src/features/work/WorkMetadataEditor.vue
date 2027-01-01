@@ -291,7 +291,7 @@ function syncDocTypeMenu(): void {
   const init = window.initPrksDocTypeMenu
   if (!hidden || typeof init !== 'function') return
   const before = props.draft.doc_type
-  init('meta-doc-type', { disabled: docTypeDisabled(), selectedValue: before || 'article', first: isVideo || props.sourceKind === 'video_file' ? VIDEO_DOC_TYPES : [] })
+  init('meta-doc-type', { disabled: docTypeDisabled(), selectedValue: before || 'article', first: isVideo || props.formKind === 'video_file' ? VIDEO_DOC_TYPES : [] })
   const shown = hidden instanceof HTMLInputElement ? hidden.value : before
   if (shown && shown !== props.draft.doc_type) setField('doc_type', shown)
 }
