@@ -7,7 +7,10 @@ from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.entity_ids import generate
+from backend.domain.identity.library_scope import library_query
+from backend.domain.maintenance.overview import library_overview
 from backend.domain.works import picture_tours
+from tests.pg.facade_context import provision_actor
 from tests.pg.test_pictures import BLUE, GREEN, RED, PicturesTestCase
 
 
@@ -57,6 +60,16 @@ class TourTests(PicturesTestCase):
         self.ok(self.delete(tour, 2))
         self.assertEqual(self.refused(self.put(tour, self.step(self.first)), 409)["tours"], [])
         self.assertEqual(self.refused(self.put(tour, self.step(self.first), revision=2), 409)["tours"], [])
+
+    def test_another_library_learns_nothing_of_a_tour(self) -> None:
+        self.ok(self.put(generate("PT"), self.step(self.first)))
+        self.sql("UPDATE prks.picture_tours SET updated_at = '2100-01-01'")
+        kept = self.sql("SELECT * FROM prks.picture_tours")
+        other = provision_actor(self.db, name="Other").context
+        self.assertNotIn("2100", str(library_overview(self.db, other)["library"]["changed_at"]))
+        source = {"id": self.work, "primary_manifestation_id": kept[0]["manifestation_id"], "source_kind": "pictures"}
+        self.assertEqual(library_query(self.db, other, lambda scope: picture_tours.of_work(scope, source)), {"tours": [], "changes": 0})
+        self.assertEqual(self.sql("SELECT * FROM prks.picture_tours"), kept)
 
     def test_a_step_of_a_deleted_page_keeps_its_text(self) -> None:
         tour, steps = generate("PT"), [self.step(self.second, "Gone"), self.step(self.first)]
