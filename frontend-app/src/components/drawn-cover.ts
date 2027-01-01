@@ -91,7 +91,7 @@ export function shorten(text: string, room: number): string {
 
 /** The author and the year. A long name becomes shorter, so that the year stays. A long year has lines of its own. */
 export function creditLines(credit: string, year: string, room = 21): string[] {
-  if (!fits(year, room - 8)) return [...(credit ? [shorten(credit, room)] : []), ...titleLines(year, room)]
+  if (!fits(year, room - 8)) return [...(credit ? [shorten(credit, room)] : []), ...titleLines(year, room, Infinity)]
   const taken = Array.from(letters.segment(year && ` · ${year}`)).reduce((sum, { segment }) => sum + widthOf(segment), 0)
   return [joinFacts([shorten(credit, room - taken), year])].filter(Boolean)
 }
