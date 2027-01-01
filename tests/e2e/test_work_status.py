@@ -75,6 +75,7 @@ class WorkStatusTests(unittest.TestCase):
         page.locator(MESSAGE, has_text='is on your shelf').wait_for()
         self.assertRegex(page.locator(MESSAGE).inner_text(), r'^Finished\s.+ is on your shelf\. 1 of \d+ files are read')
         self.assertEqual(page.locator('.finished-book').count(), 1)
+        self.assertIn('finished-drop', page.locator('.finished-book__new').evaluate('one => getComputedStyle(one).animationName'))
         self.synced(page)
         self.assertEqual(self.stored(server), 'Completed')
         page.locator(UNDO).click()

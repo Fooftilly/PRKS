@@ -141,7 +141,8 @@ async function showFinished(change: Undoable): Promise<void> {
   show(change.text, { target: change.target, undoable: true, finished: true, waits: true })
   const mine = state.shown
   const shelf = await shelfSentence(change.steps)
-  if (state.shown !== mine) return
+  // An undo that runs shows its own result.
+  if (state.shown !== mine || state.busy) return
   if (shelf && state.text) {
     state.text = shelf
     state.target = ''
