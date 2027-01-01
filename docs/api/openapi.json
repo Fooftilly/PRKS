@@ -43086,7 +43086,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription`` and ``book``.",
+            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``book`` and ``text``.",
             "title": "Text"
           },
           "alias": {

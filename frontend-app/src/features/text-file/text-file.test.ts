@@ -119,7 +119,8 @@ describe('Markdown', () => {
     expect(parts.length).toBeGreaterThan(2)
     const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
     for (const part of read.filter(({ body }) => body.textContent.includes('ship '))) expect([...part.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['Name', 'Tons'])
-    expect(read.flatMap((part) => [...part.querySelectorAll('tbody tr')])).toHaveLength(40)
+    expect(read.flatMap((part) => [...part.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent))))
+      .toEqual(rows.map((_row, number) => [`ship ${number}`, String(number)]))
     expect(read.at(-1)!.body.textContent).toContain('After | all')
   })
 
@@ -159,6 +160,12 @@ describe('Markdown', () => {
     expect(code.length).toBeGreaterThan(2)
     for (const part of code.slice(0, -1)) expect(part).toMatch(/^```js\n[^`]*\n```$/)
     expect(code.at(-1)).toMatch(/\n```\nafter$/)
+    expect(code.map((part) => part.replace(/^```js\n|\n```(\nafter)?$/g, '')).join('\n')).toBe(lines.join('\n'))
+  })
+
+  it('gives the name to the heading of Markdown, not to an equal one of HTML before it', async () => {
+    const { section } = await shown('<h1>Introduction</h1>\n\n# Introduction\n\ntext\n')
+    expect(section.text.slice(section.places.get('introduction'))).toMatch(/^Introduction\s+text/)
   })
 
   it('names a heading by its words when the address of its link is in another part', async () => {
