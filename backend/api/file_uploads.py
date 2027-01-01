@@ -143,10 +143,10 @@ def forget(req: Request) -> Response:
 
     library = _library(req)
     try:
-        commands.drop_parts(library.database, req.ctx, _storage(library), _upload_id(req), req.query_value("generation"))
+        left = commands.drop_parts(library.database, req.ctx, _storage(library), _upload_id(req), req.query_value("generation"))
     except ValueError as exc:
         return _invalid(req, str(exc))
-    return json_response(req, 200, {"received": 0, "busy": False, "generation": None, "crc32": None})
+    return json_response(req, 200, {"received": left.received, "busy": left.busy, "generation": left.generation or None, "crc32": None})
 
 
 _TAG = "processing-items"
@@ -211,6 +211,7 @@ ROUTES = (
                 Param("PRKS-Work-Id", "header", description="As for one upload: the Work that gets it as a further file.")))),
     route("DELETE", ONE, forget, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "forgetFileUpload", "Remove the parts of an upload", _TAG,
-        {200: ok(UploadProgress, "Nothing of this generation is left."), 400: _BAD_ID},
+        {200: ok(UploadProgress, "Nothing of this generation is left, or with ``busy`` another request works on the upload, so the parts stay. Nobody "
+                 "continues them, and they go by themselves after 24 hours."), 400: _BAD_ID},
         params=(Param("generation", schema=_GENERATION, required=True, description="The parts of another one stay."),))),
 )

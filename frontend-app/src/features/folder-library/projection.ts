@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import { WORK_STATUSES } from '../../domain/work-status'
 import { lookOf } from '../looks/looks'
 import type { FolderLibraryAvailability, FolderRow } from './types'
 
@@ -19,9 +20,13 @@ function asNullableId(value: unknown): string | null {
   return String(value)
 }
 
-function asCounts(value: unknown): FolderRow['status_counts'] {
+/** The counts, when they tell the status of each file of the folder. */
+function asCounts(value: unknown, files: number): FolderRow['status_counts'] {
   if (!value || typeof value !== 'object') return undefined
-  return Object.values(value).every((count) => Number.isSafeInteger(count) && count >= 0) ? value as FolderRow['status_counts'] : undefined
+  const known: readonly string[] = WORK_STATUSES
+  const counts = Object.entries(value)
+  const right = counts.every(([status, count]) => known.includes(status) && Number.isSafeInteger(count) && count >= 0)
+  return right && counts.reduce((sum, [, count]) => sum + Number(count), 0) === files ? value as FolderRow['status_counts'] : undefined
 }
 
 /** Narrow an already-effective folder row. */
@@ -36,7 +41,7 @@ export function acceptFolderRow(value: unknown): FolderRow | null {
     parent_id: asNullableId(row.parent_id),
     work_count: Number(row.work_count) || 0,
     child_count: Number(row.child_count) || 0,
-    status_counts: asCounts(row.status_counts),
+    status_counts: asCounts(row.status_counts, Number(row.work_count) || 0),
     ...lookOf(row),
   }
 }

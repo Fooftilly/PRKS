@@ -596,6 +596,7 @@ root.prksWorkSelectionSubmitPayload({
     assert('the window can be used again', shownView.submitting === false);
 
     navCalls = 0;
+    repainted.length = 0;
     root.__prksRouteGen = 9;
     location.hash = '#/progress?status=Paused';
     root.prksWorkSelectionEnter();
@@ -613,6 +614,7 @@ root.prksWorkSelectionSubmitPayload({
 }).then(async function (res) {
     assert('stale marked', res && res.stale === true);
     assertEq('stale did not extra-navigate', navCalls, 0);
+    assertEq('the open pages show the change all the same', repainted.length, 1);
 
     root.prksWorkSelectionResetForTests();
     root.prksWorkSelectionOpenSheet('status');

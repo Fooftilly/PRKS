@@ -182,6 +182,7 @@ describe('SetupApp', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[data-testid="setup-code-expired"]').exists()).toBe(true)
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(false)
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toContain('reset-passkeys --root DATA_ROOT -- alice')
     expect(opened.count).toBe(0)
     wrapper.unmount()
@@ -207,6 +208,7 @@ describe('SetupApp', () => {
     await flushPromises()
     expect(opened.count).toBe(0)
     expect(wrapper.find('[data-testid="setup-code-lost"]').exists()).toBe(true)
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(false)
     expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toBe(
       'python prks_app.py admin reset-passkeys --root DATA_ROOT -- alice',
     )
@@ -384,6 +386,7 @@ describe('SetupApp', () => {
       `python prks_app.py admin reset-passkeys --root DATA_ROOT --testing -- ${argument}`,
     )
     expect(wrapper.get('[data-testid="setup-code-unavailable"]').text()).toContain('DATA_ROOT is PRKS')
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(false)
     await wrapper.get('button').trigger('click')
     expect(opened.count).toBe(1)
     wrapper.unmount()

@@ -47,13 +47,14 @@ describe('shelves in the folder list', () => {
     row('Empty', null, {}),
   ]
   const shelf = (tree: ReturnType<typeof mount>, id: string) => tree.find(`.prks-folder-tree__row[data-folder-id="${id}"] .prks-folder-shelf`)
+  const said = (tree: ReturnType<typeof mount>, id: string) => tree.get(`.prks-folder-tree__row[data-folder-id="${id}"] [data-shelf-text]`).text()
 
   it('counts the files of the folder, or those below a folder with only subfolders', () => {
     const tree = mount(FolderTree, { props: { folders: FOLDERS } })
     expect(shelf(tree, 'Area').attributes('title')).toBe('4 files in subfolders: 1 completed, 3 paused')
-    expect(shelf(tree, 'Area').text()).toBe('4 files in subfolders: 1 completed, 3 paused')
+    expect(said(tree, 'Area')).toBe('4 files in subfolders: 1 completed, 3 paused')
     expect(shelf(tree, 'Deep').attributes('title')).toBe('1 file: 1 completed')
-    expect(shelf(tree, 'Deep').text()).toBe('1 completed')
+    expect(said(tree, 'Deep')).toBe('1 completed')
     expect(shelf(tree, 'Empty').exists()).toBe(false)
   })
 

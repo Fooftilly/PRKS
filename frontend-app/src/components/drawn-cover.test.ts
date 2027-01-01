@@ -1,7 +1,7 @@
 import docTypes from '../../../frontend/js/doc-types.js?raw'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { creditLine, drawnCover, shorten, titleLines, type DrawnCover } from './drawn-cover'
+import { creditLines, drawnCover, shorten, titleLines, type DrawnCover } from './drawn-cover'
 import PrksDrawnCover from './PrksDrawnCover.vue'
 import PrksWorkCard from './PrksWorkCard.vue'
 import PrksWorkList from './PrksWorkList.vue'
@@ -66,11 +66,39 @@ describe('drawn cover', () => {
   })
 
   it('keeps the year when the name is too long', () => {
-    expect(creditLine('Ana Lee', '1951')).toBe('Ana Lee · 1951')
-    expect(creditLine('Friedrich Nietzsche', '1886')).toBe('Friedrich Ni… · 1886')
-    expect(creditLine('Simone de Beauvoir', '1949')).toBe('Simone de B… · 1949')
-    expect(creditLine('Ana Lee', '')).toBe('Ana Lee')
-    expect(creditLine('', '1949')).toBe('1949')
+    expect(creditLines('Ana Lee', '1951')).toEqual(['Ana Lee · 1951'])
+    expect(creditLines('Friedrich Nietzsche', '1886')).toEqual(['Friedrich Ni… · 1886'])
+    expect(creditLines('Simone de Beauvoir', '1949')).toEqual(['Simone de B… · 1949'])
+    expect(creditLines('Ana Lee', '')).toEqual(['Ana Lee'])
+    expect([creditLines('', '1949'), creditLines('', '')]).toEqual([['1949'], []])
+  })
+
+  it('writes a long year in lines of its own, and the title gives them room', () => {
+    const year = 'Between 1870 and 1889, revised 1912'
+    expect(creditLines('Ana Lee', year)).toEqual(['Ana Lee', 'Between 1870 and', '1889, revised 1912'])
+    const cover = mount(PrksDrawnCover, { props: { title: 'One two three four five six seven eight nine ten eleven twelve', credit: 'Ana Lee', year } })
+    const texts = cover.findAll('text')
+    expect([texts.length, texts.slice(2).map((one) => one.text()).join(' ')]).toEqual([5, `Ana Lee ${year}`])
+    expect(Number(texts.at(-1)!.attributes('y'))).toBeLessThan(90)
+  })
+
+  it('reads only as much of a long title as the cover shows', () => {
+    const plain = Intl.Segmenter.prototype.segment
+    let read = 0
+    vi.spyOn(Intl.Segmenter.prototype, 'segment').mockImplementation(function (this: Intl.Segmenter, text) {
+      const parts = plain.call(this, text)
+      return { *[Symbol.iterator]() { for (const part of parts) { read += 1; yield part } } } as unknown as Intl.Segments
+    })
+    try {
+      for (const long of ['Critique and evidence '.repeat(3000), 'x'.repeat(65_000), '言'.repeat(20_000)]) {
+        read = 0
+        expect(titleLines(long)).toEqual(titleLines(long.slice(0, 400)))
+        expect(read).toBeLessThan(2000)
+        expect(creditLines(long, '1951')).toHaveLength(1)
+      }
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 
   it('writes a title from right to left from the right edge', () => {

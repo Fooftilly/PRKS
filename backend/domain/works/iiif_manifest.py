@@ -20,6 +20,8 @@ from backend.runtime import outbound
 
 PAGES_MAX = 2000
 NAME_MAX = 200
+#: So much of a side of a page can stay empty beside its picture.
+_EDGE = 0.02
 _NOTE_MAX = 1000
 
 #: The version of an image service, or 0 for a plain picture.
@@ -70,7 +72,7 @@ class Source:
     search: str
     search_version: int
     pages: tuple[Page, ...] = field(default=())
-    #: Places of the list without a picture that PRKS can show. The other pages keep their names and numbers.
+    #: Places of the list without one picture of the whole page that PRKS can show. The other pages keep their names and numbers.
     left_out: int = 0
 
 
@@ -249,8 +251,32 @@ def _bodies(canvas: dict[str, Any]) -> Iterator[tuple[dict[str, Any], dict[str, 
             yield _picture(annotation.get("body")), annotation
 
 
+_PART = re.compile(r"xywh=(pixel:|percent:)?" + ",".join([r"(\d{1,9}(?:\.\d{1,9})?)"] * 4))
+
+
+def _covers(annotation: dict[str, Any], canvas: dict[str, Any]) -> bool:
+    """Whether the picture fills the page, but for a small edge. Else a place on the page is no place in the picture."""
+    target = next(iter(_list(annotation.get("target") or annotation.get("on"))), None)
+    of = _dict(target)
+    selector = next(iter(_list(of.get("selector"))), None)
+    _canvas, _hash, part = _id(of.get("source") or of.get("full") or target).partition("#")
+    if selector is not None:
+        part = str(_dict(selector).get("value") or "?")
+    if not part:
+        return True
+    found = _PART.fullmatch(part)
+    if found is None:
+        return False
+    sides = (100, 100) if found[1] == "percent:" else (_whole(canvas.get("width")), _whole(canvas.get("height")))
+    left, top, width, height = (float(one) for one in found.groups()[1:])
+    return all(side and start <= side * _EDGE and start + length >= side * (1 - _EDGE)
+               for side, start, length in ((sides[0], left, width), (sides[1], top, height)))
+
+
 def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
     for body, annotation in _bodies(canvas):
+        if not _covers(annotation, canvas):
+            continue
         kind = str(body.get("type") or body.get("@type") or "Image")
         if not kind.endswith("Image"):
             continue

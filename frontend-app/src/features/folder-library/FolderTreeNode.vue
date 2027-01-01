@@ -99,12 +99,13 @@ const takesFiles = useFolderDrop(row, () => ({
       <!-- The icon library replaces the placeholder: another symbol needs a new element. -->
       <span :key="node.symbol" class="prks-folder-tree__icon"><FolderIcon :name="node.symbol || 'folder'" /></span>
       <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
+      <!-- A narrow row hides the picture, not its numbers. -->
+      <span v-if="node.shelf" class="prks-sr-only" data-shelf-text>{{ node.shelf.below ? shelfText : node.shelf.text }}</span>
       <span v-if="node.shelf" class="prks-folder-shelf" :title="shelfText">
         <svg :width="node.shelf.width" height="28" :viewBox="`0 0 ${node.shelf.width} 28`" aria-hidden="true" focusable="false">
           <path v-for="group in node.shelf.books" :key="group.status" class="prks-folder-shelf__books" :data-status="group.status" :d="group.path" />
           <path class="prks-folder-shelf__board" :d="`M0 26h${node.shelf.width}`" />
         </svg>
-        <span class="prks-sr-only">{{ node.shelf.below ? shelfText : node.shelf.text }}</span>
       </span>
       <span v-if="node.meta" class="prks-folder-tree__meta">{{ node.meta }}</span>
     </a>

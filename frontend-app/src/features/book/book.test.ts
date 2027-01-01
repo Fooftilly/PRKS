@@ -7,15 +7,19 @@ import { findMarked, findWords, plainLetters } from './marks'
 import { openBook } from './package'
 import BookPanel from './BookPanel.vue'
 import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages, startsOf } from './place'
-import { defineComponent, h, shallowRef } from 'vue'
+import { defineComponent, effectScope, h, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { detailEditOwnerKey } from '../detail-edit-leave'
+import { shownText } from '../places/open'
 import { useMarking } from './marking'
 import { useReading, type Reading } from './reading'
 import { MOST_HELD, useBookSearch } from './search'
 import { applyInlineStyles } from './styles'
-import { openSection, readable, readSection, sectionText, trimmed } from './section'
-import { bookOf } from './test-files'
+import { MOST_PICTURES, openSection, readable, readSection, sectionText, trimmed } from './section'
+import { bookOf, page } from './test-files'
+import WorkBookPane from './WorkBookPane.vue'
+
+vi.mock('../places/open', async (original) => ({ ...await original<typeof import('../places/open')>(), shownText: vi.fn() }))
 
 const made: string[] = []
 const dropped: string[] = []
@@ -99,6 +103,38 @@ describe('openSection', () => {
     await vi.waitFor(() => expect(none!.classList.contains('missing')).toBe(true))
     section.close()
     await vi.waitFor(() => expect(dropped).toEqual(['blob:0']))
+  })
+
+  it('reads a picture once, one after the other, and leaves out what is too much for one section', async () => {
+    const book = await openBook(bookOf({ one: '<img src="../images/map.png"/><img src="../images/map.png"/><img src="../images/plan.png"/><img src="../images/wall.png"/>' },
+      { files: { 'OEBPS/images/plan.png': 'plan', 'OEBPS/images/wall.png': 'wall' } }))
+    const sizes: Record<string, number> = { map: MOST_PICTURES / 2, plan: MOST_PICTURES / 2, wall: 1 }
+    vi.spyOn(book.zip, 'sizeOf').mockImplementation((name) => sizes[/(\w+)\.png$/.exec(name)![1]!]!)
+    let reading = 0
+    let most = 0
+    const bytes = book.zip.bytes.bind(book.zip)
+    const read = vi.spyOn(book.zip, 'bytes').mockImplementation(async (name, limit) => {
+      most = Math.max(most, reading += 1)
+      const got = await bytes(name, limit)
+      reading -= 1
+      return got
+    })
+    const section = await openSection(book, 0)
+    const images = [...section.shown.querySelectorAll('img')]
+    await vi.waitFor(() => expect(images.map((one) => one.getAttribute('src') ?? one.className)).toEqual(['blob:0', 'blob:0', 'blob:1', 'missing']))
+    expect([read.mock.calls.filter(([name]) => name.endsWith('.png')).length, most]).toEqual([2, 1])
+    section.close()
+  })
+
+  it.each(['<!DOCTYPE html [<!ENTITY a "b">]>', '<!DOCTYPE html [<!ATTLIST p id CDATA "b">]>'])('reads no section that declares something: %s', async (declares) => {
+    const book = await openBook(bookOf({ one: ONE }, { files: { 'OEBPS/text/one.xhtml': `${declares}${page(ONE)}` } }))
+    await expect(readSection(book, 0)).rejects.toMatchObject({ fault: 'damaged' })
+  })
+
+  it('reads a section that names its document type', async () => {
+    const named = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+    const book = await openBook(bookOf({ one: ONE }, { files: { 'OEBPS/text/one.xhtml': `${named}${page(ONE)}` } }))
+    expect((await openSection(book, 0)).text).toContain('The wind rose.')
   })
 
   it('shows a note that the book hides for readers with note boxes', async () => {
@@ -332,6 +368,24 @@ it('goes to a printed page that only the text names', async () => {
   box.unmount()
 })
 
+it('goes to a place that was asked for while the book was still coming', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  Element.prototype.scrollTo = () => {}
+  let arrive!: (file: unknown) => void
+  vi.spyOn(http, 'prksApiDownload').mockReturnValue(new Promise((resolve) => { arrive = resolve }) as never)
+  const owner = { tabId: 'T', generation: 1, setResource() {}, getResource: () => null }
+  const box = mount(WorkBookPane, {
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' } }, attachTo: document.body,
+    global: { provide: { [detailEditOwnerKey as symbol]: owner } },
+  })
+  const text = vi.mocked(shownText).mock.lastCall![1]
+  text.show({ kind: 'text', section: 2, at: 0 })
+  arrive({ blob: bookOf({ one: ONE, two: TWO }) })
+  await vi.waitFor(() => expect(text.place()?.place).toEqual({ kind: 'text', section: 2, at: 0 }))
+  box.unmount()
+  vi.unstubAllGlobals()
+})
+
 it('turns pages again after a return to the open section while another one is read', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Element.prototype.scrollTo = () => {}
@@ -404,6 +458,33 @@ it('finds only words that the book shows, at their places in the whole text', as
   await find(book, ['one two three'])
   expect(hits.value.map(({ start, end, before, words }) => [start, end, before, words])).toEqual([[4, 38, 'The ', 'one two three']])
   expect(document.body.children).toHaveLength(0)
+})
+
+it('finds no words of a book without styles that are hidden by their attribute', async () => {
+  const book = await openBook(bookOf({ one: '<p>The one <span hidden="hidden">alternate </span>two</p>' }))
+  const { find, hits } = useBookSearch()
+  await find(book, ['alternate'])
+  expect(hits.value).toEqual([])
+  await find(book, ['one two'])
+  expect(hits.value).toHaveLength(1)
+})
+
+it('stops to search when its reader goes away', async () => {
+  const book = await openBook(bookOf({ one: ONE, two: TWO, three: TWO }))
+  const bytes = book.zip.bytes.bind(book.zip)
+  let goOn = () => {}
+  const read = vi.spyOn(book.zip, 'bytes').mockImplementation(async (name, most) => {
+    await new Promise<void>((resolve) => { goOn = resolve })
+    return bytes(name, most)
+  })
+  const scope = effectScope()
+  const { find, hits } = scope.run(() => useBookSearch())!
+  const search = find(book, ['harbour'])
+  scope.stop()
+  goOn()
+  await search
+  await find(book, ['harbour'])
+  expect([hits.value, read.mock.calls.length]).toEqual([[], 1])
 })
 
 it('keeps a bounded number of the letters that it read', async () => {

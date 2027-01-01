@@ -85,8 +85,10 @@ function pieces(line: string, size: number): string[] {
 }
 
 /** The parts of a Markdown text and its headings. Only a block of code or a table that is longer than `most` goes on in a next part, as one of its own. */
-export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][]; written: boolean[][] } {
+export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][]; written: boolean[][]; numbers: ReadonlyMap<number, number> } {
   const parts: string[] = []
+  /** The number of the first entry in each part that goes on with a numbered list. */
+  const numbers = new Map<number, number>()
   let lines: string[] = []
   let long = 0
   let fence = ''
@@ -99,6 +101,27 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     if (lines.length) parts.push(lines.join('\n'))
     lines = []
     long = 0
+  }
+  /** Cuts before the last entry of a list, so that it stays whole. False when the text does not end in a list. */
+  const cutList = (): boolean => {
+    const whole = lines.join('\n')
+    const tokens = noteBlocks().lexer.blockTokens(whole)
+    if (tokens.at(-1)?.type === 'space') tokens.pop()
+    const list = tokens.at(-1)
+    if (list?.type !== 'list') return false
+    const { items, ordered, start } = list as Tokens.List
+    // The parser leaves out the spaces at the end of a list.
+    const entry = items.at(-1)!.raw.trimEnd()
+    const at = whole.trimEnd().length - entry.length
+    const last = whole.slice(at)
+    if (items.length < 2 || last.length > most / 3 || !last.startsWith(entry)) return false
+    const before = tokens.length === 1 ? numbers.get(parts.length) : undefined
+    lines = whole.slice(0, at).replace(/\n$/, '').split('\n')
+    cut()
+    if (ordered) numbers.set(parts.length, (before ?? Number(start)) + items.length - 1)
+    lines = last.split('\n')
+    long = last.length
+    return true
   }
   const cutAnywhere = (next: string) => {
     // A quotation, a list and some others end a table without an empty line.
@@ -117,8 +140,11 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     if (mark && fence && !opened) opened = line
     else if (!fence) opened = ''
     if (fence || mark || heading || !line.trim()) columns = []
-    if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
-    else if (!mark && lines.length && long + line.length > most) cutAnywhere(line)
+    if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) {
+      if (heading || !cutList()) cut()
+    } else if (!mark && lines.length && long + line.length > most) {
+      if (fence || columns.length || !cutList()) cutAnywhere(line)
+    }
     const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
     lines.push(first!)
     for (const piece of rest) {
@@ -146,11 +172,11 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   const written = read.map(({ tokens }) => tokens.flatMap((token) => (token.type === 'heading' ? [true]
     : token.type === 'html' ? Array<boolean>(token.raw.match(/<h[1-6][\s>]/gi)?.length ?? 0).fill(false) : [])))
   const headings = read.flatMap(({ lexer, tokens }, part) => {
-    lexer.tokens.links = { ...links, ...lexer.tokens.links }
+    lexer.tokens.links = links
     return tokens.flatMap((token) => (token.type === 'heading'
       ? [{ level: Number(token.depth), label: wordsOf(lexer.inlineTokens(String(token.text))).trim(), part }] : []))
   })
-  return { parts: parts.length ? parts : [''], headings, definitions, written }
+  return { parts: parts.length ? parts : [''], headings, definitions, written, numbers }
 }
 
 /** Gives the headings on the page their names. One that the file wrote as HTML is not among the contents. */
@@ -229,7 +255,7 @@ const noteName = (definition: string) => /^\[\^([^\]\s]+)\]:/.exec(definition)?.
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
-  const { parts, headings, definitions, written } = markdownParts(whole)
+  const { parts, headings, definitions, written, numbers } = markdownParts(whole)
   const notes = new Map<string, string>()
   for (const defined of definitions.flat()) {
     const name = noteName(defined)
@@ -250,8 +276,11 @@ function markdownBook(text: string) {
     sizes: parts.map((own, number) => sizeOf(own, notes, definitions[number] ?? [])),
     async read(number: number): Promise<Document> {
       const own = parts[number]!
-      const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
-      const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
+      // Of two definitions with one name the first one of the file counts.
+      const whole = [...definitions.slice(0, number).flat(), own, ...definitions.slice(number + 1).flat()].join('\n\n')
+      const read = new DOMParser().parseFromString(renderNoteMarkdown(whole), 'text/html')
+      const goesOn = numbers.get(number)
+      if (goesOn !== undefined) read.querySelector('ol')?.setAttribute('start', String(goesOn))
       const mine = contents.filter(({ part }) => part === number)
       nameHeadings([...read.querySelectorAll('h1, h2, h3, h4, h5, h6')], mine, written[number] ?? [])
       for (const link of parts.length > 1 ? read.querySelectorAll('a[href^="#"]') : []) {

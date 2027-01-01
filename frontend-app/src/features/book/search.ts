@@ -1,5 +1,5 @@
 /** Find in a whole book: its sections one after the other, without a wait of the page. */
-import { shallowRef } from 'vue'
+import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
 import { findWords, plainLetters } from './marks'
 import type { Book } from './package'
 import { chapterAt } from './place'
@@ -75,6 +75,8 @@ interface SectionWords extends ReturnType<typeof seen> {
   readonly places: ReadonlyMap<string, number>
 }
 
+const NOTHING: SectionWords = { text: '', back: (at) => at, letters: '', places: new Map() }
+
 export function useBookSearch() {
   const hits = shallowRef<readonly Hit[]>([])
   const running = shallowRef(false)
@@ -83,15 +85,23 @@ export function useBookSearch() {
   const texts = new Map<number, SectionWords>()
   let held = 0
   let turn = 0
+  let ended = false
+  if (getCurrentScope()) onScopeDispose(() => {
+    ended = true
+    turn += 1
+    texts.clear()
+    hits.value = []
+  })
 
   async function textOf(book: Book, section: number): Promise<SectionWords> {
     const known = texts.get(section)
     if (known) return known
     const source = await readSection(book, section)
+    if (ended) return NOTHING
     const { text, breaks, places } = sectionText(source)
     const words = seen(text, breaks, await hiddenParts(book, section, source))
     const read = { ...words, letters: plainLetters(words.text), places }
-    if (held + words.text.length <= MOST_HELD && !texts.has(section)) {
+    if (held + words.text.length <= MOST_HELD && !ended && !texts.has(section)) {
       held += words.text.length
       texts.set(section, read)
     }
@@ -100,6 +110,7 @@ export function useBookSearch() {
 
   /** Finds the first of `wanted` that the book has. */
   async function find(book: Book, wanted: readonly string[]): Promise<void> {
+    if (ended) return
     const mine = ++turn
     hits.value = []
     words.value = wanted[0] ?? ''

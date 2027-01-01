@@ -42,11 +42,19 @@ describe('ReadingRoom', () => {
     wrapper.unmount()
   })
 
-  it('gives its place to a keyboard that is open already', () => {
-    const view = Object.assign(new EventTarget(), { height: window.innerHeight * 0.5, scale: 1 })
+  it('gives its place to an open keyboard, and keeps it when the user zooms', async () => {
+    const view = Object.assign(new EventTarget(), { height: 900, scale: 1 })
     vi.stubGlobal('visualViewport', view)
+    vi.stubGlobal('innerHeight', 1180)
     try {
-      expect(mount(ReadingRoom).classes()).toContain('is-covered')
+      const wrapper = mount(ReadingRoom)
+      const covered = async (height: number, scale = 1) => {
+        Object.assign(view, { height, scale }).dispatchEvent(new Event('resize'))
+        await nextTick()
+        return wrapper.classes().includes('is-covered')
+      }
+      expect(wrapper.classes()).toContain('is-covered')
+      expect([await covered(1180), await covered(590), await covered(1165), await covered(590, 2), await covered(450, 2)]).toEqual([false, true, false, false, true])
     } finally {
       vi.unstubAllGlobals()
     }
