@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
+import { takeServerNote } from '../notes/records'
 import { watchNotesFreshness, type NotesFreshness } from './notes-freshness'
 
 const g = window as unknown as Record<string, unknown>
@@ -68,6 +71,21 @@ it('keeps a note with a queued save, and one that left its page during the check
   expect(research).not.toHaveBeenCalled()
   await watch.check(ctx)
   expect(research).toHaveBeenCalledOnce()
+})
+
+it('leaves a Note deleted when an older check answers after the deletion', async () => {
+  const note = { id: 'N-1', title: 'Tides', title_revision: 1, text: 'x', text_revision: 4 }
+  const entity = vi.spyOn(ctx, 'getEntity').mockImplementation(() => ({ id: 'N-1' }))
+  g.prksIsNoteId = () => true
+  let answer = () => {}
+  request.mockImplementationOnce(() => new Promise((done) => { answer = () => done({ ok: true, json: async () => note as never }) }))
+  const checking = watch.check(ctx)
+  takeServerNote('N-1', null)
+  answer()
+  await checking
+  expect(prksQueryClient().getQueryData(prksQueryKeys.notes.detail('N-1'))).toBeNull()
+  delete g.prksIsNoteId
+  entity.mockRestore()
 })
 
 it('checks after a save in another window of the same Work only', async () => {

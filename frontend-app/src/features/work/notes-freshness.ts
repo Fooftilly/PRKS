@@ -1,5 +1,7 @@
+import { readBeside, takeServerNote, type NoteRecord } from '../notes/records'
+
 /**
- * Keeps the notes of an open Work on the newest saved text (#2241). A note
+ * Keeps the notes of an open Work, or an open free Note, on the newest saved text (#2241). A note
  * without own changes takes the server's body and revision together. A note
  * with typing, a save on its way or a queued save keeps its base, so its save
  * conflicts instead of replacing text that this window never showed.
@@ -44,13 +46,26 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
   const checkedAt = new WeakMap<NoteOwner, number>()
   const running = new WeakMap<NoteOwner, { again: boolean }>()
 
-  const openWork = (ctx: NoteOwner): string => {
+  /** The id of the Work or the free Note that the page shows. */
+  const openOwner = (ctx: NoteOwner): string => {
     if (!ctx.mounted || ctx.destroyed) return ''
-    return String(ctx.getEntity?.('work')?.id ?? '')
+    return String((ctx.getEntity?.('work') ?? ctx.getEntity?.('note'))?.id ?? '')
+  }
+
+  async function readFreeNote(id: string): Promise<NotesState | null> {
+    const settle = readBeside(id)
+    const response = await root.prksRequest?.(`/api/notes/${encodeURIComponent(id)}`, {}, { priority: 'background' })
+    if (response?.status === 404) takeServerNote(id, null)
+    if (!response?.ok) return null
+    const note = settle(await response.json() as NoteRecord)
+    if (!note) return null
+    takeServerNote(id, note)
+    return { research_note_revision: note.text_revision }
   }
 
   async function readState(workId: string): Promise<NotesState | null> {
     try {
+      if (root.prksIsNoteId?.(workId)) return await readFreeNote(workId)
       const response = await root.prksRequest?.(
         `/api/works/${encodeURIComponent(workId)}/notes-state`, {}, { priority: 'background' },
       )
@@ -66,7 +81,7 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
     const state = await readState(workId)
     if (!state) return
     await root.prksRefreshPendingWorkNotes?.()
-    if (ctx.generation !== generation || openWork(ctx) !== workId) return
+    if (ctx.generation !== generation || openOwner(ctx) !== workId) return
     for (const kind of KINDS) {
       const research = kind === 'work-research-note'
       const revision = research ? state.research_note_revision : state.private_note_revision
@@ -79,7 +94,7 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
   }
 
   async function check(ctx: NoteOwner): Promise<void> {
-    const workId = openWork(ctx)
+    const workId = openOwner(ctx)
     if (!workId || doc.visibilityState === 'hidden' || root.prksOfflineRuntimeState?.() !== 'online') return
     const current = running.get(ctx)
     if (current) {
@@ -131,8 +146,8 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
     // Another window of this browser saved a note.
     const relayed = (event as { relayed?: { op?: { entity_id?: unknown; operation?: unknown } } } | undefined)?.relayed
     const op = relayed?.op
-    if (!op || !['SET_WORK_RESEARCH_NOTE', 'SET_WORK_PRIVATE_NOTE'].includes(String(op.operation))) return
-    checkOpen(0, (ctx) => openWork(ctx) === op.entity_id)
+    if (!op || !['SET_WORK_RESEARCH_NOTE', 'SET_WORK_PRIVATE_NOTE', 'SET_NOTE_FIELD'].includes(String(op.operation))) return
+    checkOpen(0, (ctx) => openOwner(ctx) === op.entity_id)
   })
 
   return {

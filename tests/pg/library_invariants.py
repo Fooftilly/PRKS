@@ -22,6 +22,7 @@ from backend.domain.maintenance import consistency
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
 from backend.domain.research import index_commands, reindex
+from backend.domain.annotations import marked_text
 from backend.domain.search import rebuild, search_commands
 from backend.domain.search import text as search_text
 from backend.domain.works import work_commands
@@ -36,6 +37,8 @@ _ID = re.compile(r"(?<![A-Za-z0-9-])[A-Z]{1,3}-[0-9A-F]{32}(?![0-9A-Za-z])")
 _DERIVED = {
     "work_search": "work_id, doc::text, title_norm, people_norm, details_norm, text_norm, phrases",
     "asset_text": "asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc::text, phrases",
+    "annotation_search": "asset_id, annotation_id, source, words",
+    "passage_search": "passage_id, source, words",
     "work_note_state": "work_id, content_hash",
     "concept_mentions": "work_id, concept_id, start_offset, end_offset",
     "argument_mentions": "work_id, argument_id, start_offset, end_offset",
@@ -64,6 +67,7 @@ class LibraryInvariants:
         registry = REGISTRY.copy()
         storage = LocalFilesystemStorage.for_config(self.storage)
         search_text.attach(registry, storage)
+        marked_text.attach(registry, storage)
         rebuild.attach(registry, storage)
         maintenance = object_jobs.ObjectMaintenance(storage, self.storage.root)
         registry.register(object_jobs.CLEANUP_KIND, maintenance.cleanup)

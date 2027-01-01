@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -23,7 +24,7 @@ TIERS = ("small", "medium", "large")
 BASELINES = Path(__file__).resolve().parent / "baselines"
 CONTROLS = ("calibration:cpu:ms", "calibration:sql:ms")
 #: The measurement method. Raise it when a scenario changes what it measures: older baselines stop matching.
-PROTOCOL = 2
+PROTOCOL = 3
 
 
 def workload(fixture: Mapping[str, Any], configuration: Mapping[str, Any], protocol: int = PROTOCOL) -> str:
@@ -150,12 +151,19 @@ def baseline_from(runs: Sequence[Mapping[str, Any]], tier: str, note: str) -> di
     }
 
 
+#: The names of failed scenarios a record keeps, and what such a name looks like.
+MAX_FAILED = 40
+_SCENARIO = re.compile(r"[\w:.-]{1,80}", re.ASCII)
+
+
 def record(data: Mapping[str, Any], tier: str) -> dict[str, Any]:
     """The compact form the weekly report reads back from a notice annotation."""
     prefix = f"{tier}:"
+    failed = [failure.split(": ", 1)[0][len(prefix):] for failure in data["failures"] if failure.startswith(prefix)]
     return {"schema": RECORD_SCHEMA, "tier": tier, "sha": data["identity"]["sha"][:12],
             "w": workload_of(data, tier),
-            "complete": not any(f.startswith(prefix) for f in data["failures"]),
+            "complete": not failed,
+            "f": failed[:MAX_FAILED],
             "m": {name[len(prefix):]: [stat["n"], stat["median"], stat["mad"]]
                   + ([stat["p90"]] if stat.get("p90") is not None else [])
                   for name, stat in sorted(data["metrics"].items()) if name.startswith(prefix)}}
@@ -186,6 +194,7 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
             if data.get("schema") != RECORD_SCHEMA or data.get("tier") not in TIERS:
                 continue
             metrics = {}
+            failed = data.get("f") if isinstance(data.get("f"), list) else []
             for name, values in (data.get("m") or {}).items():
                 # One malformed metric is missing; the tier's other metrics still count.
                 try:
@@ -199,7 +208,9 @@ def parse_records(annotations: Sequence[Mapping[str, Any]]) -> dict[str, dict[st
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         found[data["tier"]] = {"sha": str(data.get("sha") or "")[:12], "complete": data.get("complete") is True,
-                               "workload": str(data.get("w") or ""), "metrics": metrics}
+                               "workload": str(data.get("w") or ""), "metrics": metrics,
+                               "failed": [name for name in failed[:MAX_FAILED]
+                                          if isinstance(name, str) and _SCENARIO.fullmatch(name)]}
     return found
 
 

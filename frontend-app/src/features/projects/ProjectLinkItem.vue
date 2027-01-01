@@ -5,6 +5,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
+import HighlightInsert from '../highlights/HighlightInsert.vue'
+import { LinkedText } from '../passages/linked-text'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
@@ -216,7 +218,7 @@ async function remove(): Promise<void> {
       </span>
     </div>
     <PassageQuote v-if="passage" :key="link.target.id" :quote="passage.quote" :name="passageNamed" />
-    <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
+    <p v-if="link.note && !open" class="prks-project-text prks-project-link__note"><LinkedText :text="link.note" /></p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
       <PrksChoiceGroup
         v-if="onQuestion"
@@ -282,6 +284,7 @@ async function remove(): Promise<void> {
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         ></textarea>
+        <HighlightInsert :text="draft.note" :name="t('projects.link.note')" plain :disabled="busy" />
       </PrksField>
       <ProjectSavedElsewhere
         v-model="editor.keepSaved.note"

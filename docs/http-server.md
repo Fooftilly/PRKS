@@ -301,8 +301,8 @@ Everything below was read from master 02845f1, before the request layer
 - **Streaming request bodies:**
   - Processing upload (`POST /api/processing-items`, up to 2 GiB by default);
   - one part of a large upload (`PUT /api/file-uploads/{upload_id}`, up to 4 MiB);
-  - `POST /api/processing-items/from-archive`, which answers when the server has
-    the whole PDF from the Internet Archive. After a proxy timeout the same
+  - `POST /api/processing-items/from-source`, which answers when the server has
+    the whole PDF from an outside source (`docs/sources.md`). After a proxy timeout the same
     `Idempotency-Key` finds the finished item;
   - a Work's PDF (`POST /api/works/{id}/pdf`, first PDF, replacement or annotated rendering, up to 2 GiB);
   - backup stage (`POST /api/backups/stage`, up to 64 GiB by default).

@@ -105,14 +105,21 @@ _DRIFT = """(step) => new Promise((resolve) => {
     const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
     const apart = () => document.querySelector('.work-comments__list > li').getBoundingClientRect().top
         - document.querySelector('.prks-pdf-page').getBoundingClientRect().top;
-    const start = apart();
+    let start;
+    let column;
     let most = 0;
     let frames = 0;
     const next = () => {
-        most = Math.max(most, Math.abs(apart() - start));
-        if (++frames > 30) return resolve(most);
-        viewer.scrollBy(0, step);
-        // After the frame is painted: a save line above the comments moves them, and they follow before the paint.
+        // A save line above the comments comes or goes between two frames. They follow before the next paint.
+        const top = document.querySelector('.work-comments').getBoundingClientRect().top;
+        const settled = top === column;
+        column = top;
+        if (settled) {
+            start ??= apart();
+            most = Math.max(most, Math.abs(apart() - start));
+            if (++frames > 30) return resolve(most);
+            viewer.scrollBy(0, step);
+        }
         requestAnimationFrame(() => setTimeout(next));
     };
     next();

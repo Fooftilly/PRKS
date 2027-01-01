@@ -34,7 +34,12 @@ Under **Responds to**, choose a verdict for each target. Changing the kind
 leaves existing verdicts alone. A new target starts with **Supports** for
 an Argument or **Holds** for a Stance.
 
-Under **Sources**, choose a file and enter the relevant pages. **Save** and
+Under **Sources**, choose a file and enter the relevant pages, or use
+**Passages** beside the file to cite a saved passage: PRKS fills in its pages
+and shows its words on the page of the Argument, with **Go to page**. In the
+reader, **Use in an argument** after **Save as Passage** does the same in one
+step, also for a new Argument or Stance. If you delete the passage, the source
+keeps its file and pages. **Save** and
 **Cancel** stay together at the bottom of the editor as you scroll.
 While offline, saved edits sync when the connection returns.
 
@@ -93,7 +98,7 @@ The graph shows:
 
 The Graph is read-only. Editing relationships is done on their normal PRKS records.
 
-A Work→Concept or Work→Argument edge means that Work's research notes contain explicit semantic markup. It does not mean the Work is objectively about that Concept, and it is not the same as an Argument source Work.
+A Work→Concept or Work→Argument edge means that Work's file notes contain explicit semantic markup. It does not mean the Work is objectively about that Concept, and it is not the same as an Argument source Work.
 
 Graph node IDs are namespaced (`concept:C-…`, `position:P-…`, `person:P-…`) because raw PRKS IDs are not unique across record types. The graph is rebuilt on request from the Library database plus the derived research-reference rows. There is no graph database and no schema migration for rendering.
 

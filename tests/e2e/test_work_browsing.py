@@ -1548,6 +1548,8 @@ class CardMenuTests(unittest.TestCase):
         page = self.start(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
         inside = """el => { const r = el.getBoundingClientRect();
             return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"""
+        # This button comes last and moves the cards down.
+        page.locator(".prks-work-select-btn").wait_for()
         self.cards.first.locator(".work-card__menu-btn").tap()
         expect(self.menu).to_be_visible()
         self.assertTrue(self.menu.evaluate(inside))
