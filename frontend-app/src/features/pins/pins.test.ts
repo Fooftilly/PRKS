@@ -2,11 +2,13 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PinsUpdateRequest } from '../../api/generated/openapi'
 import PinButton from './PinButton.vue'
+import PinnedPlaces from './PinnedPlaces.vue'
 import { savedViewRecords } from '../saved-views/records'
 import { pinned, PINS_MAX, registerPins, type Pin, type PinType } from './pins'
 
 const at = (n: number) => `2026-05-01T10:00:0${n}.000000Z`
-const place = (type: PinType, id: string, title = `Title ${id}`): Pin => ({ type, id, title })
+const place = (type: PinType, id: string, title = `Title ${id}`): Pin =>
+  ({ type, id, title, color: '', symbol: '' })
 
 let account: { key: string, userId: string } | null
 let server: { user_id: string, pins: Pin[], changed_at: string }
@@ -323,6 +325,56 @@ describe('the pin beside a title', () => {
     expect(pinned.value.at(-1)!.title).toBe('Harbours')
     await wrapper.get('button').trigger('click')
     expect(ids()).not.toContain('F-7')
+  })
+
+  it('brings a new color and symbol to the sidebar, also before the server knows them', async () => {
+    vi.stubGlobal('prksIcon', (name: string) => `<i class="lucide-${name}"></i>`)
+    server = { ...server, pins: [{ ...place('project', 'RP-1', 'Ports'), color: 'green', symbol: 'globe' }], changed_at: at(2) }
+    goOnline('online')
+    await settled()
+    const sidebar = mount(PinnedPlaces, { props: { currentHref: null } })
+    const icon = () => sidebar.get('.nav-link__icon')
+    expect([icon().attributes('data-prks-color'), icon().find('.lucide-globe').exists()]).toEqual(['green', true])
+    offline()
+    const wrapper = mount(PinButton, { props: { type: 'project', id: 'RP-1', title: 'Ports', record: { color: 'crimson', symbol: 'map' } } })
+    await settled()
+    expect([icon().attributes('data-prks-color'), icon().find('.lucide-map').exists()]).toEqual(['crimson', true])
+    await wrapper.setProps({ record: { color: '', symbol: '' } })
+    await settled()
+    expect([icon().attributes('data-prks-color'), icon().find('.lucide-telescope').exists()]).toEqual([undefined, true])
+  })
+
+  it('keeps a new look over the answer of a server that did not get it yet', async () => {
+    queue = [{ operation: 'SET_FOLDER_FIELD', entity_id: 'F-1', status: 'pending' }]
+    const wrapper = mount(PinButton, { props: { type: 'folder', id: 'F-1', title: 'Ports', record: { color: 'green', symbol: '' } } })
+    goOnline('online')
+    await settled()
+    expect(pinned.value[0]).toEqual({ ...place('folder', 'F-1', 'Ports'), color: 'green' })
+    queue = []
+    server = { ...server, pins: [{ ...place('folder', 'F-1', 'Ports'), color: 'blue' }, place('work', 'W-1')] }
+    tellSync({ acknowledged: true, op: { entity_id: 'F-1' } })
+    await settled()
+    expect(pinned.value[0]!.color).toBe('blue')
+    wrapper.unmount()
+  })
+
+  it('keeps the new look of a record that is pinned before the server has it', async () => {
+    queue = [{ operation: 'SET_FOLDER_FIELD', entity_id: 'F-8', status: 'pending' }]
+    server = { ...server, pins: [...server.pins, place('folder', 'F-8', 'Ports')], changed_at: at(2) }
+    own().pin({ ...place('folder', 'F-8', 'Ports'), color: 'green' })
+    await settled()
+    expect(own().unsent()).toEqual([])
+    expect(pinned.value.at(-1)).toEqual({ ...place('folder', 'F-8', 'Ports'), color: 'green' })
+  })
+
+  it('draws no color or symbol that PRKS does not have', async () => {
+    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
+    const held = JSON.parse(localStorage.getItem(name)!)
+    localStorage.setItem(name, JSON.stringify({ ...held, pins: [{ ...place('folder', 'F-1'), color: 'url(x)', symbol: 'nothing' }] }))
+    offline()
+    stop()
+    await start()
+    expect(pinned.value).toEqual([place('folder', 'F-1')])
   })
 
   it('says that a change is only in this tab when neither the server nor the browser took it', async () => {
