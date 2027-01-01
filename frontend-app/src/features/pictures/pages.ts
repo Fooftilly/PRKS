@@ -17,9 +17,13 @@ const shownAt = new Map<string, number>()
 /** The last answer of each file, when it was too old. */
 const tooOld = new Map<string, readonly AnsweredPage[]>()
 
+/** The records that were deleted while this page was open: a slow answer from before can still name them. */
+const gone = new Set<string>()
+
 // A restored backup can be older than what is shown: its pages count whatever their time.
 window.prksBrowserScope?.subscribe?.((event) => {
   if (event.type !== 'epoch') return
+  gone.clear()
   for (const workId of open.keys()) {
     shownAt.set(workId, 0)
     const pages = tooOld.get(workId)
@@ -41,7 +45,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
     const late = new Map(pages.map((page) => [page.asset_id, page]))
     held.forEach((page, at) => {
       const { regions, changed } = late.get(page.asset_id) ?? page
-      if (regions && changed > page.changed) held![at] = { ...page, regions, changed }
+      if (regions && changed > page.changed) held![at] = withoutGone({ ...page, regions, changed })
     })
     tooOld.set(workId, pages)
     return held
@@ -51,7 +55,7 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
   const shown = new Map(held.map((page) => [page.asset_id, page]))
   let complete = true
   const list = pages.map((page): PicturePage => {
-    if (page.regions) return { ...page, regions: page.regions }
+    if (page.regions) return withoutGone({ ...page, regions: page.regions })
     const { regions, changed } = shown.get(page.asset_id) ?? { regions: [], changed: 0 }
     if (changed !== page.changed) complete = false
     // The time stays that of the regions: a page with regions that the user did not see cannot be deleted.
@@ -78,18 +82,28 @@ export function refreshOpenLinks(): void {
 
 /** A deleted record takes the links to it from the places of the maps that are open, and a deleted map its own places. */
 export function forgetLinked(kind: PlaceLink['kind'], id: string): void {
-  const own = (link: PlaceLink) => link.kind === kind && link.id === id
-  const there = (place: PlaceElsewhere) => kind === 'work' && place.work_id === id
-  const without = (region: PictureRegion): PictureRegion => {
-    const same = region.same.filter((place) => !there(place))
-    return { ...region, links: region.links.filter((link) => !own(link)), same, same_total: region.same_total - region.same.length + same.length }
-  }
+  gone.add(`${kind} ${id}`)
   for (const held of open.values()) {
     held.forEach((page, at) => {
-      if (!page.regions.some(({ links, same }) => links.some(own) || same.some(there))) return
-      held[at] = { ...page, regions: page.regions.map(without) }
+      const now = withoutGone(page)
+      if (now !== page) held[at] = now
     })
   }
+}
+
+/** A backup gave deleted records back, and with a map its links to them. */
+export function recordsBroughtBack(): void {
+  gone.clear()
+}
+
+function withoutGone(page: PicturePage): PicturePage {
+  const own = (link: PlaceLink) => gone.has(`${link.kind} ${link.id}`)
+  const there = (place: PlaceElsewhere) => gone.has(`work ${place.work_id}`)
+  if (!gone.size || !page.regions.some(({ links, same }) => links.some(own) || same.some(there))) return page
+  return { ...page, regions: page.regions.map((region): PictureRegion => {
+    const same = region.same.filter((place) => !there(place))
+    return { ...region, links: region.links.filter((link) => !own(link)), same, same_total: region.same_total - region.same.length + same.length }
+  }) }
 }
 
 /** The pages as the file's record brought them just now. */
