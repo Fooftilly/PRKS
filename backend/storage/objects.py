@@ -90,7 +90,7 @@ _NO_HARDLINK_ERRNOS = frozenset(
 
 
 def _no_follow(path: str, flags: int) -> int:
-    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o666)
+    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
 
 
 class StorageObjectError(Exception):
@@ -629,7 +629,7 @@ class LocalFilesystemStorage:
         path, new = self._partial_path(partial, "state"), self._partial_path(partial, "next")
         try:
             _remove_quietly(new)
-            with open(new, "x", encoding="ascii") as handle:
+            with open(new, "x", encoding="ascii", opener=_no_follow) as handle:
                 handle.write(f"{size} {generation}" + (" published" if published else ""))
                 handle.flush()
                 fsync_open_file(handle.fileno())
