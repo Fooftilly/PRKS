@@ -366,3 +366,9 @@ export function newUploadKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
+
+/** Whether the server said no. After anything else the request can have been carried out, and only its answer was lost. */
+export function uploadWasRefused(error: unknown): error is PrksApiError {
+  return error instanceof PrksApiError && !error.local
+    && ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'PROCESSING_PICTURE_NOT_CHECKED', 'ARCHIVE_UNAVAILABLE', 'STORAGE_FULL'].includes(error.code ?? ''))
+}

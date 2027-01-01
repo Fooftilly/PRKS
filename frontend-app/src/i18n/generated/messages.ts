@@ -109,6 +109,8 @@ export interface MessageParams {
   'addSource.large.stop': never
   'addSource.large.stopFile': { file: string | number }
   'addSource.large.stopped': never
+  'addSource.large.stoppedFile': { file: string | number }
+  'addSource.large.stoppedPages': { file: string | number }
   'addSource.large.tooLarge': { limit: string | number; size: string | number }
   'addSource.large.unknown': { file: string | number }
   'addSource.large.waiting': never
