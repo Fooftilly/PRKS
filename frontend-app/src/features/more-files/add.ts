@@ -30,7 +30,10 @@ export const addingTo = (workId: string): readonly AddedFile[] => adding.get(wor
 /** The offline copy and the lists have the files from before the change. */
 export function filesChanged(workId: string): void {
   window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
-  window.prksMarkWorksBrowseChanged?.()
+  // Each card of a source tells how many files it has.
+  window.prksMarkWorkBrowseDisplayChanged?.()
+  window.prksMarkFoldersDomainChanged?.()
+  window.prksMarkPeopleDomainChanged?.()
 }
 
 /** The file under the type that PRKS reads, else as one that it only keeps. What the system calls it can be wrong. */

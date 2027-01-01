@@ -155,6 +155,17 @@ describe('Markdown', () => {
     expect(read.at(-1)!.body.textContent).toContain('After | all')
   })
 
+  it.each([['> ', '> '], ['>', '>'], ['> > ', '> > '], ['- ', '  '], ['> - ', '>   ']])('names the columns again for a table in a quotation or a list: %s', (first, next) => {
+    const rows = Array.from({ length: 40 }, (_, number) => `${next}| ship ${number} | ${number} |`)
+    const { parts } = markdownParts(`Ships\n\n${first}| Name | Tons |\n${next}|---|---:|\n${rows.join('\n')}\n${next}\n${next}${'After '.repeat(30)}\n${next}\n${next}${'all '.repeat(30)}`, 60, 200)
+    const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
+    expect(read.flatMap((part) => [...part.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent))))
+      .toEqual(rows.map((_row, number) => [`ship ${number}`, String(number)]))
+    const withNames = read.filter(({ body }) => body.textContent.includes('Name'))
+    expect(withNames.length).toBeGreaterThan(2)
+    expect(withNames).toEqual(read.filter(({ body }) => body.textContent.includes('ship ')))
+  })
+
   it.each(['> quoted', '- item', '<div>'])('does not name the columns in the lines after a table: %s', (next) => {
     const { parts } = markdownParts(`| Name | Tons |\n|---|---:|\n| ship | 1 |\n${`${next} words\n`.repeat(40)}`, 60, 200)
     expect(parts.length).toBeGreaterThan(2)

@@ -21,6 +21,7 @@ const HEADING = /^ {0,3}#{1,6}[ \t]/
 const COLUMNS = /^ {0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
 /** The signs of the quotations and list entries that a line opens or goes on with. */
 const BOXES = /^(?: *>[ \t]?| *(?:[-+*]|\d{1,9}[.)])[ \t]+)*/
+const QUOTES = /^(?: {0,3}>[ \t]?)*/
 const LIST = /[-+*.)][ \t]/
 /** The start of a block of code; words between two such signs are code inside a line. */
 const FENCE = /^( *)(`{3,}(?!`)(?!.*`)|~{3,})/
@@ -160,7 +161,7 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   }
   const cutAnywhere = (next: string) => {
     // A quotation, a list and some others end a table without an empty line.
-    if (columns.length && noteBlocks().lexer.blockTokens([...lines.slice(named), next].join('\n')).at(-1)?.type !== 'table') columns = []
+    if (columns.length && blocksOf(noteBlocks().lexer.blockTokens([...lines.slice(named), next].join('\n'))).at(-1)?.type !== 'table') columns = []
     if (fence) {
       lines.push((bare ? fence.quoted : fence.pad) + fence.signs)
       bare = true
@@ -198,7 +199,8 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
       else if (whole.trim()) deep = Math.min(deep, whole.search(/\S/))
     }
     const heading = !fence && !mark && HEADING.test(line)
-    if (fence || mark || heading || !line.trim()) columns = []
+    const quoted = QUOTES.exec(line)![0].length
+    if (fence || mark || heading || !line.slice(quoted).trim()) columns = []
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) {
       if (heading || !cutList()) cut()
     } else if (!mark && lines.length && long + line.length > most) {
@@ -213,8 +215,9 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     }
     long += (rest.at(-1) ?? line).length + 1
     const names = lines.at(-2)
-    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line) && names.length + line.length < most / 3) {
-      columns = [names, line]
+    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line.slice(quoted)) && names.length + line.length < most / 3) {
+      // The next part has the table without the sign of its list entry.
+      columns = [names.replace(BOXES, (boxes) => boxes.replace(/[^>\s]/g, ' ')), line]
       named = lines.length - 2
     }
   }

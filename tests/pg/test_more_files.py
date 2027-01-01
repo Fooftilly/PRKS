@@ -170,6 +170,22 @@ class MoreFilesTests(ServerApiTestCase):
                 self.assertEqual(self.refused(self.remove(self.main, made=seen["made"]), 409)["code"], "FILES_CHANGED")
         self.assertEqual(self.ok(self.remove(self.main))["files"], [])
 
+    def test_a_citation_of_a_passage_of_a_deleted_file_keeps_the_work_and_the_pages(self) -> None:
+        file = self.added(pdf_bytes("The better scan"), "better.pdf", PDF)["asset_id"]
+        for number in (1, 2):
+            self.run_sql("INSERT INTO prks.passages (library_id, id, asset_id, work_id, page_index_start,"
+                         " page_index_end, quote, geometry, capture_method)"
+                         " SELECT library_id, %s, id, work_id, 0, 0, 'x', '[]', 'pdf_text' FROM prks.assets WHERE id = %s", (f"PS-{number:032X}", file))
+        for argument, numbers in (("A-" + "B" * 32, (1, 2)), ("A-" + "A" * 32, (2,))):
+            self.run_sql("INSERT INTO prks.arguments (library_id, id, name, kind) SELECT library_id, %s, 'x', 'argument' FROM prks.works", (argument,))
+            for number in numbers:
+                self.run_sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, pages, passage_id)"
+                             " SELECT library_id, %s, %s, id, '7', %s FROM prks.works", (argument, number, f"PS-{number:032X}"))
+        self.assertEqual(self.ok(self.remove(file))["files"], [])
+        rows = self.run_sql("SELECT argument_id, pages, passage_id FROM prks.argument_sources ORDER BY argument_id")
+        self.assertEqual([tuple(row.values()) for row in rows], [("A-" + "A" * 32, "7", None), ("A-" + "B" * 32, "7", None)])
+        self.assertEqual(len(self.run_sql("SELECT 1 FROM prks.entity_revisions WHERE scope_type = 'argument-sources'")), 2)
+
     def test_a_better_scan_takes_the_place_of_the_file_and_the_highlights_stay_with_the_old_one(self) -> None:
         self.run_sql("INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)"
                      " SELECT library_id, id, 'mark-1', work_id, 'highlight', 'x', 0, '#ff0', '{}' FROM prks.assets WHERE id = %s", (self.main,))
