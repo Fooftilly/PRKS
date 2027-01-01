@@ -43109,6 +43109,19 @@
             ],
             "description": "The aliases that hold a word, for a ``tag`` whose name does not hold it.",
             "title": "Alias"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The region with the words, for a ``place`` or a ``region``.",
+            "title": "Region Id"
           }
         },
         "required": [
