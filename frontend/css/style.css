@@ -3857,6 +3857,7 @@ body.prks-workspace-dragging * {
     --surface-muted: var(--nav-hover);
     --surface-selected: var(--nav-selected);
     --focus-ring: var(--nav-focus-ring);
+    --look-lift: 30%;
     background: var(--nav-bg);
     color: var(--nav-text);
 }

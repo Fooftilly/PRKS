@@ -42,7 +42,8 @@ ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # The one job that signs: it attests the tested image and files, then publishes them.
 ATTESTING_JOB = ("release.yml", "publish")
 PAGES_JOB = ("ci-stats.yml", "deploy")
-RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
+RELEASE_SBOMS = ("${{ runner.temp }}/sbom/prks-runtime-amd64.spdx.json",
+                 "${{ runner.temp }}/sbom/prks-runtime-arm64.spdx.json")
 
 
 def _load(path: Path) -> dict:
@@ -226,13 +227,16 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                   if step.get("uses", "").startswith("actions/attest-build-provenance@")]
         publish = [i for i, step in enumerate(steps) if "gh release create" in step.get("run", "")]
         push = [i for i, step in enumerate(steps) if "skopeo copy --preserve-digests" in step.get("run", "")]
-        self.assertEqual(len(attest), 2)
+        self.assertEqual(len(attest), 4)
         self.assertEqual(len(publish), 1)
         self.assertEqual(len(push), 1)
         self.assertLess(push[0], attest[0])
         self.assertLess(attest[-1], publish[0])
-        self.assertIn(RELEASE_SBOM, steps[attest[1]]["with"]["subject-path"])
-        self.assertEqual(steps[attest[0]]["with"]["subject-digest"], "${{ needs.build.outputs.manifest }}")
+        for sbom in RELEASE_SBOMS:
+            self.assertIn(sbom, steps[attest[3]]["with"]["subject-path"])
+        self.assertEqual([steps[index]["with"]["subject-digest"] for index in attest[:3]], [
+            "${{ needs.list.outputs.list }}", "${{ needs.build.outputs.manifest-amd64 }}",
+            "${{ needs.build.outputs.manifest-arm64 }}"])
         for index in attest:
             self.assertNotIn("continue-on-error", steps[index])
             self.assertNotIn("if", steps[index])
