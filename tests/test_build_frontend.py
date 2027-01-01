@@ -384,6 +384,18 @@ class TrackedFileGuardTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(_git(self.repo.root, "status", "--porcelain"), "")
 
+    def test_a_dropped_output_that_git_no_longer_ignores_is_deleted_without_an_error(self) -> None:
+        self.assertEqual(self._main()[0], 0)
+        self.repo.write("frontend/retired/a.js", "old")
+        self.repo.write("frontend/retired/mine.js", "not from the build")
+        stamp_path = self.repo.root / build_frontend.STAMP
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        stamp["islands"]["two"]["files"]["frontend/retired/a.js"] = "x"
+        stamp_path.write_text(json.dumps(stamp), encoding="utf-8")
+        rc, out = self._main()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(_git(self.repo.root, "status", "--porcelain", "-uall"), "?? frontend/retired/mine.js\n")
+
     def test_build_that_writes_a_tracked_file_fails(self) -> None:
         def touch_source(root: Path, island, npm: str) -> None:
             self.repo._build(root, island, npm)

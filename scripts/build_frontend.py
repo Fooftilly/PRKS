@@ -277,6 +277,16 @@ def node_version(node: str) -> str:
     ).stdout.strip()
 
 
+def recorded_outputs(root: Path) -> set[str]:
+    """Every file that the islands wrote in the last build, by the stamp."""
+    islands = (read_stamp(root) or {}).get("islands")
+    records = islands.values() if isinstance(islands, dict) else ()
+    return {
+        rel for record in records if isinstance(record, dict) and isinstance(record.get("files"), dict)
+        for rel in record["files"]
+    }
+
+
 def _git_status(root: Path) -> dict[str, str | None] | None:
     """Non-ignored changed and untracked paths with their content hash, or None outside Git."""
     try:
@@ -440,11 +450,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         islands = tuple(island for island in ISLANDS if not args.island or island.name in args.island)
         before = _git_status(root)
+        former = recorded_outputs(root)
         built = build(root, islands, npm, node, clean=args.clean)
         after = _git_status(root)
         changed = sorted(
             rel for rel in (before or {}).keys() | (after or {}).keys()
             if (before or {}).get(rel, "") != (after or {}).get(rel, "")
+            # An output that the sources dropped is no longer ignored when its file is deleted.
+            and not (rel in former and rel not in (after or {}) and not (root / rel).exists())
         )
         if changed:
             print("The build changed files that Git tracks or does not ignore:", file=sys.stderr)
