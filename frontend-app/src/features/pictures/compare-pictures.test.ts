@@ -242,6 +242,23 @@ describe('two pictures that are compared', () => {
     expect(notice()).toBe('')
   })
 
+  it('keep the view of the one that the user looks at when the other one is asked for again', async () => {
+    down = '/X/'
+    const pane = await open()
+    const [first] = views as [FakeView]
+    first.on.placed(at(4, -50, -60))
+    first.follow.mockClear()
+    down = ''
+    const button = pane.get('[data-compare-side="1"] [role="alert"] button')
+    await button.trigger('pointerdown')
+    await button.trigger('click')
+    await flushPromises()
+    views[1]!.on.placed(at(1))
+    await flushPromises()
+    expect(first.follow).not.toHaveBeenCalled()
+    expect(views[1]!.follow).toHaveBeenCalled()
+  })
+
   it('come when the connection returns, and stay aligned', async () => {
     let tell = (_state: string) => {}
     vi.stubGlobal('prksOfflineRuntimeState', () => 'online')
@@ -279,6 +296,19 @@ describe('two pictures that are compared', () => {
 })
 
 describe('links to the second picture', () => {
+  it('show no region of a page that was deleted before its picture came', async () => {
+    const pages = putPages('W-GONE', ['A', 'B'].map(page))
+    const pane = await open({ workId: 'W-GONE', title: 'Atlas', pages, page: 'B' })
+    const [, second] = views as [FakeView, FakeView]
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => { run() })
+    pane.vm.showInSecond(1, { left: 0, top: 0, right: 0.1, bottom: 0.1 })
+    putPages('W-GONE', [page('B')])
+    await flushPromises()
+    expect(second.open.mock.lastCall![0]).toBe('B')
+    second.on.placed(at(1))
+    expect(second.show).not.toHaveBeenCalled()
+  })
+
   it('show the region of the last one', async () => {
     const pane = await open()
     const frames: (() => void)[] = []
