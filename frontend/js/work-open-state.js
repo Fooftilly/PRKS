@@ -22,7 +22,8 @@
      * carry; derived display fields are never invented, only copied. */
     const SNAPSHOT_FIELDS = ['id', 'title', 'created_at', 'status', 'doc_type', 'file_path', 'source_kind',
         'source_url', 'thumb_url', 'thumb_page', 'author_text', 'year', 'published_date',
-        'primary_author', 'primary_editor', 'linked_authors', 'file_size_bytes'];
+        'primary_author', 'primary_editor', 'linked_authors', 'file_size_bytes',
+        'duration_ms', 'picture_count', 'copy_kind'];
 
     /** The canonical sortable text form `/api/recent` rows carry. */
     function moment(iso) {
