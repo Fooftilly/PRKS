@@ -802,7 +802,9 @@ class WorkflowTests(unittest.TestCase):
     def test_only_a_nightly_image_may_refuse_a_release_before_1_0_whose_schema_file_changed(self):
         old, changed, added = "a  001.sql\nb  002.sql\n", "a  001.sql\nc  002.sql\n", "a  001.sql\nb  002.sql\nc  003.sql\n"
         both = json.dumps({"manifests": [{"platform": {"architecture": name}} for name in release.PROCESSORS]})
+        between = "a  001.sql\nc  0015.sql\nb  002.sql\n"
         for new, version, nightly, refuses in (
+                (between, "0.8.0", True, True),
                 (changed, "0.8.0", True, True), ("a  001.sql\n", "0.8.0", True, True), (added, "0.8.0", True, False),
                 (old, "0.8.0", True, False), (changed, "1.0.0", True, False), (changed, "0.8.0", False, False)):
             with self.subTest(new=new, version=version, nightly=nightly):
@@ -821,11 +823,13 @@ class WorkflowTests(unittest.TestCase):
                                   check=False).returncode == 0
 
         files = [migrate.SchemaFile(2, "two", "sha", b"")]
-        for reason, applied in (("newer_schema", (3, "three", "sha")), ("unknown_schema_file", (1, "one", "sha")),
-                                ("schema_file_changed", (2, "two", "other"))):
+        between = [migrate.SchemaFile(1, "one", "sha", b""), *files]
+        for reason, held, applied in (
+                ("newer_schema", files, (3, "three", "sha")), ("unknown_schema_file", files, (1, "one", "sha")),
+                ("schema_file_changed", files, (2, "two", "other")), ("out_of_order", between, (2, "two", "sha"))):
             with self.subTest(reason):
                 with self.assertRaises(migrate.MigrationError) as raised:
-                    migrate.plan(files, [migrate.AppliedFile(*applied)])
+                    migrate.plan(held, [migrate.AppliedFile(*applied)])
                 self.assertEqual(raised.exception.reason, reason)
                 self.assertTrue(accepted(f"PRKS cannot start: {raised.exception.message}"))
         self.assertFalse(accepted("PRKS cannot start: Cannot connect to the database."))
