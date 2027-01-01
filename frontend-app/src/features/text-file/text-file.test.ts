@@ -130,6 +130,13 @@ describe('Markdown', () => {
     expect(parts.filter((part) => part.includes('Name'))).toHaveLength(1)
   })
 
+  it('leads to a heading that has only signs', async () => {
+    const book = await openText(blob('Before\n\n## 📝\n\n## !\n'), 'md')
+    const section = await openSection(book, 0)
+    expect(book.contents.map(({ id }) => id)).toEqual(['heading', 'heading-1'])
+    expect(book.contents.map(({ id }) => section.places.get(id!)! > 0)).toEqual([true, true])
+  })
+
   it('names the headings in a quotation and a list too', async () => {
     const book = await openText(blob('[Jump](#inside)\n\n> ## Inside\n>\n> <h2>HTML</h2>\n\n- # In a list\n\n# Last\n'), 'md')
     expect(book.contents.map(({ id, label }) => [id, label])).toEqual([['inside', 'Inside'], ['in-a-list', 'In a list'], ['last', 'Last']])

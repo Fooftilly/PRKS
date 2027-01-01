@@ -256,7 +256,8 @@ def small(picture: Picture, turn: int) -> Small:
         # Without `info.json`: a list of pages would ask for one for each.
         asked = _fitting(picture.width, picture.height)
         try:
-            return Small(*_picture(_address(picture.address, picture.version, "full", *asked, turn)), False)
+            return Small(*_picture(_address(picture.address, picture.version, "full", *asked, turn)),
+                         asked == (picture.width, picture.height))
         except Unavailable:
             pass
     if turn:
@@ -272,7 +273,7 @@ def small(picture: Picture, turn: int) -> Small:
     if ready is None or ready == asked:
         raise Unavailable
     return Small(*_picture(_address(picture.address, picture.version, "full", *ready)),
-                 ready == (found.width, found.height) and ready != _fitting(*ready))
+                 ready == (found.width, found.height))
 
 
 def whole(picture: Picture) -> tuple[bytes, str]:
