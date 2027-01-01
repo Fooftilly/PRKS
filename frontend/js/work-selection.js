@@ -571,7 +571,10 @@
             if (!fn) throw new Error(T('bulk.updateFailed'));
             const answer = await fn(payload);
             showBulkChange(payload, answer, names, names.tags || new Map());
-            if (!stillOnCaptured(captured)) return { stale: true, ok: true };
+            if (!stillOnCaptured(captured)) {
+                void root.prksRepaintAfterUndo?.();
+                return { stale: true, ok: true };
+            }
             exitSelection();
             if (stillOnCaptured(captured)) refreshCurrentRoute(captured);
             return { stale: false, ok: true };
