@@ -27,6 +27,8 @@ _ERA = "bce?|ce|ad"
 _NTH = "st|nd|rd|th"
 _MONTH = "|".join(f"{name.lower()}|{name[:3].lower()}" for name in MONTHS) + "|sept"
 
+#: "2001–05" is years, and "2001-05" with a hyphen is May.
+_DASHED_YEARS = re.compile("(?<![0-9\u2010-\u2015-])([0-9]{4})[\u2012-\u2015]([0-9]{2})(?![0-9\u2010-\u2015-])")
 _DASHES = re.compile("[\u2010-\u2015\u2212]")
 _SPACES = re.compile("[ \t\r\n\u00a0]+")
 _DOTTED_ERA = re.compile(r"\b(?:(b)\. ?c\.(?: ?(e)\.)?|(a)\. ?d\.|(c)\. ?e\.)")
@@ -47,6 +49,10 @@ _MINUS_YEAR = re.compile("-([1-9][0-9]{0,3})")
 _SMALL = re.compile("[0-9]{1,2}")
 _ERA_END = re.compile(rf"(?:{_ERA})$")
 _SHORT_END = re.compile("(.*?)([0-9]{3,4}) ?[-/] ?([0-9]{1,2})")
+#: What stands before the year of a month that ends a range, as in "1844-05 to 1844-07".
+_RANGE_BEFORE = re.compile(".+(?:[-/]| to| until| till) ?")
+#: The form of a file stores the year 950 without the zero in front.
+_SHORT_YEAR_DAY = re.compile("[1-9][0-9]{0,2}-[0-9]{2}-[0-9]{2}")
 _SLASH = re.compile("([0-9]{3,4})/([0-9]{3,4})")
 _RANGE_SIGN = re.compile(" ?- ?| to | until | till ")
 _OPEN = re.compile("(before|after|until|till|since|from) (?:the )?(.*)")
@@ -477,7 +483,7 @@ def _short_end(text: str) -> str:
     An end in the next hundred years is near, as in ``1999-00``: ``2020-13`` is a month with a mistake.
     """
     found = _SHORT_END.fullmatch(text)
-    if not found:
+    if not found or _RANGE_BEFORE.fullmatch(found[1]):
         return text
     start, end = int(found[2]), int(found[3])
     years = (end - start) % 10 ** len(found[3])
@@ -505,7 +511,7 @@ def read(text: str) -> Optional[ScholarlyDate]:
     """What the user means with ``text``; None when PRKS does not understand it."""
     if len(text) > MAX_CHARS or re.match("[ \t\r\n\u00a0]*[\u2010-\u2015]", text):
         return None
-    plain = _SPACES.sub(" ", _DASHES.sub("-", text)).strip(" ")
+    plain = _SPACES.sub(" ", _DASHES.sub("-", _DASHED_YEARS.sub(r"\1 - \2", text))).strip(" ")
     if not plain.isascii():
         return None
     plain = plain.lower()
@@ -530,7 +536,8 @@ def from_edtf(edtf: str, calendar: Calendar = "gregorian") -> Optional[Scholarly
 
 def of_work(year: Optional[str], published_date: Optional[str]) -> Optional[ScholarlyDate]:
     """When a file was published: the fields in the order in which citations use them."""
-    return read(published_date or "") or read(year or "")
+    published = published_date or ""
+    return read(published.zfill(10) if _SHORT_YEAR_DAY.fullmatch(published) else published) or read(year or "")
 
 
 # --- Order and periods -------------------------------------------------------

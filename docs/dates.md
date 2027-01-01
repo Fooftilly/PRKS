@@ -82,6 +82,8 @@ more than four digits, and no list of dates.
   `iso_year` is the only function that does this step. A minus with a year and
   nothing else is the count of people: `-428` is 428 BC and `-1200` is 1200 BC.
   A year of four digits with a 0 in front, or with more behind it, is EDTF.
+- **A dash between years.** `2001–05` with a dash is 2001 to 2005. `2001-05` with
+  a hyphen is May 2001.
 - **Two digits.** `May 44` can be 1944, so it is not understood. `May 44 BC` and
   `44 AD` are.
 - **Day before month.** `05/04/1844` is 5 April. `05/13/1844` is not understood.

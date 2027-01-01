@@ -69,6 +69,12 @@ const COMPACT = /^([0-9]{2})([0-9]{2})([1-9][0-9]{3})$/
 const ISO = /^([0-9]{4}|-(?!0+-)[0-9]{1,4})-(?:([0-9]{2})|([0-9]{1,2})-([0-9]{1,2}))$/
 const MINUS_YEAR = /^-([1-9][0-9]{0,3})$/
 const SHORT_END = /^(.*?)([0-9]{3,4}) ?[-/] ?([0-9]{1,2})$/
+/** What stands before the year of a month that ends a range, as in "1844-05 to 1844-07". */
+const RANGE_BEFORE = /^.+(?:[-/]| to| until| till) ?$/
+/** "2001–05" is years, and "2001-05" with a hyphen is May. */
+const DASHED_YEARS = /(?<![0-9\u2010-\u2015-])([0-9]{4})[\u2012-\u2015]([0-9]{2})(?![0-9\u2010-\u2015-])/g
+/** The form of a file stores the year 950 without the zero in front. */
+const SHORT_YEAR_DAY = /^[1-9][0-9]{0,2}-[0-9]{2}-[0-9]{2}$/
 const SLASH = /([0-9]{3,4})\/([0-9]{3,4})/g
 const EDTF = /^(-?)(?:([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?|([0-9]{3})X|([0-9]{2})XX)([?~%]?)$/
 const SMALL = /^[0-9]{1,2}$/
@@ -408,7 +414,7 @@ function readOpen(text: string, calendar: Calendar): Parts | null {
  */
 function shortEnd(text: string): string {
   const found = SHORT_END.exec(text)
-  if (!found) return text
+  if (!found || RANGE_BEFORE.test(found[1]!)) return text
   const [start, end] = [Number(found[2]), Number(found[3])]
   const years = rest(end - start, 10 ** found[3]!.length)
   return years <= 10 || start % 100 < end ? `${found[1]}${found[2]} - ${start + years}` : ''
@@ -431,7 +437,7 @@ function readText(text: string, calendar: Calendar): Parts | null {
 /** What the user means with `text`; null when PRKS does not understand it. */
 export function readDate(text: string): ScholarlyDate | null {
   if (text.length > MAX_CHARS || /^[ \t\r\n\u00a0]*[\u2010-\u2015]/.test(text)) return null
-  let plain = text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[ \t\r\n\u00a0]+/g, ' ').replace(/^ | $/g, '')
+  let plain = text.replace(DASHED_YEARS, '$1 - $2').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[ \t\r\n\u00a0]+/g, ' ').replace(/^ | $/g, '')
   if (/[^\x00-\x7f]/.test(plain)) return null
   plain = plain.toLowerCase().replace(DOTTED_ERA, (_, before?: string, e?: string, ad?: string) =>
     before ? `bc${e ?? ''}` : ad ? 'ad' : 'ce')
@@ -450,8 +456,10 @@ export function dateFromEdtf(edtf: string, calendar: Calendar = 'gregorian'): Sc
 }
 
 /** When a file was published: the fields in the order in which citations use them. */
-export const dateOfWork = (year: string | null, publishedDate: string | null): ScholarlyDate | null =>
-  readDate(publishedDate ?? '') ?? readDate(year ?? '')
+export function dateOfWork(year: string | null, publishedDate: string | null): ScholarlyDate | null {
+  const published = publishedDate ?? ''
+  return readDate(SHORT_YEAR_DAY.test(published) ? published.padStart(10, '0') : published) ?? readDate(year ?? '')
+}
 
 // --- Order and periods -------------------------------------------------------
 
