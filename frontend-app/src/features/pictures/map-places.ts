@@ -5,7 +5,7 @@ import { prksQueryKeys } from '../../query/keys'
 import { forgetLinked, refreshOpenLinks } from './pages'
 import type { PagePlace } from '../places/open'
 import { placeFragment } from '../places/place'
-import { foundOn } from '../search/found-place'
+import { foundOn, type FoundPlace } from '../search/found-place'
 
 /** What the pages of the linked records read before is out of date. */
 export function mapPlacesChanged(): void {
@@ -50,9 +50,9 @@ const RECORDS: Record<PlaceLink['kind'], { readonly icon: string; readonly href:
 }
 export const recordOf = ({ kind, id }: PlaceLink) => ({ icon: RECORDS[kind].icon, href: RECORDS[kind].href(id) })
 
-/** The region whose name or comment the search found. */
-export function foundRegion(pages: readonly PicturePage[], wanted: readonly string[]): PagePlace | null {
+/** The region whose name or comment the search found, or another one with these words when it is gone. */
+export function foundRegion(pages: readonly PicturePage[], { texts, region }: Pick<FoundPlace, 'texts' | 'region'>): PagePlace | null {
   const all = pages.flatMap(({ regions }, at) => regions.map(({ id, name, comment }) => ({ page: at + 1, id, text: `${name}\n${comment}` })))
-  const found = all[foundOn(all.map(({ text }) => text), wanted)?.at ?? -1]
+  const found = all.find(({ id }) => id === region) ?? all[foundOn(all.map(({ text }) => text), texts)?.at ?? -1]
   return found ? { kind: 'page', page: found.page, region: found.id } : null
 }
