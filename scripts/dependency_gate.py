@@ -1515,14 +1515,17 @@ def wheel_fits(filename: str, python: tuple[int, int], machine: str) -> bool:
     pythons, abis, platforms = (part.split(".") for part in parts[-3:])
     major, minor = python
     own = f"cp{major}{minor}"
+
+    def up_to_ours(prefix: str) -> bool:
+        found = (re.fullmatch(rf"{prefix}{major}(\d+)", tag) for tag in pythons)
+        return any(match is not None and int(match.group(1)) <= minor for match in found)
+
     if "abi3" in abis:
-        interpreter = any(
-            (m := re.fullmatch(rf"cp{major}(\d+)", tag)) is not None and int(m.group(1)) <= minor for tag in pythons
-        )
+        interpreter = up_to_ours("cp")
     elif own in abis:
         interpreter = own in pythons
     else:
-        interpreter = "none" in abis and bool({own, f"py{major}", f"py{major}{minor}"} & set(pythons))
+        interpreter = "none" in abis and (own in pythons or f"py{major}" in pythons or up_to_ours("py"))
     return interpreter and any(
         tag == "any" or (tag.startswith(("manylinux", "linux_")) and tag.endswith(f"_{machine}")) for tag in platforms
     )

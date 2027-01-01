@@ -1655,7 +1655,7 @@ class RuntimeWheelTests(unittest.TestCase):
             return validate_runtime_wheels(root, files=lambda name, version: shas).issues
 
     def test_a_file_for_each_processor_or_for_any_passes(self):
-        for published in ([self.X86, self.ARM], ["demo-1.0-py3-none-any.whl"], ["demo-1.0-py2.py3-none-any.whl"],
+        for published in ([self.X86, self.ARM], ["demo-1.0-py3-none-any.whl"], ["demo-1.0-py2.py3-none-any.whl"], ["demo-1.0-py310-none-any.whl"],
                           ["demo-1.0-cp39-abi3-manylinux_2_28_x86_64.whl",
                            "demo-1.0-cp39-abi3-manylinux_2_28_aarch64.whl"]):
             with self.subTest(published=published):
@@ -1682,7 +1682,8 @@ class RuntimeWheelTests(unittest.TestCase):
 
     def test_a_free_threaded_or_newer_stable_file_does_not_fit(self):
         for filename in ("demo-1.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
-                         "demo-1.0-cp315-abi3-manylinux_2_28_x86_64.whl"):
+                         "demo-1.0-cp315-abi3-manylinux_2_28_x86_64.whl",
+                         "demo-1.0-py315-none-any.whl", "demo-1.0-py2-none-any.whl", "demo-1.0-cp313-none-any.whl"):
             with self.subTest(filename=filename):
                 self.assertFalse(wheel_fits(filename, (3, 14), "x86_64"))
 
