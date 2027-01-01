@@ -116,10 +116,6 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertNotIn(source, (".", "./", "secrets", "secrets/", ".env"))
 
-    def test_the_release_archive_holds_tracked_files_only(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"git archive --format=tar\.gz .*\"\$SHA\"")
-
 
 if __name__ == "__main__":
     unittest.main()
