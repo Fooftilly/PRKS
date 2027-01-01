@@ -16,7 +16,6 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
 import { focusInitialField } from './keyboard'
 import {
-  copyText,
   fillProfileEditor,
   formatPersonTemplate,
   parsePersonTemplate,
@@ -41,6 +40,7 @@ interface PersonTemplateWindow {
   openPersonProfileEdit?: () => unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
   openPersonProfileTemplateModal?: () => void
+  prksCopyTextToClipboard: (text: string) => Promise<void>
 }
 
 function runtime(): PersonTemplateWindow {
@@ -124,7 +124,7 @@ async function copy(kind: CopyKind): Promise<void> {
   const template = text.value.trim() || currentTemplate()
   const help = personTemplateHelpText()
   const payload = kind === 'guide' ? help : `${template}\n\n${help}`
-  const ok = await copyText(payload)
+  const ok = await runtime().prksCopyTextToClipboard(payload).then(() => true, () => false)
   if (generation !== copyGeneration) return
   if (kind === 'guide') say(ok ? t('createForms.template.guideCopied') : t('createForms.template.guideCopyFailed'), !ok)
   else say(ok ? t('createForms.template.bothCopied') : t('createForms.template.bothCopyFailed'), !ok)

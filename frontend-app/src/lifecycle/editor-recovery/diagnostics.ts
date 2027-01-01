@@ -259,12 +259,11 @@ function isIntactRecord(row: unknown): row is DraftRecord {
 function hasIntactShape(row: unknown): row is DraftRecord {
   if (!isSupportedRecord(row)) return false
   const r = row as unknown as Record<string, unknown>
-  const entityType = entityTypeOf(row.kind)
   return (
     (r.status === 'active' || r.status === 'tail-missing' || r.status === 'discarded') &&
-    r.entityType === entityType &&
     typeof r.entityId === 'string' &&
     r.entityId !== '' &&
+    r.entityType === entityTypeOf(row.kind, r.entityId) &&
     r.entityKey === entityKeyOf(row.kind, r.entityId) &&
     Number.isInteger(r.generation) &&
     finiteAtLeastZero(r.generation) &&
@@ -414,7 +413,7 @@ export function createRecoveryDiagnostics(rt: EditorRecoveryRuntime, options: Re
       pipelineState: record.pipeline ? record.pipeline.state : null,
       old: !isLive(lineage) && at - record.updatedAt > OLD_DRAFT_MS,
       superseded: supersededGeneration(storage, names, record.draftId) >= record.generation,
-      deletedHere: record.entityType === 'work' && readKey(storage, names.deletedWorkPrefix + record.entityId) !== null,
+      deletedHere: (record.entityType === 'work' || record.entityType === 'note') && readKey(storage, names.deletedWorkPrefix + record.entityId) !== null,
       fromEmergency: typeof record.emergencySource === 'string',
       earlierLibrary: isEarlierLibrary(record.base, rt.epoch),
       expect: { draftId: record.draftId, pageInstanceId: record.owner.pageInstanceId, generation: record.generation, status: record.status },

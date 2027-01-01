@@ -77,6 +77,9 @@ async function onStylesChanged(deleted: string | null): Promise<void> {
 }
 
 const CATALOG_LABEL: Readonly<Record<string, PlainMessageKey>> = {
+  author: 'common.role.author', editor: 'common.role.editor', translator: 'common.role.translator',
+  introduction: 'common.role.introduction', foreword: 'common.role.foreword', afterword: 'common.role.afterword',
+  interviewer: 'common.role.interviewer',
   year: 'fieldLabel.work.year', publisher: 'fieldLabel.work.publisher', location: 'fieldLabel.work.location',
   edition: 'fieldLabel.work.edition', journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume',
   pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',

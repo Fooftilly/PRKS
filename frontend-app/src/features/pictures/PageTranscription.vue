@@ -10,7 +10,7 @@ import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { rankOn } from '../search/found-place'
-import { matchParts } from '../search/result-matches'
+import { matchParts } from '../search/found-text'
 import { putPages } from './pages'
 
 const props = defineProps<{

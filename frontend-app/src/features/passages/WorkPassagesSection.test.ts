@@ -1114,6 +1114,21 @@ describe('Passages in the Work panel', () => {
     ])
   })
 
+  it('says how many Arguments lose the quote when the Passage is deleted', async () => {
+    world([row()])
+    window.fetchArguments = async () => [
+      { id: 'A-1', sources: [{ passage_id: null }, { passage_id: 'PS-1' }] }, { id: 'A-2', sources: [{ passage_id: 'PS-9' }] }, { id: 'A-3' }]
+    window.prksConfirmDestructive = vi.fn(async () => false)
+    const view = open()
+    await flushPromises()
+    await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
+    await flushPromises()
+    expect(window.prksConfirmDestructive).toHaveBeenCalledWith(expect.objectContaining({ message:
+      'PRKS deletes the Passage “the quoted text”. The file and its annotations do not change. ' +
+      '1 Argument or Stance quotes it: that source keeps its file and pages, without the quote.' }))
+    delete window.fetchArguments
+  })
+
   it('asks nothing once the panel left the Work while the links were counted', async () => {
     world([row()])
     window.prksConfirmDestructive = vi.fn(async () => true)

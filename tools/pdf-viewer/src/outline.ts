@@ -43,6 +43,34 @@ export function buildOutline<I extends Item>(
     return walk(top, 1, '');
 }
 
+type OutlineSource<I> = { ensureLoaded(): Promise<unknown>; getChildren(parent: unknown): readonly I[] };
+type OutlineItem = Item & { ref: unknown };
+
+export async function readOutline<I extends OutlineItem>(
+    outline: OutlineSource<I>,
+    documents: { getPageIndex(page: never): number },
+): Promise<OutlineNode[]> {
+    await outline.ensureLoaded();
+    return buildOutline(
+        outline.getChildren(null),
+        (item) => outline.getChildren(item.ref),
+        (page) => documents.getPageIndex(page as never),
+    );
+}
+
+export type OutlineChapter = { title: string; pageIndex: number | null };
+
+/** The first level with more than one entry: some files put the whole outline under one entry, the title. */
+export function chapterLevel(nodes: readonly OutlineNode[]): readonly OutlineNode[] {
+    let level = nodes;
+    while (level.length === 1 && level[0].children.length) level = level[0].children;
+    return level;
+}
+
+export function outlineChapters(nodes: readonly OutlineNode[]): OutlineChapter[] {
+    return chapterLevel(nodes).map(({ title, pageIndex }) => ({ title, pageIndex }));
+}
+
 type VisibleEntry = { node: OutlineNode; parentId: string | null };
 
 export function visibleOutline(nodes: readonly OutlineNode[], expanded: ReadonlySet<string>): VisibleEntry[] {

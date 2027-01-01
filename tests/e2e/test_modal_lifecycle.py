@@ -433,7 +433,7 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#role-work-results").wait_for(state="hidden")
         self.assertTrue(_modal_open(page, "role-modal"))
         roles = page.locator('#role-modal [role="radio"]')
-        self.assertEqual(roles.count(), 8)
+        self.assertEqual(roles.count(), 10)
         self.assertTrue(roles.evaluate_all("""buttons => buttons.every(b =>
             b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1
         )"""))

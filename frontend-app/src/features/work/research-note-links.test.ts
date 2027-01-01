@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { registerPlaces } from '../places/register'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
+import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
+import noteStateSource from '../../../../frontend/js/note-state.js?raw'
+import workNotesStateSource from '../../../../frontend/js/work-notes-state.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 
 type Row = { id: string; title: string; person?: boolean }
@@ -26,7 +29,7 @@ const people = [
 
 beforeAll(() => {
   vi.stubGlobal('personDisplayName', (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`.trim())
-  for (const source of [researchLinksSource, worksSource]) page.eval(source)
+  for (const source of [researchLinksSource, syncReconcileSource, noteStateSource, workNotesStateSource, worksSource]) page.eval(source)
 })
 
 function link(text: string, works: { id: string; title: string }[] = []) {
@@ -162,7 +165,9 @@ describe('a [[name]] link in a document', () => {
     ['an Argument', 'argument:A-1', { text: 'The knowledge argument' }],
     ['a highlight of this file with its page', 'pdf:AN-1|A quote - p. xii', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
     ['a highlight that only the server knows', 'pdf:AN-2|Far - p. 9', { text: 'Far', annotation: 'AN-2' }],
-    ['a page of this file', 'pdf:page=12', { text: '', work: 'W-own', pageIndex: 11 }],
+    ['a highlight of a named file', 'pdf:AN-2@W-7|Far', { text: 'Far', annotation: 'AN-2', file: 'W-7' }],
+    ['a highlight of this file by its name', 'pdf:AN-1@W-own|A quote', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
+    ['the same id in another file', 'pdf:AN-1@W-7', { text: '', annotation: 'AN-1', file: 'W-7' }],
     ['a page of a file, with the old label for a file that is gone', 'work:W-1#page=12|page 12', { text: '', oldTitle: 'page 12', work: 'W-1', pageIndex: 11 }],
     ['a moment of a file', 'work:W-1#t=754|12:34', { text: '', oldTitle: '12:34', work: 'W-1', time: '12:34' }],
     ['a name that nothing has', 'Nobody|this one', { text: 'this one' }],

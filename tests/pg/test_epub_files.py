@@ -132,6 +132,13 @@ class EpubFileTests(ServerApiTestCase):
         shown = linked["links"][0]["target"]["passage"]
         self.assertEqual((shown["chapter"], shown["page_label_start"]), ("The Harbour", "7"))
 
+    def test_a_source_of_an_argument_names_the_chapter(self) -> None:
+        passage = self.ok(self.capture(), 201)
+        made = self.ok(self.send("POST", "/api/arguments", {
+            "name": "Letters reach the merchant", "kind": "argument", "sources": [{"work_id": self.work, "pages": "", "passage_id": passage["id"]}]}), 201)
+        shown = self.ok(self.get(f"/api/arguments/{made['id']}"))["sources"][0]["passage"]
+        self.assertEqual((shown["chapter"], shown["page_label_start"]), ("The Harbour", "7"))
+
     def test_a_passage_that_fits_no_place_is_refused(self) -> None:
         for more, code in (
                 ({"capture_detail": {"start": 9, "end": 9}}, "invalid_capture_detail"),

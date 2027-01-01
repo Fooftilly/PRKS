@@ -216,6 +216,19 @@ class BookFile(BaseModel):
     byte_size: int
 
 
+class SavedFrom(BaseModel):
+    """The outside source a Work's PDF was taken from, as it stated it that day."""
+
+    model_config = _FORBID
+
+    source: str = Field(description="Such as ``archive``.")
+    id: str
+    url: str = Field(description="The item's page.")
+    version: str = Field(description="The exact version, empty when the source has none.")
+    rights: str = Field(description="``public``, a Creative Commons licence, the source's own words, or empty.")
+    date: str = Field(description="UTC.")
+
+
 class WorkDetail(BaseModel):
     """``GET /api/works/:id``: the Work with its notes, credits, Tags and annotations."""
 
@@ -235,6 +248,7 @@ class WorkDetail(BaseModel):
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
     source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures", "ebook", "text"]]
     source_url: Optional[str]
+    saved_from: Optional[SavedFrom]
     source_mime: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]
@@ -256,6 +270,7 @@ class WorkDetail(BaseModel):
     doi: Optional[str]
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str = Field(description="The Work's citation style id; empty for the Library's.")
+    language: str = Field(description="The ISO 639 code of the language it is written in; empty when not set.")
     copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
     copy_place: str = Field(description="Where the paper copy is; empty when not said.")
     borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
@@ -320,6 +335,7 @@ class WorkMetadataFields(BaseModel):
     isbn: MetadataFieldValue
     issue: MetadataFieldValue
     journal: MetadataFieldValue
+    language: MetadataFieldValue
     location: MetadataFieldValue
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
@@ -462,6 +478,7 @@ class WorkPatch(BaseModel):
     source_mime: Optional[str] = omittable()
     hide_pdf_link_annotations: Union[bool, int, str] = omittable("true, 1 or \"1\"/\"true\"/\"yes\" hide them.")
     citation_style: str = omittable("A style id, or empty for the Library's.")
+    language: str = omittable("An ISO 639 code of the list that PRKS offers, or empty.")
     copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
     copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
     borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
@@ -626,46 +643,6 @@ class CopyPlaces(BaseModel):
     model_config = _FORBID
 
     places: list[str]
-
-
-class ArchiveItemRequest(BaseModel):
-    model_config = _IGNORE
-
-    url: str = Field(description="The address of an item of archive.org.")
-
-
-class ArchivePdf(BaseModel):
-    model_config = _FORBID
-
-    name: str = Field(description="The name inside the item, for ``POST /api/processing-items/from-archive``.")
-    title: str
-    size: int = Field(description="In bytes.")
-
-
-class ArchiveRecording(BaseModel):
-    model_config = _FORBID
-
-    url: str = Field(description="The address of this one recording, for a video Work.")
-    name: str
-    title: str
-    seconds: Optional[int]
-
-
-class ArchiveItemResult(BaseModel):
-    model_config = _FORBID
-
-    identifier: str
-    url: str = Field(description="The item's page.")
-    medium: Literal["book", "video", "audio", "other"]
-    fields: dict[str, str] = Field(description="Work fields the record fills, as a lookup answers them.")
-    rights: str = Field(description="``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own "
-                                    "words, or empty when it says nothing.")
-    lend_only: bool = Field(description="The archive only lends this book: there is no PDF to save.")
-    pages: Optional[int]
-    pdfs: list[ArchivePdf] = Field(description="The PDFs anyone may download.")
-    recordings: list[ArchiveRecording]
-    picture_url: str = Field(description="The picture's address, for ``thumb_url``.")
-    picture: Optional[str] = Field(description="A small copy of the picture as a ``data:`` URL.")
 
 
 class VideoDetailsRequest(BaseModel):
