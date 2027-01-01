@@ -21,7 +21,7 @@ from backend.domain.identity.library_scope import (
 )
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.objects import lifecycle, media_files
-from backend.domain.works import pictures, reading_places
+from backend.domain.works import commands, pictures, reading_places
 from backend.media import picture_tiles
 from backend.runtime import restricted_process
 from backend.storage.objects import (
@@ -267,6 +267,11 @@ class PagesTests(PicturesTestCase):
         self.assertEqual(library_query(self.db, other, lambda scope: pictures.room(scope, held, 1)), 0)
         library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: reading_places.follow(scope, ids[0], ids[1], [1, 1]))
         self.assertEqual(self.sql("SELECT DISTINCT page, count(*) OVER () AS n FROM prks.reading_places"), [{"page": 2, "n": 2}])
+        before = self.ok(self.get(f"/api/works/{work}"))
+        page = commands.ManagedFile(storage_locator="a.png", sha256="0" * 64, byte_size=1, media_format="png")
+        self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: commands.add_pages(
+            scope, work, [("AS-" + "0" * 32, page)], mock.Mock())), commands.WORK_NOT_FOUND)
+        self.assertEqual(self.ok(self.get(f"/api/works/{work}")), before)
         with self.assertRaises(pictures.NoSuchPictures):
             pictures.arrange(self.db, other, work, base, base[:1])
         self.assertEqual(len(self.pages(work)), 2)
