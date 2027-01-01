@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from scripts.ci import master_ci
 from scripts.ci.scheduled_report import ApiError
 from scripts.release import release
 from scripts.release.release import ReleaseError
+from tests.workflow_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
@@ -201,6 +203,111 @@ class OciTests(unittest.TestCase):
             self.assertEqual(out.getvalue(), f"manifest={manifest}\nconfig={config}\n")
 
 
+def _sha(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+class ListTests(unittest.TestCase):
+    """One list of exactly the two tested images (#2850)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.images = {processor: self._image(processor) for processor in release.PROCESSORS}
+
+    def _image(self, processor: str, *, architecture: str | None = None, revision: str = HEAD,
+               change: bytes = b"") -> str:
+        """Write one image archive. ``change`` goes into a layer after its digest was taken."""
+        layers = {_sha(data): data for data in (b"shared layer", b"layer of " + processor.encode())}
+        config = json.dumps({"os": "linux", "architecture": architecture or processor, "config": {
+            "Labels": {"org.opencontainers.image.revision": revision, "other": processor}}}).encode()
+        manifest = json.dumps({
+            "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": {"digest": _sha(config)},
+            "layers": [{"digest": digest} for digest in layers]}).encode()
+        blobs = {_sha(manifest): manifest, _sha(config): config,
+                 **{digest: data + change for digest, data in layers.items()}}
+        _oci(self.folder / release.image_archive(processor), [{"digest": _sha(manifest)}],
+             {"blobs/sha256/" + digest.removeprefix("sha256:"): data for digest, data in blobs.items()})
+        return _sha(manifest)
+
+    def test_the_list_names_both_tested_images_and_holds_all_their_content(self):
+        digest = release.make_list(self.folder, self.images)
+        with tarfile.open(self.folder / release.LIST_ARCHIVE) as tar:
+            files = {}
+            for member in tar:
+                handle = tar.extractfile(member)
+                assert handle is not None
+                self.assertNotIn(member.name, files)
+                files[member.name] = handle.read()
+        for name, data in files.items():
+            if name.startswith("blobs/"):
+                self.assertEqual("sha256:" + name.rsplit("/", 1)[1], _sha(data))
+        self.assertEqual([entry["digest"] for entry in json.loads(files["index.json"])["manifests"]], [digest])
+        index = json.loads(files["blobs/sha256/" + digest.removeprefix("sha256:")])
+        self.assertEqual({entry["platform"]["architecture"]: entry["digest"] for entry in index["manifests"]}, self.images)
+        self.assertEqual(index["annotations"], {"org.opencontainers.image.revision": HEAD})
+        # Two manifests, two configurations, three layers and the list.
+        self.assertEqual(sum(name.startswith("blobs/") for name in files), 8)
+
+    def test_the_same_images_give_the_same_bytes(self):
+        digest = release.make_list(self.folder, self.images)
+        first = (self.folder / release.LIST_ARCHIVE).read_bytes()
+        self.assertEqual(release.make_list(self.folder, dict(self.images)), digest)
+        self.assertEqual((self.folder / release.LIST_ARCHIVE).read_bytes(), first)
+
+    def test_an_image_that_was_not_tested_is_refused(self):
+        tested = dict(self.images)
+        self._image("arm64", revision=OTHER)
+        with self.assertRaisesRegex(ReleaseError, "is not the tested arm64 image"):
+            release.make_list(self.folder, tested)
+
+    def test_changed_content_behind_a_tested_digest_is_refused(self):
+        self.assertEqual(self._image("arm64", change=b"!"), self.images["arm64"])
+        with self.assertRaisesRegex(ReleaseError, "the content of sha256:.* changed"):
+            release.make_list(self.folder, self.images)
+
+    def test_an_image_for_the_other_processor_is_refused(self):
+        self.images["arm64"] = self._image("arm64", architecture="amd64")
+        with self.assertRaisesRegex(ReleaseError, "linux/amd64, not linux/arm64"):
+            release.make_list(self.folder, self.images)
+
+    def test_images_of_two_commits_are_refused(self):
+        self.images["arm64"] = self._image("arm64", revision=OTHER)
+        with self.assertRaisesRegex(ReleaseError, "different builds"):
+            release.make_list(self.folder, self.images)
+
+    def test_the_command_needs_one_image_for_each_processor(self):
+        both = [f"{processor}={digest}" for processor, digest in self.images.items()]
+        for pairs in ([], both[:1], [*both, both[0]], [both[0], "arm64=latest"], [both[0], both[1].replace("arm64", "arm")]):
+            with self.subTest(pairs=pairs), contextlib.chdir(self.folder), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(release.main(["list", *(part for pair in pairs for part in ("--image", pair))]), 1)
+                self.assertFalse((self.folder / release.LIST_ARCHIVE).exists())
+
+
+class VerifyFilesTests(unittest.TestCase):
+    def test_a_changed_or_added_file_stops_the_job(self):
+        script = ROOT / "scripts/release/verify_files.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            image = folder / release.IMAGE_ARCHIVE
+            image.write_bytes(b"tested")
+            sums = subprocess.run(["sha256sum", "--", image.name], cwd=folder, check=True, capture_output=True).stdout
+            (folder / "SHA256SUMS").write_bytes(sums)
+            run = lambda: subprocess.run(  # noqa: E731
+                ["bash", str(script), tmp, hashlib.sha256(sums).hexdigest()], capture_output=True, check=False).returncode
+            self.assertEqual(run(), 0)
+            (folder / "extra").write_bytes(b"x")
+            self.assertNotEqual(run(), 0)
+            (folder / "extra").unlink()
+            image.write_bytes(b"changed")
+            self.assertNotEqual(run(), 0)
+            # New checksums for the changed file do not help: the build job recorded theirs.
+            (folder / "SHA256SUMS").write_bytes(
+                subprocess.run(["sha256sum", "--", image.name], cwd=folder, check=True, capture_output=True).stdout)
+            self.assertNotEqual(run(), 0)
+
+
 class EnvironmentTests(unittest.TestCase):
     reviewers = {"type": "required_reviewers", "prevent_self_review": False,
                  "reviewers": [{"type": "User", "reviewer": {"id": release.MAINTAINER_ID}}]}
@@ -256,7 +363,7 @@ class PublishedTests(unittest.TestCase):
     def _release(self, folder: Path, *, digest: str | None = None, extra: str | None = None) -> None:
         files = {"prks-1.0.0-source.tar.gz": b"source", "prks-1.0.0.tar.gz": b"runnable",
                  "image-digest.txt": (digest or self.manifest).encode() + b"\n",
-                 "prks-runtime.spdx.json": b"{}"}
+                 "prks-runtime-amd64.spdx.json": b"{}", "prks-runtime-arm64.spdx.json": b"{}"}
         for name, data in files.items():
             (folder / name).write_bytes(data)
         listed = [name for name in files if name != extra]
@@ -266,7 +373,7 @@ class PublishedTests(unittest.TestCase):
     def test_accepts_exactly_the_published_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             self._release(Path(tmp))
-            self.assertIn("exactly the 4 files", release.check_published(Path(tmp), "1.0.0", self.manifest))
+            self.assertIn("exactly the 5 files", release.check_published(Path(tmp), "1.0.0", self.manifest))
 
     def test_a_missing_or_unlisted_file_fails(self):
         for name in release.published_files("1.0.0"):
@@ -288,12 +395,12 @@ class PublishedTests(unittest.TestCase):
     def test_a_changed_file_or_another_digest_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             self._release(Path(tmp))
-            (Path(tmp) / "prks-runtime.spdx.json").write_bytes(b"[]")
+            (Path(tmp) / "prks-runtime-arm64.spdx.json").write_bytes(b"[]")
             with self.assertRaisesRegex(ReleaseError, "does not match"):
                 release.check_published(Path(tmp), "1.0.0", self.manifest)
         with tempfile.TemporaryDirectory() as tmp:
             self._release(Path(tmp), digest="sha256:" + "d" * 64)
-            with self.assertRaisesRegex(ReleaseError, "not the built image"):
+            with self.assertRaisesRegex(ReleaseError, "not the list of the tested images"):
                 release.check_published(Path(tmp), "1.0.0", self.manifest)
 
 
@@ -387,12 +494,18 @@ class NotesTests(unittest.TestCase):
     def test_notes_carry_the_section_and_verification(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "CHANGELOG.md").write_text("## 1.0.0\n\n- first\n", encoding="utf-8")
-            notes = release.release_notes("1.0.0", root=Path(tmp))
+            images = {"amd64": "sha256:" + "1" * 64, "arm64": "sha256:" + "2" * 64}
+            index = "sha256:" + "3" * 64
+            notes = release.release_notes("1.0.0", index, images, root=Path(tmp))
             self.assertTrue(notes.startswith("- first"))
             self.assertIn("gh attestation verify oci://ghcr.io/", notes)
+            for name, digest in {"every computer": index, **images}.items():
+                self.assertIn(f"| {name} | `{digest}` |", notes)
+            for processor in images:
+                self.assertIn(f"gh attestation verify prks-runtime-{processor}.spdx.json", notes)
             self.assertIn("/blob/v1.0.0/docs/releases.md", notes)
             with self.assertRaises(ReleaseError):
-                release.release_notes("2.0.0", root=Path(tmp))
+                release.release_notes("2.0.0", index, images, root=Path(tmp))
 
 
 class WorkflowTests(unittest.TestCase):
@@ -421,7 +534,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.jobs["gates"]["strategy"]["matrix"]["workflow"], list(master_ci.WORKFLOWS))
 
     def test_publishing_waits_for_every_check_and_the_approval(self):
-        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "approval"})
+        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "list", "approval"})
         self.assertNotIn("grype", self._needs("publish") | self._needs("verify"))
         condition = self.jobs["approval"]["if"]
         for part in ("github.event_name == 'workflow_dispatch'", "inputs.publish",
@@ -441,8 +554,7 @@ class WorkflowTests(unittest.TestCase):
     def test_every_job_that_downloads_the_files_verifies_them_first(self):
         for name, job in self.jobs.items():
             steps = job["steps"]
-            if not any("download-artifact" in s.get("uses", "") and s["with"]["name"] == "prks-release"
-                       for s in steps):
+            if not any("download-artifact" in s.get("uses", "") and "sbom" not in str(s["with"]) for s in steps):
                 continue
             downloads = [i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", "")]
             verified = [i for i, s in enumerate(steps) if "verify_files.sh" in s.get("run", "")
@@ -458,7 +570,64 @@ class WorkflowTests(unittest.TestCase):
         published = [s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", "")]
         self.assertEqual(len(published), 1)
         self.assertIn("--preserve-digests", published[0])
-        self.assertIn('[[ "$pushed" == "$MANIFEST" ]]', published[0])
+        self.assertIn("--all", published[0])
+        for check in ('holds "@$AMD64" "$AMD64"', 'holds "@$ARM64" "$ARM64"', 'holds ":$VERSION" "$LIST"'):
+            self.assertIn(check, published[0])
+
+    def test_both_processors_run_on_their_own_machines(self):
+        machines = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
+        for name in ("build", "test", "verify"):
+            job = self.jobs[name]
+            with self.subTest(job=name):
+                self.assertEqual(job["strategy"]["matrix"]["processor"], list(release.PROCESSORS))
+                self.assertEqual({processor: evaluate(job["runs-on"], processor=processor) for processor in machines},
+                                 machines)
+                self.assertNotIn("continue-on-error", job)
+        self.assertNotRegex(WORKFLOW.read_text(encoding="utf-8"), r"qemu|docker build[^\n]*--platform")
+
+    def test_the_list_is_made_from_both_tested_images_and_publishing_pushes_it(self):
+        self.assertEqual(self._needs("list"), {"candidate", "build", "test"})
+        self.assertNotIn("if", self.jobs["list"])
+        outputs = self.jobs["build"]["outputs"]
+        for processor in release.PROCESSORS:
+            for kind in ("manifest", "config", "sums"):
+                self.assertEqual(outputs[f"{kind}-{processor}"], f"${{{{ steps.digest.outputs.{kind}-{processor} }}}}")
+        rehearsed = next(s["run"] for s in self.jobs["list"]["steps"] if s["name"] == "Rehearse the push")
+        self.assertIn("skopeo copy --preserve-digests --all", rehearsed)
+        push = next(s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
+        self.assertLess(push.index('[[ "$named" == "amd64=$AMD64 arm64=$ARM64" ]]'), push.index("skopeo login"))
+
+    def _push(self, *, named: str, existing: str) -> tuple[int, str]:
+        """Run the push step with a registry that holds ``existing`` under the tag."""
+        step = next(s for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
+        with tempfile.TemporaryDirectory() as tmp:
+            skopeo = Path(tmp) / "skopeo"
+            skopeo.write_text(
+                "#!/bin/sh\n"
+                'echo "$1" >> "$CALLS"\n'
+                'case "$*" in\n'
+                "  login*) cat > /dev/null ;;\n"
+                '  *oci-archive:*list.oci.tar) printf %s "$NAMED" ;;\n'
+                '  inspect*) [ -n "$EXISTING" ] || { echo "manifest unknown" >&2; exit 1; }; printf %s "$EXISTING" ;;\n'
+                "esac\n", encoding="utf-8")
+            skopeo.chmod(0o755)
+            calls = Path(tmp) / "calls"
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", CALLS=str(calls), NAMED=named, EXISTING=existing,
+                       RUNNER_TEMP=tmp, IMAGE="ghcr.io/fooftilly/prks", VERSION="1.0.0", LIST="sha256:list",
+                       AMD64="sha256:a", ARM64="sha256:b", GH_TOKEN="t", GITHUB_ACTOR="a")
+            code = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, check=False).returncode
+            return code, calls.read_text(encoding="utf-8")
+
+    def test_another_image_or_an_existing_version_is_never_pushed(self):
+        entries = lambda arm: json.dumps({"manifests": [  # noqa: E731
+            {"digest": "sha256:a", "platform": {"architecture": "amd64"}},
+            {"digest": arm, "platform": {"architecture": "arm64"}}]})
+        for named, existing in ((entries("sha256:other"), ""), (entries("sha256:b"), "another list")):
+            with self.subTest(named=named, existing=existing):
+                code, calls = self._push(named=named, existing=existing)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("copy", calls)
+        self.assertIn("copy", self._push(named=entries("sha256:b"), existing="")[1])
 
     def test_tests_run_on_the_loaded_artifact(self):
         runs = "\n".join(s.get("run", "") for s in self.jobs["test"]["steps"])
@@ -472,7 +641,8 @@ class WorkflowTests(unittest.TestCase):
         env = [s.get("env", {}) for s in self.jobs["test"]["steps"]]
         self.assertIn({"PRKS_COMPOSE_SKIP_BUILD": "1"}, env)
 
-    def test_the_upgrade_starts_the_candidate_even_when_it_shares_the_published_version(self):
+    def _upgrade(self, processor: str, manifest: str) -> subprocess.CompletedProcess[str]:
+        """Run the upgrade step; the published version 1.0.0 has ``manifest``."""
         step = next(s for s in self.jobs["test"]["steps"] if s["name"] == "Upgrade from the latest published release")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -486,6 +656,7 @@ class WorkflowTests(unittest.TestCase):
                 "  image) awk -v r=\"$5\" '$1 == r {print $2}' \"$IDS\" ;;\n"
                 "  pull) echo \"$2 sha256:published\" > \"$IDS\" ;;\n"
                 "  login) cat > /dev/null ;;\n"
+                '  manifest) printf %s "$PUBLISHED" ;;\n'
                 "esac\n", encoding="utf-8")
             for tool in ("gh", "docker"):
                 (bin_dir / tool).chmod(0o755)
@@ -494,11 +665,24 @@ class WorkflowTests(unittest.TestCase):
             check.write_text('echo "$1 -> $2"\n', encoding="utf-8")
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", IDS=str(root / "ids"),
                        IMAGE="ghcr.io/fooftilly/prks", VERSION="1.0.0", MANIFEST="sha256:manifest",
-                       CONFIG="sha256:candidate", GH_TOKEN="t", GITHUB_ACTOR="a", GITHUB_REPOSITORY="o/r")
-            result = subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True,
-                                    check=False)
+                       CONFIG="sha256:candidate", GH_TOKEN="t", GITHUB_ACTOR="a", GITHUB_REPOSITORY="o/r",
+                       PROCESSOR=processor, PUBLISHED=manifest)
+            return subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True,
+                                  check=False)
+
+    def test_the_upgrade_starts_the_candidate_even_when_it_shares_the_published_version(self):
+        both = json.dumps({"manifests": [{"platform": {"architecture": name}} for name in release.PROCESSORS]})
+        for processor, manifest in (("amd64", both), ("arm64", both), ("amd64", '{"layers": []}')):
+            with self.subTest(processor=processor, manifest=manifest):
+                result = self._upgrade(processor, manifest)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
+
+    def test_the_upgrade_is_left_out_while_the_last_release_has_no_image_for_the_processor(self):
+        result = self._upgrade("arm64", '{"layers": []}')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
+        self.assertIn("has no image for arm64", result.stdout)
+        self.assertNotIn("->", result.stdout)
 
     def test_sbom_comes_from_the_tested_archive(self):
         steps = self.jobs["test"]["steps"]
@@ -508,14 +692,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(steps[export]["with"]["image"], "oci-archive:${{ runner.temp }}/release/prks-image.oci.tar")
         self.assertEqual(steps[export]["with"]["format"], "spdx-json")
 
-    def test_the_image_archive_is_downloaded_once_before_publishing(self):
-        downloads = sorted(name for name, job in self.jobs.items() for s in job["steps"]
-                           if "download-artifact" in s.get("uses", "") and s["with"]["name"] == "prks-release")
-        self.assertEqual(downloads, ["publish", "test"])
+    def test_the_later_jobs_download_only_what_they_need(self):
+        downloads = {name: [s["with"].get("name") or s["with"]["pattern"] for s in job["steps"]
+                            if "download-artifact" in s.get("uses", "")] for name, job in self.jobs.items()}
+        self.assertEqual({name: found for name, found in downloads.items() if found}, {
+            "test": ["prks-release-image-${{ matrix.processor }}", "prks-release-files"],
+            "grype": ["prks-release-sbom-${{ matrix.processor }}"],
+            "list": ["prks-release-image-amd64", "prks-release-image-arm64"],
+            "publish": ["prks-release-files", "prks-release-list", "prks-release-sbom-*"]})
 
     def test_rehearsal_files_expire_after_a_day(self):
         uploads = [s for job in self.jobs.values() for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
-        self.assertEqual(len(uploads), 2)
+        self.assertEqual(len(uploads), 4)
         for upload in uploads:
             with self.subTest(artifact=upload["with"]["name"]):
                 self.assertEqual(upload["with"]["retention-days"],
@@ -523,11 +711,14 @@ class WorkflowTests(unittest.TestCase):
 
     def test_verify_checks_the_published_release(self):
         runs = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
-        for command in ('gh attestation verify "oci://$IMAGE@$MANIFEST"',
-                        "gh attestation verify prks-runtime.spdx.json",
-                        'bash scripts/ci/runtime_smoke.sh "$IMAGE@$MANIFEST"',
+        for command in ('gh attestation verify "oci://$IMAGE@$LIST"',
+                        'gh attestation verify "oci://$IMAGE@$MANIFEST"',
+                        "for file in prks-runtime-amd64.spdx.json prks-runtime-arm64.spdx.json "
+                        '"prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz"; do',
+                        'docker pull "$IMAGE@$LIST"',
+                        'bash scripts/ci/runtime_smoke.sh "$IMAGE@$LIST"',
                         "sha256sum --check --strict SHA256SUMS",
-                        'release.py" published --version "$VERSION" --manifest "$MANIFEST"'):
+                        'release.py" published --version "$VERSION" --list "$LIST"'):
             with self.subTest(command=command):
                 self.assertIn(command, runs)
         self.assertNotIn("--ignore-missing", WORKFLOW.read_text(encoding="utf-8"))
@@ -536,32 +727,32 @@ class WorkflowTests(unittest.TestCase):
     def test_the_published_checksums_cover_exactly_the_uploaded_files(self):
         steps = {s["name"]: s.get("run", "") for s in self.jobs["publish"]["steps"]}
         sums = steps["Write the checksums of the published files"]
-        self.assertIn('sha256sum -- "prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt '
-                      'prks-runtime.spdx.json > SHA256SUMS', sums)
+        for name in ("prks-$VERSION-source.tar.gz", "prks-$VERSION.tar.gz", "image-digest.txt",
+                     "prks-runtime-amd64.spdx.json", "prks-runtime-arm64.spdx.json"):
+            self.assertIn(f'/{name}"', sums[:sums.index('cd "$out"')])
+        self.assertIn('sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"', sums)
         create = steps["Create the tag and the GitHub Release with the tested files"]
         self.assertIn('cd "$RUNNER_TEMP/published"', create)
-        self.assertIn('"prks-$VERSION-source.tar.gz" "prks-$VERSION.tar.gz" image-digest.txt prks-runtime.spdx.json '
-                      "SHA256SUMS", create)
+        self.assertIn('"${flags[@]}" -- *', create)
 
     def test_the_runnable_archive_comes_from_the_built_image_and_is_checked_on_the_tested_one(self):
-        build = next(s["run"] for s in self.jobs["build"]["steps"] if "docker build" in s.get("run", ""))
-        self.assertLess(build.index("docker build"), build.index('docker cp "$cid:/app/frontend"'))
-        self.assertIn("release.py\" runnable --version", build)
-        # The copied frontend must not reach SHA256SUMS, which covers the whole release directory.
-        self.assertLess(build.index("runnable --version"), build.index('rm -rf "$out/image-frontend"'))
+        steps = self.jobs["build"]["steps"]
+        build = next(i for i, s in enumerate(steps) if "docker build" in s.get("run", ""))
+        make = next(i for i, s in enumerate(steps) if "runnable --version" in s.get("run", ""))
+        self.assertLess(build, make)
+        self.assertEqual(steps[make]["if"], "matrix.processor == 'amd64'")
+        run = steps[make]["run"]
+        self.assertLess(run.index('docker cp "$cid:/app/frontend"'), run.index("runnable --version"))
+        # The copied frontend must not reach SHA256SUMS, which covers the whole directory.
+        self.assertLess(run.index("runnable --version"), run.index("rm -rf image-frontend"))
+        self.assertLess(run.index("rm -rf image-frontend"), run.index("sha256sum -- *"))
         test = [s.get("run", "") for s in self.jobs["test"]["steps"]]
         load = next(i for i, run in enumerate(test) if "docker load" in run)
         check = next(i for i, run in enumerate(test) if "check-runnable --version" in run)
         self.assertLess(load, check)
         self.assertIn('docker cp "$cid:/app/frontend"', test[check])
-        verify = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
-        self.assertIn('gh attestation verify "prks-$VERSION.tar.gz"', verify)
-
-    def test_an_existing_image_tag_with_another_digest_is_refused(self):
-        push = next(s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
-        self.assertLess(push.index('skopeo inspect --raw "docker://$IMAGE:$VERSION" > '), push.index("skopeo copy"))
-        self.assertIn('[[ "$existing" == "$MANIFEST" ]]', push)
-        self.assertIn("manifest unknown|name unknown", push)
+        # Without a condition, so the image of each processor is compared with the one archive.
+        self.assertNotIn("if", self.jobs["test"]["steps"][check])
 
 
 if __name__ == "__main__":
