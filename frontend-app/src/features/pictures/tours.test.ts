@@ -248,6 +248,21 @@ describe('a tour through pictures', () => {
     expect([asked.at(-1)!.body.revision, asked.at(-1)!.body.steps.map((one) => one.title)]).toEqual([2, ['Mine', 'Theirs']])
   })
 
+  it('keeps the typed step when a backup was restored before the answer of the save', async () => {
+    const pane = await open([tour([])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-add]')
+    let respond: () => void = () => {}
+    answer = ({ body }) => new Promise<Response>((resolve) => {
+      respond = () => resolve(json({ tours: [tour(body.steps, { revision: 2 })], changes: 2 }))
+    }) as never
+    await fill(pane, 'One')
+    scope.tell('epoch')
+    respond()
+    await flushPromises()
+    expect(alert(pane)).toBe('PRKS could not save the tour. Check the connection and try again.')
+  })
+
   it('does not add a step twice when the answer to the first request was lost', async () => {
     const pane = await open([tour([])])
     await press(pane, `[data-tour="${ID}"]`)
