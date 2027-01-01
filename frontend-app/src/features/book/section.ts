@@ -127,11 +127,13 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places' |
       }
     }
   }
-  walk(bodyOf(source))
+  walk(contentOf(bodyOf(source)))
   return { text: parts.join(''), places, pages, breaks }
 }
 
 const bodyOf = (source: Document) => source.getElementsByTagNameNS(HTML, 'body')[0] ?? source.documentElement
+/** What a section shows: the elements of its body, or the drawing that is the whole section. */
+const contentOf = (body: Element): Node => (body.namespaceURI === SVG ? only(body) : body)
 /** Of a formula with several forms the first one is shown; another unknown element says nothing. */
 function inMath(element: Element): Node {
   if (MATH_ROWS.has(tagOf(element))) return element
@@ -337,7 +339,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const inline = body.getAttribute('style')
   if (inline) inlineStyles.push([inner, inline])
   shown.append(inner)
-  build(body, inner, inner)
+  build(contentOf(body), inner, inner)
   for (const [made, style] of inlineStyles) INLINE.set(made, style)
 
   const listed = book.pages.flatMap((page) => {

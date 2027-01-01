@@ -156,6 +156,19 @@ describe('openSection', () => {
     expect(text).not.toContain('foreign')
   })
 
+  it('shows a section that is only a drawing', async () => {
+    const drawn: Blob[] = []
+    vi.mocked(URL.createObjectURL).mockImplementation((data) => `blob:${drawn.push(data as Blob)}`)
+    const page = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="plate">\n<title>Plate 1</title><path d="M0 0h9"/>\n'
+      + '<text>North</text><image xlink:href="../images/map.png"/></svg>'
+    const { section } = await sectionOf('', { 'OEBPS/text/one.xhtml': page })
+    const image = section.shown.querySelector('img')!
+    await vi.waitFor(() => expect(image.src).toBeTruthy())
+    expect([image.alt, drawn[0]!.type]).toEqual(['Plate 1', 'image/svg+xml'])
+    expect(await drawn[0]!.text()).toMatch(/M0 0h9[^]*North[^]*href="data:image\/png;base64,/)
+    expect([section.text, sectionText(section.source).text, section.places.get('plate')]).toEqual(['', '', 0])
+  })
+
   it('keeps links inside the book in the reader, and opens web links in a new tab', async () => {
     const { section } = await sectionOf('<a href="two.xhtml#x">In</a><a href="https://site.example/">Out</a><a href="gone.xhtml">Gone</a>')
     const [inside, out, gone] = section.shown.querySelectorAll('a')
