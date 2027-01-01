@@ -724,8 +724,9 @@ class LocalFilesystemStorage:
                     check: Callable[[BinaryIO], None]) -> ObjectInfo:
         """Publish the partial of ``size`` bytes as ``key``, without a second copy of them.
 
-        ``check`` reads the first bytes and raises to refuse the file; a refused partial is gone. Otherwise it stays, so
-        that the same call can succeed later, until the caller has named the object and calls :meth:`drop_partial`.
+        ``check`` reads the first bytes and raises to refuse the file. The partial stays after any failure, so that the
+        same call can succeed later, until the caller has named the object or refused the file and calls
+        :meth:`drop_partial`.
         Nothing is added to it any more. A filesystem without hard links cannot keep it.
         """
         key = _check_key(key)
@@ -737,11 +738,7 @@ class LocalFilesystemStorage:
             final = self._object_path(directory, key)
             digest = hashlib.sha256()
             with open(path, "rb", opener=_no_follow) as handle:
-                try:
-                    check(handle)
-                except Exception:
-                    self._forget_partial(partial)
-                    raise
+                check(handle)
                 handle.seek(0)
                 while chunk := handle.read(IO_CHUNK_SIZE):
                     digest.update(chunk)
