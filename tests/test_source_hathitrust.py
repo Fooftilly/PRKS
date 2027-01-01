@@ -65,6 +65,9 @@ class ItemTests(unittest.TestCase):
                 "publisher": "Herald printing house", "location": "Elizabeth, Pa.", "year": "1912"},
             "public", pages=59, saving="by_hand", why_not="not_by_program", view="full"))
 
+    def test_pages_are_counted_when_the_word_is_written_out(self) -> None:
+        self.assertEqual(known(BOOK, marc("59 p.", "59 pages")).pages, 59)
+
     def test_only_members_get_the_whole_pdf_of_a_volume_from_google(self) -> None:
         found = known(GOOGLE, "google", "htid/uc1.%24b33751")
         self.assertEqual((found.id, found.saving, found.why_not, found.view, found.pages), (GOOGLE, "by_hand", "members", "full", 462))

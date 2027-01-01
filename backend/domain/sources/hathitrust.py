@@ -91,7 +91,7 @@ def _year(record: Element, volume: str) -> str:
 
 
 def _pages(record: Element) -> Optional[int]:
-    found = [match for one in _parts(record, "300") for match in re.findall(r"([0-9]{1,5}) p\b(?!\.? ?l)", one.get("a", ""))]
+    found = [match for one in _parts(record, "300") for match in re.findall(r"([0-9]{1,5}) p(?:ages?)?\b(?!\.? ?l)", one.get("a", ""))]
     return int(found[0]) if len(found) == 1 else None
 
 
