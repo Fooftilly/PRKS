@@ -62,6 +62,17 @@ export function sourceFailure(error: unknown, source: string): LiveText | null {
 /** The rights as a source states them, for people. */
 export const rightsText = (rights: string): string => (rights === 'public' ? t('addSource.item.publicDomain') : rights || t('addSource.item.rightsUnknown'))
 
+/** Who can read the whole item at the source, or ''. */
+export function viewText(item: SourceItem): string {
+  switch (item.view) {
+    case 'full': return t('addSource.item.view.full')
+    case 'us': return t('addSource.item.view.us')
+    case 'not_us': return t('addSource.item.view.notUs')
+    case 'search': return t('addSource.item.view.search')
+    default: return ''
+  }
+}
+
 /** Why PRKS does not save this item by itself, or ''. */
 export function whyNotSaved(item: SourceItem): string {
   const site = sourceOf(item.source)?.nameInText ?? item.source
@@ -72,6 +83,9 @@ export function whyNotSaved(item: SourceItem): string {
     case 'not_by_program': return t('addSource.item.why.notByProgram', { site })
     case 'not_public': return t('addSource.item.why.notPublic', { site })
     case 'issue': return t('addSource.item.why.issue', { site })
+    case 'volume': return t('addSource.item.why.volume', { site })
+    case 'members': return t('addSource.item.why.members', { site })
+    case 'search_only': return t('addSource.item.why.searchOnly', { site })
     default: return ''
   }
 }
