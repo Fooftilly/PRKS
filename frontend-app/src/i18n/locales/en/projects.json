@@ -34,6 +34,9 @@
     "links_one": "{{count}} linked record",
     "links_other": "{{count}} linked records"
   },
+  "document": {
+    "above": "The text of this note stands above."
+  },
   "state": {
     "active": "Active",
     "paused": "Paused",

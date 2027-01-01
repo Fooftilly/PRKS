@@ -5,18 +5,18 @@ import { writeDocx } from './docx'
 import { writeOdt } from './odt'
 import { readPictures } from './pictures'
 import { readReferences, type References } from './references'
-import { readNote, type NoteSource, type ReadNote } from './source'
+import { readNote, type DocumentSource, type ReadNote } from './source'
 
 export const DOCUMENT_FORMATS = ['docx', 'odt', 'md'] as const
 export type DocumentFormat = (typeof DOCUMENT_FORMATS)[number]
 
 export interface CheckedNote {
-  readonly source: NoteSource
+  readonly source: DocumentSource
   readonly note: ReadNote
   readonly references: References
 }
 
-export async function checkNote(source: NoteSource, signal: AbortSignal): Promise<CheckedNote> {
+export async function checkNote(source: DocumentSource, signal: AbortSignal): Promise<CheckedNote> {
   const note = readNote(source)
   return { source, note, references: await readReferences(note.links, signal) }
 }
