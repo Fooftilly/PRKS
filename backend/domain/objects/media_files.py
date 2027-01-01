@@ -97,18 +97,23 @@ def _mp3(head: bytes) -> bool:
             and head[1] & 0x18 != 0x08 and head[1] & 0x06 != 0)
 
 
+def _controls(signs: Iterable[int]) -> bool:
+    return any(0 < sign < 9 or 13 < sign < 27 for sign in signs)
+
+
 def _text(head: bytes) -> bool:
     """Whether these can be the first letters of a text. A zero stands only beside each letter of UTF-16."""
     if head.startswith((b"%PDF-", b"PK\x03\x04")):
         return False
     if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return True
+        text = codecs.getincrementaldecoder("utf-16")("replace").decode(head)
+        return "\ufffd" not in text and not _controls(map(ord, text))
     zeros = {at % 2 for at, byte in enumerate(head) if not byte}
     signs: Iterable[int] = head
     if (encoding := encoding_of(head, cut=True)).startswith("utf-16"):
         # A byte of a letter can look like a control sign: Č is 0C 01.
         signs = map(ord, codecs.getincrementaldecoder(encoding)("replace").decode(head))
-    return len(zeros) < 2 and not any(0 < sign < 9 or 13 < sign < 27 for sign in signs)
+    return len(zeros) < 2 and not _controls(signs)
 
 
 def holds(media_format: str, head: bytes) -> bool:

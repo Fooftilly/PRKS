@@ -54,7 +54,8 @@ class TextFileSourceTests(ServerApiTestCase):
             "op_id": str(uuid.uuid4()), "device_id": str(uuid.uuid4()), "entity_type": "work", "entity_id": self.work,
             "operation": "CREATE_PDF_ANNOTATION", "base_revision": None, "payload": {"annotation_id": mark["id"], "annotation": mark},
             "depends_on": [], "occurred_at": "2026-12-14T00:00:00Z", "created_at": "2026-12-14T00:00:00Z"}))
-        self.assertEqual(len(self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"]), 1)
+        (kept,) = self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"]
+        self.assertEqual((kept["id"], kept["custom"]), ("text-mark-1", mark["custom"]))
         version = self.ok(self.get(f"/api/assets/{asset}/pages"))["document_version"]
         made = self.ok(self.send("POST", "/api/passages", {
             "asset_id": asset, "base_document_version": version, "page_index_start": 0, "page_index_end": 0, "quote": "Čuvar svetionika",
@@ -68,8 +69,8 @@ class TextFileSourceTests(ServerApiTestCase):
         self.assertEqual(self.upload_pdf(b"", "empty.txt", "text/plain", status=415)["code"], "PROCESSING_NOT_A_PDF")
 
     def test_other_bytes_are_refused(self) -> None:
-        refused = self.upload_pdf(b"\x00\x01\x02\x03 no text", "a.md", "text/markdown", status=415)
-        self.assertEqual(refused["code"], "PROCESSING_NOT_THE_TEXT")
+        for data in (b"\x00\x01\x02\x03 no text", b"\xff\xfe\x01\x00\x02\x00\x41\x00", b"\xfe\xff\xdc\x00\xdc\x01\x00\x41"):
+            self.assertEqual(self.upload_pdf(data, "a.md", "text/markdown", status=415)["code"], "PROCESSING_NOT_THE_TEXT")
 
     def test_a_text_beside_the_main_file_can_take_its_place(self) -> None:
         self.ok(self.call(
