@@ -383,3 +383,44 @@ describe('Markdown', () => {
     expect(text).toContain('[^cite-x1]: Ana Čolić, *Shores & Tides* (Press, 1999).')
   })
 })
+
+describe('a document of several texts', () => {
+  const both = (...texts: string[]) => checkNote({
+    title: 'Project', style: '', parts: texts.map((text, at) => ({ text, link: () => (at ? { text: '', work: 'W-1', page: 'x–xi' } : { text: '', work: 'W-1', pageIndex: 11, lastPageIndex: 12 }) })),
+  }, signal)
+
+  it.each([
+    'a\n\n~~~~\ncode', '```js', 'a\n\n<!-- b\n\nc', '<pre>\na', '> <!-- hidden', '- <!--\n  hidden', '> <style>\n> a', 'a <textarea> b', '> <!-- a\n\nb --> c',
+  ])('shows what follows a text that leaves something open: %j', async (open) => {
+    await saveNote(await both(open, 'Second [[x]]'), { format: 'md', style: 'apa', bibliography: true }, signal)
+    const page = document.createElement('div')
+    page.innerHTML = renderNoteMarkdown(await saved.at(-1)!.blob.text())
+    expect([...page.querySelectorAll('p')].map((part) => part.textContent)).toContain('Second (Čolić, 1999, pp. x–xi)')
+    expect([...page.querySelectorAll('h1')].at(-1)!.textContent).toBe('Bibliography')
+  })
+
+  it('keeps a formula without an end out of the next text', async () => {
+    const texts = ['$$a$$ and $$ open', '```\n$$\n```', 'x `$$`', '$$ 5', '$$x+y$$ [[x]]']
+    await saveNote(await both(...texts), { format: 'md', style: 'apa', bibliography: false }, signal)
+    const text = await saved.at(-1)!.blob.text()
+    expect(text).toContain('$$a$$ and \\$\\$ open\n\n```\n$$\n```\n\nx `$$`\n\n\\$\\$ 5\n\n$$x+y$$')
+    await saveNote(await both('$$ open'), { format: 'md', style: 'apa', bibliography: false }, signal)
+    expect(await saved.at(-1)!.blob.text()).toContain('\n$$ open')
+  })
+
+  it('says that a page which the link gives counts the pages of the PDF', async () => {
+    const link = (pageCounted: boolean) => checkNote({ title: 'P', style: '', parts: [{ text: '[[x]]', link: () => ({ text: '', work: 'W-1', page: '12', pageCounted }) }] }, signal)
+    expect((await link(true)).references.countedPages).toEqual(['Shores & Tides'])
+    expect((await link(false)).references.countedPages).toEqual([])
+  })
+
+  it('reads each text alone and cites for all of them, with the pages of each', async () => {
+    await saveNote(await both('<!-- open\n\n[[x]]', 'Second [[x]]\n\n| a |'), { format: 'md', style: 'apa', bibliography: true }, signal)
+    const first = await saved.at(-1)!.blob.text()
+    expect(first).toContain('Second (Čolić, 1999, pp. x–xi)')
+    expect(first.match(/# Bibliography/g)).toHaveLength(1)
+    await saveNote(await both('One [[x]].', 'Two [[x]].'), { format: 'docx', style: 'apa', bibliography: true }, signal)
+    const text = paragraphs(part(new TextDecoder().decode(await saved.at(-1)!.blob.arrayBuffer()), 'word/document.xml'))
+    expect(text.slice(1, 4)).toEqual(['One (Čolić, 1999, pp. xii–xiii).', 'Two (Čolić, 1999, pp. x–xi).', 'Bibliography'])
+  })
+})

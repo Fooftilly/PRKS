@@ -3,6 +3,7 @@
     {"written": "consciousness !a dennett !y 1991", "text": "consciousness", "clauses": [["author", "dennett"], ["year", "1991"]]},
     {"written": "!A Ernest Nagel  !Author  David", "text": "", "clauses": [["author", "Ernest Nagel"], ["author", "David"]]},
     {"written": "!pdf \"what it is like\" !n gap", "text": "", "clauses": [["pdf", "\"what it is like\""], ["notes", "gap"]]},
+    {"written": "!h rises !highlights \"a b\"", "text": "", "clauses": [["highlights", "rises"], ["highlights", "\"a b\""]]},
     {"written": "\"say !a now\" !t qualia", "text": "\"say !a now\"", "clauses": [["tag", "qualia"]]},
     {"written": "\"\" !a \"x y\"", "text": "\"\"", "clauses": [["author", "\"x y\""]]},
     {"written": "\"open !a nagel", "text": "\"open", "clauses": [["author", "nagel"]]},
