@@ -653,11 +653,11 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "GET /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID, "query.check": "whether the answer has a checksum"},
-    "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
+    "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID, "query.generation": "random, and compared with that of the account's own upload"},
     "POST /api/file-uploads/{upload_id}/finish": {"path.upload_id": _UPLOAD_ID},
     "PUT /api/file-uploads/{upload_id}": {
         "path.upload_id": _UPLOAD_ID, "query.offset": "a number of bytes", "query.size": "a number of bytes",
-        "query.type": "a content type"},
+        "query.type": "a content type", "query.generation": "random, and compared with that of the account's own upload", "query.takes": "random, and compared with that of the account's own upload"},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",

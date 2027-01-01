@@ -96,6 +96,7 @@ export interface MessageParams {
   'addSource.kind.video': never
   'addSource.large.closeForm': never
   'addSource.large.created': { target: string | number }
+  'addSource.large.finishing': never
   'addSource.large.freeAfter': { free: string | number }
   'addSource.large.left': { time: string | number }
   'addSource.large.low': { free: string | number }

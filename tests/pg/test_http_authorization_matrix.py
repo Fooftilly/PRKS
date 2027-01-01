@@ -163,7 +163,7 @@ ROWS: tuple[Row, ...] = (
     Row("file_uploads", EDIT, "GET", "/api/storage-space"),
     Row("file_uploads", ADMIN, "GET", "/api/storage-use"),
     Row("file_uploads", EDIT, "GET", "/api/file-uploads/matrix-{unique}"),
-    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}"),
+    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}?generation=" + "1" * 32),
     # Nothing was sent, so nobody can finish it.
     Row("file_uploads", EDIT, "POST", "/api/file-uploads/matrix-{unique}/finish",
         {"size": 5000, "media_type": "application/pdf"}, allowed=(400,)),

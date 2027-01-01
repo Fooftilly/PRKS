@@ -22,6 +22,8 @@ export interface PartsWatch {
   sent: (bytes: number) => void
   /** The connection is lost, and the upload waits for it. */
   waiting: (waits: boolean) => void
+  /** The server makes the item now, or has made it without an answer: it is too late to stop. */
+  finishing: (late: boolean) => void
 }
 
 function invalid(): PrksApiError {
@@ -130,12 +132,13 @@ function patience() {
   }
 }
 
-/** The keys whose finish was sent. The server can have the item, and then it took the parts away. */
-const finishes = new Set<string>()
+/** The generation that was finished under each key. The server can have the item, and then it took the parts away. */
+const finishes = new Map<string, string>()
+const newGeneration = () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
 /**
  * Sends `file` in parts and answers what `POST /api/processing-items` would.
- * `signal` stops it and removes what went up, until the server makes the item.
+ * `signal` stops it and removes what went up, until `watch` is told that it is finishing.
  */
 export async function uploadInParts(
   file: File, options: { key: string; folderId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
@@ -146,21 +149,31 @@ export async function uploadInParts(
   const calm = patience()
   /** The bytes that the server has, or null when it has to be asked. */
   let at: number | null = null
-  /** How many bytes on the server are of this file, and how many when the last part arrived without an answer. */
-  let own = [0, 0]
+  /** Names the bytes of this file. Another file can have the same upload name, and even the same number of bytes on the server. */
+  const own = newGeneration()
+  /** The generation of the bytes on the server, which are those of this file. */
+  let held = finishes.get(options.key) ?? own
   let roomChecked = false
   let startedAgain = false
   /** A finish was sent, and nothing tells here whether it made the item. */
   let lost = finishes.has(options.key)
+  let late = false
+  const finishing = (now: boolean) => {
+    if (late !== now) {
+      late = now
+      watch.finishing(now)
+    }
+  }
+  finishing(lost)
   for (;;) {
     try {
-      signal.throwIfAborted()
+      if (!late) signal.throwIfAborted()
       if (!space) {
-        space = await storageSpace(signal)
+        space = await storageSpace(late ? undefined : signal)
         checkSize(file, space)
       }
       if (at === null) {
-        const state: Record<string, unknown> | null = await prksApiRequest(path, { signal }) as Record<string, unknown> | null
+        const state: Record<string, unknown> | null = await prksApiRequest(path, late ? {} : { signal }) as Record<string, unknown> | null
         const { received } = numbers(state, 'received')
         if (state?.busy === true) {
           await calm.wait(new PrksApiError(t('processing.queue.uploadFailed'), 409, 'UPLOAD_NOT_THERE'), signal)
@@ -168,12 +181,15 @@ export async function uploadInParts(
         }
         at = Math.min(received, file.size)
         // The key of the finish tells whether the item was made, which takes the parts away.
-        if (lost && at < file.size) at = file.size
-        else if (at && !lost && !own.includes(at)) {
-          const held = numbers(await prksApiRequest(path, { query: { check: '1' }, signal }), 'received', 'crc32')
-          at = held.received <= file.size && held.crc32 === await crc32(file, held.received, signal) ? held.received : 0
+        if (lost) at = file.size
+        else if (at && state?.generation === own) held = own
+        else if (at) {
+          const checked = await prksApiRequest(path, { query: { check: '1' }, signal }) as Record<string, unknown> | null
+          const there = numbers(checked, 'received', 'crc32')
+          const same = there.received <= file.size && there.crc32 === await crc32(file, there.received, signal)
+          at = same ? there.received : 0
+          held = same && typeof checked?.generation === 'string' ? checked.generation : own
         }
-        own = [at, at]
         lost = false
         if (!roomChecked) {
           roomChecked = true
@@ -184,32 +200,34 @@ export async function uploadInParts(
       }
       if (at < file.size) {
         const from: number = at
-        own = [from, Math.min(file.size, from + space.part_bytes)]
         const answer = await prksApiRequest(path, {
           method: 'PUT',
           body: file.slice(from, from + space.part_bytes, 'application/octet-stream'),
-          query: { offset: String(from), size: String(file.size), type: file.type },
+          query: { offset: String(from), size: String(file.size), type: file.type, generation: own, ...(from && held !== own ? { takes: held } : {}) },
           signal,
           readError,
           onUploadProgress: (sent, total) => watch.sent(from + Math.min(sent, total)),
         })
         at = numbers(answer, 'received').received
-        own = [at, at]
+        held = own
         watch.sent(at)
         watch.waiting(false)
         calm.moved()
         continue
       }
-      finishes.add(options.key)
+      if (!late) signal.throwIfAborted()
+      finishing(true)
+      finishes.set(options.key, held)
       return await prksApiRequest(`${path}/finish`, {
         method: 'POST',
-        body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name }),
+        body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name, generation: held }),
         headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}) },
         readError,
       })
     } catch (error) {
-      if (signal.aborted) {
-        void prksApiRequest(path, { method: 'DELETE' }).catch(() => undefined)
+      if (signal.aborted && !late) {
+        // The last part can have arrived without an answer, and its bytes are of this generation then.
+        for (const generation of new Set([held, own])) void prksApiRequest(path, { method: 'DELETE', query: { generation } }).catch(() => undefined)
         throw signal.reason
       }
       if (!passes(error)) throw error
@@ -219,6 +237,7 @@ export async function uploadInParts(
         if (elsewhere && startedAgain) throw error
         startedAgain ||= elsewhere
         lost = !elsewhere
+        finishing(lost)
       }
       at = null
       watch.waiting(!elsewhere)

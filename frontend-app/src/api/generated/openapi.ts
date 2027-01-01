@@ -11620,6 +11620,11 @@ export interface components {
              */
             filename?: string;
             /**
+             * Generation
+             * @description The one of the complete bytes.
+             */
+            generation: string;
+            /**
              * Media Type
              * @description The content type of the file, as for one upload.
              */
@@ -11651,6 +11656,11 @@ export interface components {
              * @description The CRC-32 of these bytes, when the request asks for it.
              */
             crc32: number | null;
+            /**
+             * Generation
+             * @description What the client that sent these bytes chose for its file.
+             */
+            generation: string | null;
             /**
              * Received
              * @description The first bytes that are safely stored: the next part starts there.
@@ -17315,10 +17325,14 @@ export interface operations {
     addFileUploadPart: {
         parameters: {
             query: {
+                /** @description What the client chose for its file, at random: two files can have one upload id. */
+                generation: string;
                 /** @description How many bytes come before the part; 0 starts again. */
                 offset: number;
                 /** @description The size of the whole file. */
                 size: number;
+                /** @description The generation of the stored bytes, when the client has compared their checksum with its file. They are of ``generation`` from now on. */
+                takes?: string;
                 /** @description The content type of the whole file. */
                 type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
             };
@@ -17367,7 +17381,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17417,7 +17431,10 @@ export interface operations {
     };
     forgetFileUpload: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The parts of another one stay. */
+                generation: string;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -17429,7 +17446,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nothing of it is left. */
+            /** @description Nothing of this generation is left. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17504,7 +17521,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

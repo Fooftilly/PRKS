@@ -7005,6 +7005,16 @@
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
+            "name": "generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "The parts of another one stay."
+          },
+          {
             "name": "PRKS-Library-Epoch",
             "in": "header",
             "required": true,
@@ -7018,7 +7028,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Nothing of it is left.",
+            "description": "Nothing of this generation is left.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7188,6 +7198,26 @@
             "description": "The content type of the whole file."
           },
           {
+            "name": "generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "What the client chose for its file, at random: two files can have one upload id."
+          },
+          {
+            "name": "takes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "description": "The generation of the stored bytes, when the client has compared their checksum with its file. They are of ``generation`` from now on."
+          },
+          {
             "name": "Content-Length",
             "in": "header",
             "required": true,
@@ -7264,7 +7294,7 @@
             }
           },
           "409": {
-            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7439,7 +7469,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The server has another number of bytes or those of another generation, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -44373,11 +44403,17 @@
             "maxLength": 1024,
             "title": "Filename",
             "type": "string"
+          },
+          "generation": {
+            "description": "The one of the complete bytes.",
+            "title": "Generation",
+            "type": "string"
           }
         },
         "required": [
           "size",
-          "media_type"
+          "media_type",
+          "generation"
         ],
         "type": "object"
       },
@@ -44423,6 +44459,18 @@
             "title": "Busy",
             "type": "boolean"
           },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the client that sent these bytes chose for its file.",
+            "title": "Generation"
+          },
           "crc32": {
             "anyOf": [
               {
@@ -44439,6 +44487,7 @@
         "required": [
           "received",
           "busy",
+          "generation",
           "crc32"
         ],
         "type": "object"

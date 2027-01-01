@@ -825,7 +825,7 @@ describe('New File sources', () => {
     })
     for (const file of files) {
       hideDialogs()
-      largeUploads.push({ file, key: file.name, sent: 0, waiting: false, after: null, from: null, stop: () => {} })
+      largeUploads.push({ file, key: file.name, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
       startNewFileWithFiles([file], '')
       open()
       await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
