@@ -82,6 +82,14 @@ describe('drawn cover', () => {
     expect(Number(texts.at(-1)!.attributes('y'))).toBeLessThan(90)
   })
 
+  it('keeps the longest year whole, above the pattern', () => {
+    const year = '明治三十五年四月初版発行、大正十二年九月第二版発行、昭和二十五年十一月改訂、増補改訂平成三年五月再版'
+    const cover = mount(PrksDrawnCover, { props: { title: 'One two three four', credit: 'Ana Lee', year } })
+    const facts = cover.findAll('text').slice(1)
+    expect(facts.map((one) => one.text()).join('')).toBe(`Ana Lee${year}`)
+    expect(Number(facts.at(-1)!.attributes('y'))).toBeLessThan(92)
+  })
+
   it('reads only as much of a long title as the cover shows', () => {
     const plain = Intl.Segmenter.prototype.segment
     let read = 0

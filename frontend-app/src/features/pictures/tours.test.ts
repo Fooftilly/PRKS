@@ -391,12 +391,14 @@ describe('a tour through pictures', () => {
   })
 
   it('shows the newest step when the first one still waits for the picture', async () => {
+    const frames: (() => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run))
     const pane = await open([tour([step('B', 'One'), step('B', 'Two', { box: [0.5, 0.5, 0.9, 0.9] })])])
     await press(pane, `[data-tour="${ID}"]`)
     await press(pane, '[data-tour-start]')
     await placed()
     await press(pane, '[data-tour-next]')
-    await new Promise(requestAnimationFrame)
+    for (const run of frames) run()
     expect(view.fill.mock.calls).toEqual([[{ left: 0.5, top: 0.5, right: 0.9, bottom: 0.9 }]])
   })
 
