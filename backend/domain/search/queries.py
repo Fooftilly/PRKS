@@ -275,19 +275,19 @@ elsewhere AS MATERIALIZED (
                 OR prks.search_holds(prks.search_spellings(w.author_text), NULL, NULL, k.phrase)) END
 ),
 hits AS (
-  SELECT e.work_id, e.i, hit.place, hit.field, hit.value, hit.alias
+  SELECT e.work_id, e.i, hit.place, hit.field, hit.value, hit.alias, hit.region_id
   FROM elsewhere e
   JOIN prks.works w ON w.library_id = %(library_id)s AND w.id = e.work_id
   JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
   CROSS JOIN LATERAL (
-    SELECT f.place, f.field, f.value, NULL::text AS alias
+    SELECT f.place, f.field, f.value, NULL::text AS alias, NULL::text AS region_id
     FROM (VALUES (1, 'journal', m.journal), (3, 'subtitle', m.subtitle), (4, 'publisher', m.publisher),
                  (5, 'location', m.location), (6, 'year', m.year), (7, 'doi', m.doi),
                  (8, 'isbn', m.isbn), (9, 'archive', concat_ws(', ', nullif(m.archive_name, ''), nullif(m.archive_collection, '')))) AS f(place, field, value)
     WHERE prks.search_holds(prks.search_spellings(f.value), e.needle, e.tq, e.phrase)
        OR (f.field = 'isbn' AND prks.search_holds(replace(f.value, '-', ''), e.needle, e.tq, e.phrase))
     UNION ALL
-    SELECT 2, 'tag', t.name, CASE WHEN named.by_name THEN NULL ELSE named.alias END
+    SELECT 2, 'tag', t.name, CASE WHEN named.by_name THEN NULL ELSE named.alias END, NULL
     FROM prks.work_tags wt
     JOIN prks.tags t ON t.library_id = wt.library_id AND t.id = wt.tag_id
     CROSS JOIN LATERAL (
@@ -298,7 +298,7 @@ hits AS (
     ) named
     WHERE wt.library_id = w.library_id AND wt.work_id = w.id AND (named.by_name OR named.alias IS NOT NULL)
     UNION ALL
-    SELECT 10, CASE WHEN r.name = '' THEN 'region' ELSE 'place' END, coalesce(nullif(r.name, ''), left(r.comment, 200)), NULL
+    SELECT 10, CASE WHEN r.name = '' THEN 'region' ELSE 'place' END, coalesce(nullif(r.name, ''), left(r.comment, 200)), NULL, r.id
     FROM prks.assets a
     JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
     WHERE a.library_id = w.library_id AND a.manifestation_id = m.id
@@ -307,7 +307,7 @@ hits AS (
   WHERE e.in_details
   UNION ALL
   SELECT e.work_id, e.i,
-         CASE place.field WHEN 'abstract' THEN 9 WHEN 'summary' THEN 10 ELSE 11 END, place.field, NULL, NULL
+         CASE place.field WHEN 'abstract' THEN 9 WHEN 'summary' THEN 10 ELSE 11 END, place.field, NULL, NULL, NULL
   FROM elsewhere e
   JOIN prks.works w ON w.library_id = %(library_id)s AND w.id = e.work_id
   JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
@@ -334,13 +334,13 @@ hits AS (
   ) place
   WHERE NOT e.in_details AND (e.doc @@ e.tq OR e.text_norm LIKE ANY (e.needle) OR e.phrases LIKE ANY (e.phrase))
 )
-SELECT work_id, i, field, value AS text, alias FROM hits ORDER BY work_id, place, value COLLATE "C", i
+SELECT work_id, i, field, value AS text, alias, region_id FROM hits ORDER BY work_id, place, value COLLATE "C", i, region_id COLLATE "C"
 """
 
 
 Match = dict[str, Optional[str]]
-# (field, text) -> the words it holds, and the aliases that matched instead of the text.
-_Places = dict[tuple[str, Optional[str]], tuple[set[int], set[str]]]
+# (field, text) -> the words it holds, the aliases that matched instead of the text, and the region of each such word.
+_Places = dict[tuple[str, Optional[str]], tuple[set[int], set[str], list[str]]]
 
 
 def matches(scope: LibraryScope, text: str, work_ids: list[str]) -> dict[str, list[Match]]:
@@ -355,24 +355,27 @@ def matches(scope: LibraryScope, text: str, work_ids: list[str]) -> dict[str, li
         return {}
     for row in scope.execute(_MATCHES_SQL, {"words": query.words, "phrases": query.phrases, "work_ids": work_ids}):
         place = (row["field"], row["text"])
-        words, aliases = places.setdefault(str(row["work_id"]), {}).setdefault(place, (set(), set()))
+        words, aliases, regions = places.setdefault(str(row["work_id"]), {}).setdefault(place, (set(), set(), []))
         words.add(row["i"])
         if row["alias"]:
             aliases.add(row["alias"])
+        if row["region_id"]:
+            regions.append(row["region_id"])
     return {work_id: _fewest(fields) for work_id, fields in places.items()}
 
 
 def _fewest(fields: _Places) -> list[Match]:
     missing: set[int] = set()
-    for words, _aliases in fields.values():
+    for words, _aliases, _regions in fields.values():
         missing |= words
     chosen: list[tuple[str, Optional[str]]] = []
     while missing:
         place = max(fields, key=lambda name: len(fields[name][0] & missing))
         chosen.append(place)
         missing -= fields[place][0]
-    return [{"field": place[0], "text": place[1], "alias": ", ".join(sorted(aliases)) or None}
-            for place, (_words, aliases) in fields.items() if place in chosen]
+    return [{"field": place[0], "text": place[1], "alias": ", ".join(sorted(aliases)) or None,
+             **({"region_id": max(regions, key=regions.count)} if regions else {})}
+            for place, (_words, aliases, regions) in fields.items() if place in chosen]
 
 
 # A whole-string filter keeps punctuation on both sides (§8.3): the needle is

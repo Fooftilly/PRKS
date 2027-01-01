@@ -46,8 +46,13 @@ export function takeFoundInPdf(workId: string, tabId: string): readonly string[]
   return foundPlaces.pdf.take(workId, tabId)?.texts ?? null
 }
 
-/** The same for the transcript of a recording, the transcription of pictures, the text of an e-book or a text file, or the names and comments of their regions. */
-export function takeFoundInText(field: 'transcript' | 'transcription' | 'book' | 'text' | 'place' | 'region', workId: string, tabId: string): readonly string[] | null {
+/** The name or the comment of a part of a picture that the search found. */
+export function takeFoundRegion(workId: string, tabId: string): FoundPlace | null {
+  return foundPlaces.place.take(workId, tabId) ?? foundPlaces.region.take(workId, tabId)
+}
+
+/** The same for the transcript of a recording, the transcription of pictures, or the text of an e-book or a text file. */
+export function takeFoundInText(field: 'transcript' | 'transcription' | 'book' | 'text', workId: string, tabId: string): readonly string[] | null {
   return foundPlaces[field].take(workId, tabId)?.texts ?? null
 }
 
