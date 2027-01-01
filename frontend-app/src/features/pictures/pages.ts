@@ -19,7 +19,15 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
   if (!held) {
     held = reactive([])
     open.set(workId, held)
-  } else if (newest(pages) < newest(held)) return held
+  } else if (newest(pages) < newest(held)) {
+    // Its regions can still be newer: the later answer said nothing about them.
+    const late = new Map(pages.map((page) => [page.asset_id, page]))
+    held.forEach((page, at) => {
+      const { regions, changed } = late.get(page.asset_id) ?? page
+      if (regions && changed > page.changed) held![at] = { ...page, regions, changed }
+    })
+    return held
+  }
   const shown = new Map(held.map((page) => [page.asset_id, page]))
   let complete = true
   const list = pages.map((page): PicturePage => {
