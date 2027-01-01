@@ -12,7 +12,7 @@ const withCheckDigit = (service: SchemeKey, body: string) =>
 const title = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 254 }).filter(text => !/[#<>[\]{}|_\s]/.test(text))
 const special: Partial<Record<SchemeKey, fc.Arbitrary<string>>> = {
   doi: fc.tuple(fc.integer({ min: 1000, max: 99999999 }), title).map(([prefix, name]) => `10.${prefix}/${name}`),
-  wikipedia: fc.tuple(fc.constantFrom('en', 'de', 'simple', 'zh-min-nan'), title).map(([language, name]) => `${language}:${name}`),
+  wikipedia: fc.tuple(fc.constantFrom('en', 'de', 'simple', 'zh-min-nan'), title.filter(text => !/(?:^|\/)\.\.?(?:\/|$)/.test(text))).map(([language, name]) => `${language}:${name}`),
   orcid: digits(15).map(body => withCheckDigit('orcid', body)),
   isni: digits(15).map(body => withCheckDigit('isni', body)),
   isbn: digits(9).map(body => withCheckDigit('isbn', `978${body}`)),
@@ -23,6 +23,7 @@ describe('the cases of both sides', () => {
   it.each(cases.known)('reads $service $number', ({ service, number, address: page, alone, asked }) => {
     const key = service as SchemeKey
     expect(address(key, number)).toBe(page)
+    expect(new URL(page).href).toBe(page)
     for (const text of [...alone, page]) {
       expect(recognize(text), text).toEqual({ service, number })
       expect(normalize(key, text), text).toBe(number)
@@ -42,6 +43,13 @@ describe('the cases of both sides', () => {
     expect(normalize('web', text)).toBe(kept)
     expect(address('web', text)).toBe(kept)
   })
+
+  it('keeps no web address whose host a browser refuses', () => {
+    for (let code = 0; code < 128; code += 1) {
+      const text = `https://exa${String.fromCharCode(code)}mple.org/`
+      if (normalize('web', text)) expect(URL.canParse(text), text).toBe(true)
+    }
+  })
 })
 
 describe('the rules', () => {
@@ -50,7 +58,7 @@ describe('the rules', () => {
       const spelled = normalize(key, number)!
       if (spelled === null && encodeURIComponent(number).length > 2000) return
       expect(normalize(key, spelled)).toBe(spelled)
-      expect(recognize(address(key, spelled)!)).toEqual({ service: key, number: spelled })
+      expect(recognize(new URL(address(key, spelled)!).href)).toEqual({ service: key, number: spelled })
     }))
   })
 

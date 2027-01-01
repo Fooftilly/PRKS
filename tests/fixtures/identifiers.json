@@ -13,6 +13,24 @@
       "asked": []
     },
     {
+      "service": "doi",
+      "number": "10.1234/a/../b",
+      "address": "https://doi.org/10.1234/a%2F../b",
+      "alone": [
+        "10.1234/A/../b"
+      ],
+      "asked": []
+    },
+    {
+      "service": "doi",
+      "number": "10.1234/./..",
+      "address": "https://doi.org/10.1234%2F.%2F..",
+      "alone": [
+        "10.1234/./.."
+      ],
+      "asked": []
+    },
+    {
       "service": "arxiv",
       "number": "math/0309136",
       "address": "https://arxiv.org/abs/math/0309136",
@@ -33,6 +51,16 @@
         "arXiv:2301.12345v3 [cs.CL]",
         "https://arxiv.org/html/2301.12345v1#S2",
         "https://www.arxiv.org/pdf/2301.12345"
+      ],
+      "asked": []
+    },
+    {
+      "service": "arxiv",
+      "number": "1412.0001",
+      "address": "https://arxiv.org/abs/1412.0001",
+      "alone": [
+        "1412.0001",
+        "arXiv:1412.0001v2"
       ],
       "asked": []
     },
@@ -102,6 +130,29 @@
         "https://tr.wikipedia.org/wiki/istanbul"
       ],
       "asked": []
+    },
+    {
+      "service": "wikipedia",
+      "number": "en:\u0130",
+      "address": "https://en.wikipedia.org/wiki/%C4%B0",
+      "alone": [
+        "https://en.wikipedia.org/wiki/i%CC%87"
+      ],
+      "asked": [
+        "en:i\u0307",
+        "en:I\u0307"
+      ]
+    },
+    {
+      "service": "wikipedia",
+      "number": "en:...And_Justice/.a",
+      "address": "https://en.wikipedia.org/wiki/...And_Justice/.a",
+      "alone": [
+        "https://en.wikipedia.org/wiki/...And_Justice/.a"
+      ],
+      "asked": [
+        "en:...And Justice/.a"
+      ]
     },
     {
       "service": "wikipedia",
@@ -336,7 +387,16 @@
     "1741101",
     "A12",
     "\ud800",
-    "https://\u043ercid.org/0000-0002-1825-0097"
+    "https://\u043ercid.org/0000-0002-1825-0097",
+    "2313.12345",
+    "2300.12345",
+    "1412.12345",
+    "1501.0001",
+    "math/0313136",
+    "https://en.wikipedia.org/wiki/Tide\u061c",
+    "https://en.wikipedia.org/wiki/Tide%D8%9C",
+    "https://en.wikipedia.org/wiki/A%2F..%2FB",
+    "https://en.wikipedia.org/wiki/.."
   ],
   "web": [
     [
@@ -470,6 +530,34 @@
     [
       "https:///a",
       null
+    ],
+    [
+      "https://ex%GGample.com/",
+      null
+    ],
+    [
+      "https://ex%41mple.com/",
+      null
+    ],
+    [
+      "https://exa<mple.com/",
+      null
+    ],
+    [
+      "https://exa>mple.com/",
+      null
+    ],
+    [
+      "https://exa|mple.com/",
+      null
+    ],
+    [
+      "https://exa^mple.com/",
+      null
+    ],
+    [
+      "https://example.org/\u061c",
+      null
     ]
   ],
   "wrong": [
@@ -524,6 +612,18 @@
     [
       "viaf",
       "2467372 2467373"
+    ],
+    [
+      "wikipedia",
+      "en:A/./B"
+    ],
+    [
+      "wikipedia",
+      "en:A/.."
+    ],
+    [
+      "arxiv",
+      "https://arxiv.org/abs/2313.12345"
     ]
   ]
 }

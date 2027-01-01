@@ -41,6 +41,9 @@ The caller decides if such an address is allowed.
   its own blocks of the ISNI numbers. A number alone in these blocks is an ORCID.
 - An arXiv number has no version. A Wikipedia number is the language and the
   title, `en:Hannah_Arendt`.
+- A Wikipedia title with a part `.` or `..` is refused: Wikipedia has no such
+  page. A DOI can have such a part. `address` writes the slash before it as
+  `%2F`, because a browser changes the path of a link that has such a part.
 - A well-formed number is not proof that the page exists.
 
 ## Add a service

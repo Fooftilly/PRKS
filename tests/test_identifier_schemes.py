@@ -31,7 +31,7 @@ DIGITS15 = st.text("0123456789", min_size=15, max_size=15)
 #: No service gives a number that starts with a space or `_`, or that has one at its end.
 TITLES = st.text(st.characters(exclude_categories=("Cc", "Cs", "Cf", "Z", "Cn"), exclude_characters="#<>[]{}|_"), min_size=1, max_size=254)
 NUMBERS = {
-    "wikipedia": st.builds("{}:{}".format, st.sampled_from(["en", "de", "simple", "zh-min-nan"]), TITLES),
+    "wikipedia": st.builds("{}:{}".format, st.sampled_from(["en", "de", "simple", "zh-min-nan"]), TITLES.filter(lambda title: not {".", ".."} & set(title.split("/")))),
     "doi": st.builds("10.{}/{}".format, st.integers(1000, 99999999), TITLES),
     "orcid": DIGITS15.map(_orcid),
     "isni": DIGITS15.map(lambda digits: digits + _check_digit(digits)),

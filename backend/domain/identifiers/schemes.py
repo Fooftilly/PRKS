@@ -84,16 +84,18 @@ def _scheme(rule: dict[str, Any]) -> Scheme:
 SCHEMES = {rule["key"]: _scheme(rule) for rule in rules()}
 
 #: Controls, lone surrogates, and signs that are invisible or turn the direction of text.
-_HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff]")
+_HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff]")
 _SPACES = " \t\r\n\u00a0"
 _SEPARATORS = re.compile("[- \u00a0\u2010-\u2015]")
 _ADDRESS = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z0-9.-]+)(?::(?:80|443))?/([^?#]*)(?:\?([^#]*))?(?:#.*)?")
-_WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]\s.]+(?:\.[^/?#@\\:\[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?")
+_WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]<>^|%\s.]+(?:\.[^/?#@\\:\[\]<>^|%\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?")
 #: A host that ends like this is an IPv4 address or, for a browser, no address at all.
 _NUMERIC = re.compile(r"(?:.*\.)?(?:[0-9]+|0x[0-9a-f]*)\.?")
 _BYTE = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
 _IPV4 = re.compile(rf"{_BYTE}(?:\.{_BYTE}){{3}}\.?")
 _ISBN = re.compile("[0-9]{9}[0-9Xx]|97[89][0-9]{10}")
+#: A browser would leave out a part `.` or `..` of a path, so the slash before it is no separator.
+_DOT_PART = re.compile(r"/(?=\.\.?(?:/|$))")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 _LABEL_END = re.compile("[ \u00a0]*:[ \u00a0]*|[ \u00a0]+")
 _PLACE = re.compile(r"\{(\w+)\}")
@@ -144,7 +146,8 @@ def _wikipedia(text: str) -> str:
     language, _, title = unicodedata.normalize("NFC", text).partition(":")
     title = re.sub("[_ \u00a0]+", "_", title).strip("_")
     language = language.translate(_LOWER)
-    return f"{language}:{_capital(title[:1], language)}{title[1:]}"
+    # A capital letter can join the mark after it.
+    return unicodedata.normalize("NFC", f"{language}:{_capital(title[:1], language)}{title[1:]}")
 
 
 def _capital(letter: str, language: str) -> str:
@@ -207,7 +210,7 @@ def _number(scheme: Scheme, text: str) -> Optional[str]:
 def _page(scheme: Scheme, number: str) -> str:
     found = scheme.pattern.fullmatch(number)
     assert found is not None
-    return _filled(scheme.address, {at: quote(value, safe="/:!'()*~") for at, value in _groups(found).items()})
+    return _filled(scheme.address, {at: _DOT_PART.sub("%2F", quote(value, safe="/:!'()*~")) for at, value in _groups(found).items()})
 
 
 def _filled(template: str, values: dict[str, str]) -> str:

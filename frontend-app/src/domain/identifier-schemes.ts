@@ -55,15 +55,18 @@ export const servicesFor = (kind: 'person' | 'file'): ServiceKey[] =>
 /** Counted in whole signs, as the server counts. */
 const MAX_CHARS = 2048
 /** Controls, lone surrogates, and signs that are invisible or turn the direction of text. */
-const HIDDEN = /[\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Surrogate}/u
+const HIDDEN = /[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Surrogate}/u
 const SPACES = ' \t\r\n\u00a0'
 const SEPARATORS = /[- \u00a0\u2010-\u2015]/g
 const ADDRESS = /^(?:https?:\/\/)?([A-Za-z0-9.-]+)(?::(?:80|443))?\/([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i
-const WEB = /^(https?):\/\/([^/?#@\\:[\]\s.]+(?:\.[^/?#@\\:[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?$/i
+const WEB = /^(https?):\/\/([^/?#@\\:[\]<>^|%\s.]+(?:\.[^/?#@\\:[\]<>^|%\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?$/i
 /** A host that ends like this is an IPv4 address or, for a browser, no address at all. */
 const NUMERIC = /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\.?$/
 const BYTE = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 const IPV4 = new RegExp(`^${BYTE}(?:\\.${BYTE}){3}\\.?$`)
+
+/** A browser would leave out a part `.` or `..` of a path, so the slash before it is no separator. */
+const SEPARATOR = /%2F(?!\.\.?(?:%2F|$))/g
 
 const whole = (pattern: string, text: string) => new RegExp(`^(?:${pattern})$`, 'u').exec(text)
 const lower = (text: string) => text.replace(/[A-Z]+/g, letters => letters.toLowerCase())
@@ -107,7 +110,8 @@ function wikipedia(text: string): string {
   const language = colon < 0 ? plain : plain.slice(0, colon)
   const title = colon < 0 ? '' : plain.slice(colon + 1).replace(/[_ \u00a0]+/g, '_').replace(/^_|_$/g, '')
   const [first = ''] = title
-  return `${lower(language)}:${capital(first, lower(language))}${title.slice(first.length)}`
+  // A capital letter can join the mark after it.
+  return `${lower(language)}:${capital(first, lower(language))}${title.slice(first.length)}`.normalize('NFC')
 }
 
 /** The first letter of a title as Wikipedia writes it: one letter stays one, and Georgian has no capitals. */
@@ -158,7 +162,7 @@ function numberOf(scheme: Scheme, text: string): string | null {
 
 function pageOf(scheme: Scheme, number: string): string {
   const found = whole(scheme.pattern, number)!
-  return filled(scheme.address, name => encodeURIComponent(found[Number(name)] ?? '').replaceAll('%2F', '/').replaceAll('%3A', ':'))
+  return filled(scheme.address, name => encodeURIComponent(found[Number(name)] ?? '').replace(SEPARATOR, '/').replaceAll('%3A', ':'))
 }
 
 const filled = (template: string, value: (name: string) => string | undefined) =>
