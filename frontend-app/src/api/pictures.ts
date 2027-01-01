@@ -9,6 +9,10 @@ export type PictureSize = components['schemas']['PictureSize']
 export type PageTurn = PicturePage['turn']
 export type PictureRegion = components['schemas']['PictureRegion']
 export type RegionDraft = components['schemas']['RegionDraft']
+export type PlaceLink = components['schemas']['PlaceLink']
+export type MapPlaces = components['schemas']['MapPlaces']
+export type PlaceElsewhere = components['schemas']['PlaceElsewhere']
+export type MapPlace = components['schemas']['MapPlace']
 export type PageTranscription = components['schemas']['PageTranscription']
 
 const asset = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
@@ -26,6 +30,11 @@ export const pictureTileUrl = (assetId: string, level: number, column: number, r
 
 export async function pictureSize(assetId: string, signal?: AbortSignal): Promise<PictureSize> {
   return await prksApiRequest(path(assetId), { signal }) as PictureSize
+}
+
+/** The picture without the place where it was taken. Only a picture with `has_copy` has it. */
+export function pictureCopyUrl(assetId: string): string {
+  return `${path(assetId)}/copy`
 }
 
 /** Another transcription came first: `text` at `revision`. */
@@ -73,12 +82,44 @@ export function arrangePages(workId: string, base: readonly PicturePage[], pages
 export const newRegionId = (): string => `RG-${newRequestId().replace(/-/g, '').toUpperCase()}`
 
 /** `revision` is null for a new region. */
-export function saveRegion(assetId: string, { id, shape, points, color, comment, revision }: RegionDraft & { id: string }): Promise<AnsweredPage[]> {
-  return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, comment, revision }) })
+export function saveRegion(assetId: string, { id, shape, points, color, name, comment, revision }: RegionDraft & { id: string }): Promise<AnsweredPage[]> {
+  return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, name, comment, revision }) })
 }
 
 export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'DELETE', query: { revision: String(revision) } })
+}
+
+type PlaceTarget = Pick<PlaceLink, 'kind' | 'id'>
+const placeLink = (assetId: string, regionId: string, { kind, id }: PlaceTarget) =>
+  `${asset(assetId)}/regions/${regionId}/links/${kind}/${encodeURIComponent(id)}`
+
+/** Lets a place lead to a record. */
+export function addPlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<AnsweredPage[]> {
+  return change(placeLink(assetId, regionId, target), { method: 'PUT' })
+}
+export function removePlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<AnsweredPage[]> {
+  return change(placeLink(assetId, regionId, target), { method: 'DELETE' })
+}
+
+/** Says that the place is the same as `other`, or with null that no other is. */
+export function putSamePlace(assetId: string, regionId: string, other: string | null): Promise<AnsweredPage[]> {
+  return change(`${asset(assetId)}/regions/${regionId}/same`, { method: 'PUT', body: JSON.stringify({ region_id: other }) })
+}
+
+/** Every place by name. */
+export async function readMapPlaces(): Promise<MapPlace[]> {
+  const all = new Map<string, MapPlace>()
+  for (let offset = 0; ;) {
+    const { places, total } = await prksApiRequest('/api/map-places', { query: { offset: String(offset) } }) as MapPlaces
+    for (const place of places) all.set(place.region_id, place)
+    offset += places.length
+    if (!places.length || offset >= total) return [...all.values()]
+  }
+}
+/** At most `limit` places that lead to a record, or that are the same as the `place` of a region, behind the first `offset`, and how many there are. */
+export async function readPlacesOf({ kind, id }: { readonly kind: PlaceTarget['kind'] | 'place'; readonly id: string }, limit: number, offset: number, signal?: AbortSignal): Promise<MapPlaces> {
+  return await prksApiRequest('/api/map-places', { query: { kind, id, limit: String(limit), offset: String(offset) }, signal }) as MapPlaces
 }
 
 /** `revision` is 0 for the first text of a page. */

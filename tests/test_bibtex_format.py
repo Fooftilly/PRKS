@@ -63,6 +63,29 @@ class InterviewTests(unittest.TestCase):
         self.assertTrue(format_bibtex({**work, "doc_type": "audio"}, [], {}, video=False).startswith("@audio{"))
 
 
+class ArchiveDocumentTests(unittest.TestCase):
+    def test_a_letter_names_its_recipient_and_where_it_lies(self) -> None:
+        work = {"title": "On the ships", "published_date": "1891-03-14", "doc_type": "archival", "archive_name": "State Archive",
+                "archive_collection": "Office & Port", "archive_box": "4", "archive_folder": "12"}
+        credits = [{"role_type": role, "first_name": first, "last_name": last, "credit_name": ""}
+                   for role, first, last in (("Author", "Milena", "Horvat"), ("Recipient", "Luka", "Novak"))]
+        text = format_bibtex(work, credits, {}, video=False)
+        assert_one_bibtex_entry(self, text)
+        self.assertEqual(text, "@misc{Horvat1891,\n  title = {On the ships},\n  type = {Letter},\n"
+                               "  titleaddon = {Letter to Luka Novak},\n  author = {Horvat, Milena},\n  year = {1891},\n"
+                               "  date = {1891-03-14},\n  howpublished = {State Archive, Office \\& Port, Box 4, Folder 12},\n}")
+        other_year = format_bibtex({**work, "year": "1890–1892"}, credits, {}, video=False)
+        self.assertEqual(field_lines(other_year, "year") + field_lines(other_year, "date"), ["  year = {1891},", "  date = {1891-03-14},"])
+        no_day = format_bibtex({**work, "year": "1890–1892", "published_date": "1891"}, credits, {}, video=False)
+        self.assertEqual((field_lines(no_day, "year"), field_lines(no_day, "date")), (["  year = {1890–1892},"], []))
+        hidden = format_bibtex(work, credits, {"year": False}, video=False)
+        self.assertEqual(field_lines(hidden, "year") + field_lines(hidden, "date"), [])
+        self.assertIn("  type = {Archive document},", format_bibtex(work, [], {}, video=False))
+        self.assertEqual(field_lines(format_bibtex({**work, "doc_type": "book"}, credits, {}, video=False), "titleaddon"),
+                         ["  titleaddon = {Addressed to Luka Novak},"])
+        self.assertEqual(field_lines(format_bibtex(work, credits, {"archive": False}, video=False), "howpublished"), [])
+
+
 class DoiTests(EntryTestCase):
     def test_a_valid_doi_is_written_unchanged(self) -> None:
         for stored, doi in (

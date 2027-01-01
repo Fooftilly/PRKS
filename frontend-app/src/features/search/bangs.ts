@@ -82,7 +82,7 @@ export function bangOf(kind: BangKind): Bang {
 }
 
 /** What the search looked for in one place: the clauses for that place, else the text. */
-export function textToFindIn(written: string, place: 'notes' | 'highlights' | 'pdf' | 'transcript' | 'transcription'): string {
+export function textToFindIn(written: string, place: string): string {
   const { text, clauses } = parseBangs(written)
   return clauses.filter(({ kind }) => kind === place).map(({ value }) => value).join(' ') || text
 }
@@ -143,6 +143,7 @@ const TYPES: Readonly<Record<string, readonly string[]>> = {
   proceedings: ['proceedings'], manual: ['manual'], mastersthesis: ['mastersthesis', "master's thesis", 'masters thesis', 'thesis'],
   phdthesis: ['phdthesis', 'phd thesis', 'thesis', 'dissertation'], techreport: ['techreport', 'technical report', 'report'],
   unpublished: ['unpublished'], misc: ['misc'], online: ['online'], audio: ['audio', 'recording'], interview: ['interview'],
+  archival: ['archival', 'archive document', 'archive'],
   video: ['video'], sound: ['sound', 'recording', 'audio'], pictures: ['pictures', 'picture', 'photos', 'scan'],
 }
 

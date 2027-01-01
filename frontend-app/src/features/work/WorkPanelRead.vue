@@ -3,6 +3,7 @@ import WorkArgumentsSection from '../arguments/WorkArgumentsSection.vue'
 import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
 import { assetIdOf } from '../passages/model'
 import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
+import OnMapsSection from '../pictures/OnMapsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
@@ -48,6 +49,7 @@ const citationRevision = computed(() => {
   return JSON.stringify([
     d.title, d.docType.value, d.year, d.publishedDisplay, d.publisher, d.location, d.edition, d.journal,
     d.volume, d.issue, d.pages, d.isbn, d.doi, d.sourceUrl, d.authorText,
+    d.archiveName, d.archiveCollection, d.archiveBox, d.archiveFolder,
     d.people.map((person) => [person.personId, person.roleType, person.displayName]),
   ])
 })
@@ -127,7 +129,7 @@ function publisherHref(value: string): string {
   <Teleport v-if="slots.dates" to="[data-prks-role='work-panel-dates']">
     <p v-if="model.display.year" class="meta-row"><strong>{{ t('work.panel.year') }}</strong> {{ model.display.year }}</p>
     <p v-if="model.display.showPublishedDate && model.display.publishedDisplay" class="meta-row">
-      <strong>{{ t('work.panel.published') }}</strong> {{ model.display.publishedDisplay }}
+      <strong>{{ model.display.docType.value === 'archival' ? t('work.panel.date') : t('work.panel.published') }}</strong> {{ model.display.publishedDisplay }}
     </p>
   </Teleport>
 
@@ -187,6 +189,7 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.projects" to="[data-prks-role='work-panel-projects']">
     <ProjectReferencesSection target-type="work" :target-id="model.workId" variant="card" />
+    <OnMapsSection kind="work" :id="model.workId" variant="card" />
   </Teleport>
 
   <Teleport v-if="slots.people" to="[data-prks-role='work-people-read']">

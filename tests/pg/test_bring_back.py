@@ -9,6 +9,7 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands, marked_text, materialize
+from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.maintenance import bring_back, missing, tables
@@ -167,6 +168,53 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         self.assertGreater(raised, base)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM derived.work_search WHERE work_id = %s",
                                   (ids["first"],))[0]["n"], 1)
+
+    def test_a_map_brings_back_the_entry_that_its_place_links_to(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        for work in (ids["recorded"], ids["first"]):
+            work_commands.delete(self.db, self.ctx, work)
+        chosen = ("work", ids["recorded"])
+        self.assertIn({"kind": "work", "id": ids["first"]}, self.contents(archive.path)[chosen]["needs"])
+        self.bring(archive.path, chosen)
+        self.assertEqual(self.sql("SELECT work_id FROM prks.place_links"), [{"work_id": ids["first"]}])
+
+    def test_a_map_that_stayed_is_newer_when_its_place_leads_to_an_entry_that_came_back(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, ids["first"])
+        query = ("SELECT r.revision, p.updated_at FROM prks.picture_regions r JOIN prks.picture_pages p ON p.asset_id = r.asset_id"
+                 " WHERE r.place_id IS NOT NULL")
+        before = self.sql(query)[0]
+        self.bring(archive.path, ("work", ids["first"]))
+        self.assertEqual(self.sql("SELECT work_id FROM prks.place_links"), [{"work_id": ids["first"]}])
+        after = self.sql(query)[0]
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertGreater(after["updated_at"], before["updated_at"])
+
+    def test_a_map_that_comes_back_has_the_links_that_its_place_got_meanwhile(self) -> None:
+        self.populate()
+        place = self.sql("SELECT r.id, r.place_id, r.library_id, a.work_id FROM prks.picture_regions r "
+                         "JOIN prks.assets a ON a.id = r.asset_id WHERE r.place_id IS NOT NULL")[0]
+        other = self.sql("SELECT id, work_id FROM prks.assets WHERE work_id <> %s ORDER BY id LIMIT 1", (place["work_id"],))[0]
+        twin, link = generate("RG"), "INSERT INTO prks.place_links (library_id, id, region_id, {}) VALUES (%s, %s, %s, %s)"
+        self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, name, place_id, revision) "
+                 "SELECT library_id, %s, %s, 99, shape, points, color, name, place_id, 1 FROM prks.picture_regions WHERE id = %s",
+                 (twin, other["id"], place["id"]))
+        archive = self.backup()
+        person = person_commands.create(self.db, self.ctx, {"first_name": "Luka", "last_name": "Horvat"})
+        self.sql(link.format("person_id"), (place["library_id"], generate("PK"), twin, person))
+        work_commands.delete(self.db, self.ctx, place["work_id"])
+        self.bring(archive.path, ("work", place["work_id"]))
+        links = [{row["person_id"] or row["work_id"] or row["concept_id"] or row["project_id"] for row in self.sql(
+            "SELECT * FROM prks.place_links WHERE region_id = %s", (region,))} for region in (place["id"], twin)]
+        self.assertIn(person, links[0])
+        self.assertEqual(links[0], links[1])
+        # A link that the user took away since the backup stays away.
+        self.sql("DELETE FROM prks.place_links WHERE person_id = %s", (person,))
+        work_commands.delete(self.db, self.ctx, place["work_id"])
+        self.bring(archive.path, ("work", place["work_id"]))
+        self.assertEqual(self.sql("SELECT id FROM prks.place_links"), [])
 
     def test_a_link_goes_to_the_entry_that_holds_the_name_now(self) -> None:
         ids = self.populate()

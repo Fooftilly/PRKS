@@ -136,6 +136,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("GET", "/api/assets/{asset_id}/picture"): Cost.RENDER,
             ("GET", "/api/assets/{asset_id}/picture/small"): Cost.RENDER,
+            ("GET", "/api/assets/{asset_id}/picture/copy"): Cost.RENDER,
             ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"): Cost.RENDER,
             ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
             ("POST", "/api/processing-items"): Cost.RENDER,
@@ -216,6 +217,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/pdf-copy"),
     ("GET", "/api/assets/{asset_id}/picture"),
     ("GET", "/api/assets/{asset_id}/picture/small"),
+    ("GET", "/api/assets/{asset_id}/picture/copy"),
     ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"),
     ("POST", "/api/processing-items"),
 )

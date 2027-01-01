@@ -117,6 +117,7 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "phdthesis": ("phdthesis", "phd thesis", "thesis", "dissertation"),
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
+    "archival": ("archival", "archive document", "archive"),
     # Not entry types: a Work whose file is an online video, pictures or a recording.
     "video": ("video",),
     "pictures": ("pictures", "picture", "photos", "scan"),

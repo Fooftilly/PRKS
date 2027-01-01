@@ -117,6 +117,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",
+    # The links of places on maps (180_research_projects.sql).
+    "prks.place_links",
     # Passages (190_passages.sql), and the rows that name one (195_passage_evidence.sql).
     "prks.passages",
     "prks.argument_sources",

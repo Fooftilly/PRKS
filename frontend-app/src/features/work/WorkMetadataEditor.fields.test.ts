@@ -13,7 +13,7 @@ function group(fields: readonly string[], disabled: string): WorkMetadataGroupCh
   }
 }
 
-const onPaper = () => ({ ...blankWorkMetaDraft(), copy_kind: 'paper', quote_permission: 'Yes' })
+const onPaper = () => ({ ...blankWorkMetaDraft(), copy_kind: 'paper', quote_permission: 'Yes', archive_name: 'State Archive' })
 
 vi.mock('../../api/copy-places', () => ({ readCopyPlaces: async () => [] }))
 
@@ -72,6 +72,23 @@ describe('WorkMetadataEditor field inputs', () => {
     pdf.unmount()
   })
 
+  it('asks of an archive document where it lies, and keeps what a filled field holds in view', async () => {
+    const chrome: WorkMetadataChrome = { fieldError: null, groups: { bib: group(['archive_box'], '') } }
+    const draft = { ...blankWorkMetaDraft(), doc_type: 'book' }
+    const wrapper = mount(WorkMetadataEditor, { props: { workId: 'W-1', formKind: 'pictures', draft, chrome } })
+    const has = (id: string) => wrapper.find(`#${id}`).exists()
+    const place = ['meta-archive-name', 'meta-archive-collection', 'meta-archive-box', 'meta-archive-folder']
+    expect(place.filter(has)).toEqual([])
+    await wrapper.setProps({ draft: { ...draft, doc_type: 'archival' } })
+    expect(place.filter(has)).toEqual(place)
+    expect(wrapper.get('label[for="meta-date"]').text()).toBe('Date of the document')
+    expect(['meta-publisher', 'meta-journal', 'meta-isbn'].filter(has)).toEqual([])
+    await wrapper.get('#meta-archive-box').setValue('4')
+    expect(wrapper.emitted('updateField')).toEqual([['archive_box', '4']])
+    await wrapper.setProps({ draft: { ...draft, archive_name: 'State Archive' } })
+    expect(place.filter(has)).toEqual(place)
+  })
+
   it('offers the languages by name', async () => {
     vi.stubGlobal('PRKS_WORK_LANGUAGES', ['de', 'sr', 'grc'])
     const wrapper = mount(WorkMetadataEditor, {
@@ -99,7 +116,7 @@ describe('WorkMetadataEditor field inputs', () => {
     expect(wrapper.get('#meta-doc-type-trigger').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-prks-role="work-source-editor"]').text()).not.toContain('video')
     expect(wrapper.findAll('[data-prks-role="work-bib-editor"] [data-prks-work-field]').map((one) => one.attributes('data-prks-work-field')).sort())
-      .toEqual(fields.filter((field) => field !== 'quote_permission').sort())
+      .toEqual(fields.filter((field) => field !== 'quote_permission' && !field.startsWith('archive_')).sort())
     expect(fields).toContain('publisher')
     expect(fields).not.toContain('source_url')
     wrapper.unmount()

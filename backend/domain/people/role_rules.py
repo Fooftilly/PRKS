@@ -49,7 +49,7 @@ SCOPE_TYPE = "work-person-role"
 # than normalized -- silently turning an unknown role into "Author" would
 # assert a relationship the user never described.
 ROLE_TYPES = ("Author", "Editor", "Reviewer", "Mentioned", "Translator",
-              "Introduction", "Foreword", "Afterword", "Interviewee", "Interviewer")
+              "Introduction", "Foreword", "Afterword", "Interviewee", "Interviewer", "Recipient")
 ROLE_TYPE_SET = frozenset(ROLE_TYPES)
 
 # People-navigation / Processing / bibliographic picker subset. `Mentioned` is

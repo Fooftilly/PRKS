@@ -3486,6 +3486,83 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/picture/copy": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPictureCopy",
+        "summary": "A copy of a picture without the place where it was taken",
+        "tags": [
+          "works"
+        ],
+        "description": "A JPEG of the full size. It has none of the other data of the camera either.",
+        "responses": {
+          "200": {
+            "description": "A JPEG.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such picture, or the picture does not hold a place.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server cannot decode pictures now. Also: The Library is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/assets/{asset_id}/picture/small": {
       "parameters": [
         {
@@ -4084,7 +4161,344 @@
             }
           },
           "409": {
-            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`), or the file too much text in them (`TOO_MUCH_REGION_TEXT`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RegionConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/regions/{region_id}/links/{kind}/{target_id}": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "region_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "removePlaceLink",
+        "summary": "Take a link from a place on a map; removing it again changes nothing",
+        "tags": [
+          "works"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages of this map as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The picture has no such place, or the Library no such record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RegionConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "addPlaceLink",
+        "summary": "Let a place on a map lead to a file, a person, a concept or a project",
+        "tags": [
+          "works"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages of this map as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The picture has no such place, or the Library no such record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RegionConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/regions/{region_id}/same": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "region_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "putSamePlace",
+        "summary": "Say that two places on maps are the same one, or that a place is no other",
+        "tags": [
+          "works"
+        ],
+        "description": "Places that are the same have the links of all of them.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SamePlace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pages of this map as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The kind or the id is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The picture has no such place, or the Library no such record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The place has too many links (`TOO_MANY_LINKS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8257,6 +8671,92 @@
             "httpsSession": []
           },
           {}
+        ]
+      }
+    },
+    "/api/map-places": {
+      "get": {
+        "operationId": "listMapPlaces",
+        "summary": "The places on maps, those that lead to one record, or the same place on other maps",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``work``, ``person``, ``concept``, ``project`` or ``place``. Without it: every place by name."
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The record, or the region of the place, with ``kind``."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The most places to answer; 2000 without it, and never more."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many places to leave out at the start; none without it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The places.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapPlaces"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown kind, no id, or a limit or an offset that is not possible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
         ]
       }
     },
@@ -26531,6 +27031,10 @@
             "title": "Interviewer",
             "type": "boolean"
           },
+          "recipient": {
+            "title": "Recipient",
+            "type": "boolean"
+          },
           "year": {
             "title": "Year",
             "type": "boolean"
@@ -26571,6 +27075,10 @@
             "title": "Library",
             "type": "boolean"
           },
+          "archive": {
+            "title": "Archive",
+            "type": "boolean"
+          },
           "doi": {
             "title": "Doi",
             "type": "boolean"
@@ -26596,6 +27104,7 @@
           "foreword",
           "afterword",
           "interviewer",
+          "recipient",
           "year",
           "publisher",
           "location",
@@ -26606,6 +27115,7 @@
           "pages",
           "isbn",
           "library",
+          "archive",
           "doi",
           "url",
           "abstract",
@@ -26645,6 +27155,10 @@
             "title": "Interviewer",
             "type": "boolean"
           },
+          "recipient": {
+            "title": "Recipient",
+            "type": "boolean"
+          },
           "year": {
             "title": "Year",
             "type": "boolean"
@@ -26683,6 +27197,10 @@
           },
           "library": {
             "title": "Library",
+            "type": "boolean"
+          },
+          "archive": {
+            "title": "Archive",
             "type": "boolean"
           },
           "doi": {
@@ -27791,6 +28309,13 @@
             "title": "Interviewer",
             "type": "array"
           },
+          "recipient": {
+            "items": {
+              "$ref": "#/components/schemas/CslName"
+            },
+            "title": "Recipient",
+            "type": "array"
+          },
           "issued": {
             "$ref": "#/components/schemas/CslDate"
           },
@@ -27839,6 +28364,18 @@
           },
           "URL": {
             "title": "Url",
+            "type": "string"
+          },
+          "archive": {
+            "title": "Archive",
+            "type": "string"
+          },
+          "archive_collection": {
+            "title": "Archive Collection",
+            "type": "string"
+          },
+          "archive_location": {
+            "title": "Archive Location",
             "type": "string"
           },
           "abstract": {
@@ -31174,6 +31711,74 @@
         "required": [
           "name",
           "host"
+        ],
+        "type": "object"
+      },
+      "MapPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "region_id": {
+            "title": "Region Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the map.",
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page of the map that has the place, from 1.",
+            "title": "Page",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The number of the place on its page.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "region_id",
+          "name",
+          "work_id",
+          "title",
+          "page",
+          "number",
+          "comment"
+        ],
+        "type": "object"
+      },
+      "MapPlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/MapPlace"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are. More than ``places`` has when ``limit`` cut them.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "places",
+          "total"
         ],
         "type": "object"
       },
@@ -36241,6 +36846,50 @@
             "title": "Quote Permission",
             "type": "string"
           },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Folder"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -36317,6 +36966,10 @@
           "copy_place",
           "borrowed_until",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "role_type",
@@ -36491,20 +37144,21 @@
           "shape": {
             "enum": [
               "rect",
-              "free"
+              "free",
+              "point"
             ],
             "title": "Shape",
             "type": "string"
           },
           "points": {
-            "description": "x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.",
+            "description": "x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points, a ``point`` one.",
             "items": {
               "maximum": 1,
               "minimum": 0,
               "type": "number"
             },
             "maxItems": 1000,
-            "minItems": 4,
+            "minItems": 2,
             "title": "Points",
             "type": "array"
           },
@@ -36524,12 +37178,38 @@
             "title": "Color",
             "type": "string"
           },
+          "name": {
+            "description": "Not empty for a place on a map.",
+            "title": "Name",
+            "type": "string"
+          },
           "comment": {
             "title": "Comment",
             "type": "string"
           },
           "revision": {
             "title": "Revision",
+            "type": "integer"
+          },
+          "links": {
+            "description": "The records that the place leads to.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "same": {
+            "description": "The first of the same place on other maps. All of them have the same links.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceElsewhere"
+            },
+            "title": "Same",
+            "type": "array"
+          },
+          "same_total": {
+            "description": "How many there are. `listMapPlaces` has the rest.",
+            "title": "Same Total",
             "type": "integer"
           }
         },
@@ -36539,8 +37219,12 @@
           "shape",
           "points",
           "color",
+          "name",
           "comment",
-          "revision"
+          "revision",
+          "links",
+          "same",
+          "same_total"
         ],
         "type": "object"
       },
@@ -36571,6 +37255,21 @@
             "description": "The pictures that the file holds. PRKS shows the first one.",
             "title": "Frames",
             "type": "integer"
+          },
+          "place": {
+            "description": "Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.",
+            "enum": [
+              "none",
+              "held",
+              "unknown"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "has_copy": {
+            "description": "``/picture/copy`` gives the shown picture without the place. False when the original holds none, or has a side of more than 65,500 pixels.",
+            "title": "Has Copy",
+            "type": "boolean"
           }
         },
         "required": [
@@ -36578,7 +37277,9 @@
           "height",
           "tile",
           "levels",
-          "frames"
+          "frames",
+          "place",
+          "has_copy"
         ],
         "type": "object"
       },
@@ -36819,6 +37520,72 @@
           "pins",
           "changed_at",
           "full"
+        ],
+        "type": "object"
+      },
+      "PlaceElsewhere": {
+        "additionalProperties": false,
+        "description": "A place, and the map that it is on.",
+        "properties": {
+          "region_id": {
+            "title": "Region Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the map.",
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page of the map that has the place, from 1.",
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "region_id",
+          "name",
+          "work_id",
+          "title",
+          "page"
+        ],
+        "type": "object"
+      },
+      "PlaceLink": {
+        "additionalProperties": false,
+        "description": "A record that a place on a map leads to.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "work",
+              "person",
+              "concept",
+              "project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -41630,7 +42397,9 @@
           "code": {
             "enum": [
               "REGION_CHANGED",
-              "TOO_MANY_REGIONS"
+              "TOO_MANY_REGIONS",
+              "TOO_MANY_LINKS",
+              "TOO_MUCH_REGION_TEXT"
             ],
             "title": "Code",
             "type": "string"
@@ -41648,7 +42417,7 @@
               }
             ],
             "default": null,
-            "description": "Left out for `TOO_MANY_REGIONS`.",
+            "description": "Only for `REGION_CHANGED`.",
             "title": "Pages"
           }
         },
@@ -41664,20 +42433,21 @@
           "shape": {
             "enum": [
               "rect",
-              "free"
+              "free",
+              "point"
             ],
             "title": "Shape",
             "type": "string"
           },
           "points": {
-            "description": "x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.",
+            "description": "x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points, a ``point`` one.",
             "items": {
               "maximum": 1,
               "minimum": 0,
               "type": "number"
             },
             "maxItems": 1000,
-            "minItems": 4,
+            "minItems": 2,
             "title": "Points",
             "type": "array"
           },
@@ -41695,6 +42465,13 @@
               "#cbd5e1"
             ],
             "title": "Color",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "A region with a name is a place on a map. A ``point`` needs one.",
+            "maxLength": 200,
+            "title": "Name",
             "type": "string"
           },
           "comment": {
@@ -42050,6 +42827,27 @@
         ],
         "type": "object"
       },
+      "SamePlace": {
+        "description": "PUT /api/assets/{id}/regions/{id}/same.",
+        "properties": {
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A place that is the same one, or null when no other is.",
+            "title": "Region Id"
+          }
+        },
+        "required": [
+          "region_id"
+        ],
+        "type": "object"
+      },
       "SavedFrom": {
         "additionalProperties": false,
         "description": "The outside source a Work's PDF was taken from, as it stated it that day.",
@@ -42337,7 +43135,10 @@
               "transcript",
               "transcription",
               "highlights",
-              "copy_place"
+              "copy_place",
+              "archive",
+              "place",
+              "region"
             ],
             "title": "Field",
             "type": "string"
@@ -42365,6 +43166,19 @@
             ],
             "description": "The aliases that hold a word, for a ``tag`` whose name does not hold it.",
             "title": "Alias"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The region with the words, for a ``place`` or a ``region``.",
+            "title": "Region Id"
           }
         },
         "required": [
@@ -45890,6 +46704,51 @@
             "title": "Quote Permission",
             "type": "string"
           },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The archive that has the original.",
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Folder"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -46109,6 +46968,10 @@
           "copy_place",
           "borrowed_until",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "last_opened_at",
@@ -46546,6 +47409,18 @@
           "quote_permission": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "archive_name": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_collection": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_box": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_folder": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "status": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -46576,6 +47451,10 @@
           "published_date",
           "publisher",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "status",
           "thumb_page",
           "volume",
@@ -46931,6 +47810,54 @@
             "description": "What the people recorded allow: at most 300 characters.",
             "title": "Quote Permission",
             "type": "string"
+          },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The archive that has the original: at most 200 characters.",
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 200 characters.",
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 100 characters.",
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 100 characters.",
+            "title": "Archive Folder"
           },
           "folder_id": {
             "anyOf": [

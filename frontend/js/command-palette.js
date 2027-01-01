@@ -370,6 +370,16 @@
             group: 'library',
         },
         {
+            id: 'navigate-people-recipient',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleRecipient'); },
+            keywords: ['people', 'role', 'letter'],
+            icon: 'mail',
+            hash: '#/people/role/Recipient',
+            section: 'goto',
+            group: 'library',
+        },
+        {
             id: 'workspaces',
             kind: 'context',
             get label() { return T('palette.command.workspaces'); },

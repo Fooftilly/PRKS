@@ -70,6 +70,7 @@
     "doi": "DOI:",
     "isbn": "ISBN:",
     "copyPlace": "On paper:",
+    "archive": "Archive:",
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
     "summary": "In My summary",
@@ -77,7 +78,9 @@
     "pdf": "In the text of the PDF",
     "transcript": "In the transcript",
     "transcription": "In the transcription",
-    "highlights": "In the highlights"
+    "highlights": "In the highlights",
+    "place": "Place:",
+    "region": "Marked region:"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "tabs": {

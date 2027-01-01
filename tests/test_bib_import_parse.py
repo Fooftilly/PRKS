@@ -212,6 +212,14 @@ class BibtexTests(unittest.TestCase):
         master = only(parse_bibtex("@thesis{k, title={T}, type={Master's thesis}}"))
         self.assertEqual((master.fields["doc_type"], master.skipped), ("mastersthesis", ()))
 
+        letter = only(parse_bibtex("@letter{k, title={T}}"))
+        written = [only(parse_bibtex("@misc{k, title={T}, type={%s}}" % name)) for name in ("Letter", "Archive document")]
+        self.assertEqual([(entry.fields["doc_type"], entry.skipped) for entry in (letter, *written)], [("archival", ())] * 3)
+        postcard = only(parse_bibtex("@letter{k, title={T}, type={Postcard}}"))
+        self.assertEqual((postcard.fields["doc_type"], postcard.skipped), ("archival", ("type",)))
+        article = only(parse_bibtex("@article{k, title={T}, type={Letter}}"))
+        self.assertEqual((article.fields["doc_type"], article.skipped), ("article", ("type",)))
+
     def test_a_thesis_type_key_or_text_chooses_the_thesis_kind(self) -> None:
         for written, doc_type in (("mathesis", "mastersthesis"), (" MAthesis ", "mastersthesis"),
                                   ("phdthesis", "phdthesis"), ("PhD thesis", "phdthesis"),

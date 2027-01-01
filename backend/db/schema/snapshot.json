@@ -85,7 +85,7 @@
       "volatility": "s"
     },
     "prks.search_holds(text,text[],tsquery,text[])": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[])\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT COALESCE(\n         CASE\n             WHEN (phrase IS NULL) THEN ((s ~~ ANY (needle)) OR (to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word))\n             ELSE (EXISTS ( SELECT 1\n                FROM string_to_table(search_holds.s, '\n'::text) line(line)\n               WHERE (prks.search_phrase(line.line) ~~ ANY (search_holds.phrase))))\n         END, false) AS \"coalesce\";\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[])\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT COALESCE(\n         CASE\n             WHEN (phrase IS NULL) THEN ((s ~~ ANY (needle)) OR (to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(s, 100000))) @@ word))\n             ELSE (EXISTS ( SELECT 1\n                FROM string_to_table(search_holds.s, '\n'::text) line(line)\n               WHERE (prks.search_phrase(line.line) ~~ ANY (search_holds.phrase))))\n         END, false) AS \"coalesce\";\nEND\n",
       "parallel": "s",
       "strict": false,
       "volatility": "i"
@@ -138,14 +138,14 @@
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_details(text,text,text,text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text, isbn text, doi text, tags text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT \"left\"(concat_ws('\n'::text, NULLIF(work_details.subtitle, ''::text), NULLIF(work_details.journal, ''::text), NULLIF(work_details.publisher, ''::text), NULLIF(work_details.location, ''::text), NULLIF(work_details.year, ''::text), NULLIF(work_details.isbn, ''::text), NULLIF(NULLIF(replace(work_details.isbn, '-'::text, ''::text), work_details.isbn), ''::text), NULLIF(bare.name, ''::text), NULLIF(NULLIF(translate(bare.name, '-_'::text, '  '::text), bare.name), ''::text), NULLIF(work_details.tags, ''::text)), 50000) AS \"left\"\n    FROM ( SELECT regexp_replace(work_details.doi, '^\\s*(https?://(dx\\.)?doi\\.org/|doi:\\s*)'::text, ''::text, 'i'::text) AS name) bare;\nEND\n",
+    "prks.work_details(text,text,text,text,text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text, isbn text, doi text, archive text, marks text, tags text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT concat_ws('\n'::text, NULLIF(work_details.subtitle, ''::text), NULLIF(work_details.journal, ''::text), NULLIF(work_details.publisher, ''::text), NULLIF(work_details.location, ''::text), NULLIF(work_details.year, ''::text), NULLIF(work_details.isbn, ''::text), NULLIF(NULLIF(replace(work_details.isbn, '-'::text, ''::text), work_details.isbn), ''::text), NULLIF(bare.name, ''::text), NULLIF(NULLIF(translate(bare.name, '-_'::text, '  '::text), bare.name), ''::text), NULLIF(work_details.archive, ''::text), NULLIF(work_details.tags, ''::text), NULLIF(work_details.marks, ''::text)) AS concat_ws\n    FROM ( SELECT regexp_replace(work_details.doi, '^\\s*(https?://(dx\\.)?doi\\.org/|doi:\\s*)'::text, ''::text, 'i'::text) AS name) bare;\nEND\n",
       "parallel": "s",
       "strict": false,
       "volatility": "i"
     },
     "prks.work_search_doc(text,text,text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, details text, abstract text, summary text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(summary, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, details text, abstract text, summary text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(details, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(summary, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -3509,6 +3509,26 @@
           "type": "text"
         },
         {
+          "name": "archive_name",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_collection",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_box",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_folder",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "primary_asset_id",
           "not_null": false,
           "type": "text"
@@ -4616,6 +4636,17 @@
         },
         {
           "default": "''::text",
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "place_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
           "name": "comment",
           "not_null": true,
           "type": "text"
@@ -4636,30 +4667,38 @@
       "constraints": {
         "picture_regions_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
         "picture_regions_asset_id_not_null": "NOT NULL asset_id",
-        "picture_regions_check": "CHECK (\nCASE\n    WHEN jsonb_typeof(points) <> 'array'::text THEN false\n    WHEN shape = 'rect'::text THEN jsonb_array_length(points) = 4\n    ELSE jsonb_array_length(points) >= 6 AND jsonb_array_length(points) <= 1000 AND (jsonb_array_length(points) % 2) = 0\nEND)",
+        "picture_regions_check": "CHECK (\nCASE\n    WHEN jsonb_typeof(points) <> 'array'::text THEN false\n    WHEN shape = 'rect'::text THEN jsonb_array_length(points) = 4\n    WHEN shape = 'point'::text THEN jsonb_array_length(points) = 2\n    ELSE jsonb_array_length(points) >= 6 AND jsonb_array_length(points) <= 1000 AND (jsonb_array_length(points) % 2) = 0\nEND)",
         "picture_regions_color_check": "CHECK (color ~ '^#[0-9a-f]{6}$'::text)",
         "picture_regions_color_not_null": "NOT NULL color",
         "picture_regions_comment_check": "CHECK (char_length(comment) <= 5000 AND comment !~ '[\\x01-\\x09\\x0b-\\x1f\\x7f]'::text)",
         "picture_regions_comment_not_null": "NOT NULL comment",
         "picture_regions_id_check": "CHECK (id ~ '^RG-[0-9A-F]{32}$'::text)",
         "picture_regions_id_not_null": "NOT NULL id",
+        "picture_regions_library_id_id_key": "UNIQUE (library_id, id)",
         "picture_regions_library_id_not_null": "NOT NULL library_id",
+        "picture_regions_name_check": "CHECK (char_length(name) <= 200 AND name = btrim(name) AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "picture_regions_name_not_null": "NOT NULL name",
         "picture_regions_number_check": "CHECK (number > 0)",
         "picture_regions_number_key": "UNIQUE (asset_id, number)",
         "picture_regions_number_not_null": "NOT NULL number",
         "picture_regions_pkey": "PRIMARY KEY (id)",
+        "picture_regions_place_check": "CHECK ((name = ''::text) = (place_id IS NULL))",
+        "picture_regions_place_id_check": "CHECK (place_id ~ '^PL-[0-9A-F]{32}$'::text)",
+        "picture_regions_point_check": "CHECK (shape <> 'point'::text OR name <> ''::text)",
         "picture_regions_points_not_null": "NOT NULL points",
         "picture_regions_revision_check": "CHECK (revision > 0)",
         "picture_regions_revision_not_null": "NOT NULL revision",
-        "picture_regions_shape_check": "CHECK (shape = ANY (ARRAY['rect'::text, 'free'::text]))",
+        "picture_regions_shape_check": "CHECK (shape = ANY (ARRAY['rect'::text, 'free'::text, 'point'::text]))",
         "picture_regions_shape_not_null": "NOT NULL shape",
         "picture_regions_updated_at_not_null": "NOT NULL updated_at"
       },
       "force_row_security": true,
       "indexes": {
         "picture_regions_asset": "CREATE INDEX picture_regions_asset ON prks.picture_regions USING btree (library_id, asset_id)",
+        "picture_regions_library_id_id_key": "CREATE UNIQUE INDEX picture_regions_library_id_id_key ON prks.picture_regions USING btree (library_id, id)",
         "picture_regions_number_key": "CREATE UNIQUE INDEX picture_regions_number_key ON prks.picture_regions USING btree (asset_id, number)",
-        "picture_regions_pkey": "CREATE UNIQUE INDEX picture_regions_pkey ON prks.picture_regions USING btree (id)"
+        "picture_regions_pkey": "CREATE UNIQUE INDEX picture_regions_pkey ON prks.picture_regions USING btree (id)",
+        "picture_regions_place": "CREATE INDEX picture_regions_place ON prks.picture_regions USING btree (library_id, place_id) WHERE (place_id IS NOT NULL)"
       },
       "policies": {
         "library_isolation": [
@@ -4782,6 +4821,86 @@
       "force_row_security": true,
       "indexes": {
         "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.place_links": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "region_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "work_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "person_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "concept_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "project_id",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "place_links_concept_fkey": "FOREIGN KEY (library_id, concept_id) REFERENCES prks.concepts(library_id, id) ON DELETE CASCADE",
+        "place_links_created_at_not_null": "NOT NULL created_at",
+        "place_links_id_check": "CHECK (id ~ '^PK-[0-9A-F]{32}$'::text)",
+        "place_links_id_not_null": "NOT NULL id",
+        "place_links_library_id_not_null": "NOT NULL library_id",
+        "place_links_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id) ON DELETE CASCADE",
+        "place_links_pkey": "PRIMARY KEY (id)",
+        "place_links_project_fkey": "FOREIGN KEY (library_id, project_id) REFERENCES prks.research_projects(library_id, id) ON DELETE CASCADE",
+        "place_links_region_fkey": "FOREIGN KEY (library_id, region_id) REFERENCES prks.picture_regions(library_id, id) ON DELETE CASCADE",
+        "place_links_region_id_not_null": "NOT NULL region_id",
+        "place_links_target_check": "CHECK (num_nonnulls(work_id, person_id, concept_id, project_id) = 1)",
+        "place_links_target_key": "UNIQUE NULLS NOT DISTINCT (region_id, work_id, person_id, concept_id, project_id)",
+        "place_links_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id) ON DELETE CASCADE"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "place_links_concept": "CREATE INDEX place_links_concept ON prks.place_links USING btree (library_id, concept_id) WHERE (concept_id IS NOT NULL)",
+        "place_links_person": "CREATE INDEX place_links_person ON prks.place_links USING btree (library_id, person_id) WHERE (person_id IS NOT NULL)",
+        "place_links_pkey": "CREATE UNIQUE INDEX place_links_pkey ON prks.place_links USING btree (id)",
+        "place_links_project": "CREATE INDEX place_links_project ON prks.place_links USING btree (library_id, project_id) WHERE (project_id IS NOT NULL)",
+        "place_links_region": "CREATE INDEX place_links_region ON prks.place_links USING btree (library_id, region_id)",
+        "place_links_target_key": "CREATE UNIQUE INDEX place_links_target_key ON prks.place_links USING btree (region_id, work_id, person_id, concept_id, project_id) NULLS NOT DISTINCT",
+        "place_links_work": "CREATE INDEX place_links_work ON prks.place_links USING btree (library_id, work_id) WHERE (work_id IS NOT NULL)"
       },
       "policies": {
         "library_isolation": [
@@ -5340,7 +5459,7 @@
         "processing_item_roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id) ON DELETE CASCADE",
         "processing_item_roles_person_id_not_null": "NOT NULL person_id",
         "processing_item_roles_pkey": "PRIMARY KEY (item_id, person_id, role_type)",
-        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
+        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text, 'Recipient'::text]))",
         "processing_item_roles_role_type_not_null": "NOT NULL role_type",
         "processing_item_roles_seq_key": "UNIQUE (seq)",
         "processing_item_roles_seq_not_null": "NOT NULL seq"
@@ -6822,7 +6941,7 @@
         "roles_order_index_not_null": "NOT NULL order_index",
         "roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id)",
         "roles_person_id_not_null": "NOT NULL person_id",
-        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
+        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text, 'Recipient'::text]))",
         "roles_role_type_not_null": "NOT NULL role_type",
         "roles_seq_key": "UNIQUE (seq)",
         "roles_seq_not_null": "NOT NULL seq",

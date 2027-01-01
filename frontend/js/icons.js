@@ -77,6 +77,7 @@
         Afterword: 'book',
         Interviewee: 'mic',
         Interviewer: 'messagesSquare',
+        Recipient: 'mail',
         Mentioned: 'user',
     };
 

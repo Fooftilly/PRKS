@@ -19,7 +19,8 @@
     "unpublished": "Unpublished",
     "misc": "Misc",
     "audio": "Recording",
-    "interview": "Interview"
+    "interview": "Interview",
+    "archival": "Archive document"
   },
   "bibtexType": "BibTeX type: @{{type}}",
   "docTypeMenu": "BibLaTeX document type"

@@ -115,10 +115,12 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf", "transcript", "transcription", "highlights", "copy_place"]
+                   "notes", "pdf", "transcript", "transcription", "highlights", "copy_place", "archive", "place",
+                   "region"]
     text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, "
                                                   "``transcription``, ``highlights``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
+    region_id: Optional[str] = Field(None, description="The region with the words, for a ``place`` or a ``region``.")
 
 
 class SearchResult(WorkSummary):
@@ -263,6 +265,10 @@ class WorkDetail(BaseModel):
     copy_place: str = Field(description="Where the paper copy is; empty when not said.")
     borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
     quote_permission: str = Field(description="What the people recorded allow; empty when not said.")
+    archive_name: Optional[str] = Field(description="The archive that has the original.")
+    archive_collection: Optional[str]
+    archive_box: Optional[str]
+    archive_folder: Optional[str]
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -322,6 +328,10 @@ class WorkMetadataFields(BaseModel):
     published_date: MetadataFieldValue
     publisher: MetadataFieldValue
     quote_permission: MetadataFieldValue
+    archive_name: MetadataFieldValue
+    archive_collection: MetadataFieldValue
+    archive_box: MetadataFieldValue
+    archive_folder: MetadataFieldValue
     status: MetadataFieldValue
     thumb_page: MetadataFieldValue
     volume: MetadataFieldValue
@@ -460,6 +470,10 @@ class WorkPatch(BaseModel):
     copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
     borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
     quote_permission: str = omittable("What the people recorded allow: at most 300 characters.")
+    archive_name: Optional[str] = omittable("The archive that has the original: at most 200 characters.")
+    archive_collection: Optional[str] = omittable("At most 200 characters.")
+    archive_box: Optional[str] = omittable("At most 100 characters.")
+    archive_folder: Optional[str] = omittable("At most 100 characters.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 

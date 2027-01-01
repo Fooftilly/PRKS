@@ -48,6 +48,7 @@ _WORK_COLUMNS: tuple[LiteralString, ...] = (
 _MANIFESTATION_COLUMNS: tuple[LiteralString, ...] = (
     "doc_type", "year", "published_date", "edition", "publisher", "location", "journal",
     "volume", "issue", "pages", "isbn", "doi", "urldate", "url", "language",
+    "archive_name", "archive_collection", "archive_box", "archive_folder",
 )
 _ASSET_COLUMNS: tuple[LiteralString, ...] = ("thumb_page", "thumb_url", "media_type")
 
@@ -86,6 +87,7 @@ SELECT w.id, w.title, w.status, w.abstract, w.my_summary, w.author_text, w.hide_
        w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until, w.quote_permission,
        m.id AS manifestation_id, m.doc_type, m.year, m.published_date, m.edition, m.publisher,
        m.location, m.journal, m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate, m.url, m.language,
+       m.archive_name, m.archive_collection, m.archive_box, m.archive_folder,
        a.id AS asset_id, a.kind AS asset_kind, a.url AS stream_url, a.provider, a.provider_id,
        a.thumb_page, a.thumb_url, a.media_type
 FROM prks.works w

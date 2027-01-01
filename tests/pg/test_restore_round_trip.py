@@ -117,7 +117,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
                                           "publisher": "", "copy_kind": "", "copy_place": ""}, test_key("POST /api/saved-views"))
         work_commands.update_metadata(lib.database, current_context(), first,
                                       {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20",
-                                       "quote_permission": "Only without the name"})
+                                       "quote_permission": "Only without the name", "archive_name": "State Archive",
+                                       "archive_collection": "Harbour Office", "archive_box": "4", "archive_folder": "12"})
         settings_commands.patch(lib.database, current_context(), {"annotation_author": "Ada"})
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))
@@ -196,6 +197,11 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment, revision) "
                  "SELECT library_id, %s, id, 2, 'rect', '[0.1, 0.2, 0.5, 0.4]', '#ffcd45', 'Đorđe', 4 FROM prks.assets WHERE work_id = %s",
                  ("RG-" + "1" * 32, recorded))
+        self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, name, place_id, revision) "
+                 "SELECT library_id, %s, id, 3, 'point', '[0.1, 0.2]', '#ffcd45', 'Luka', %s, 2 FROM prks.assets WHERE work_id = %s",
+                 ("RG-" + "2" * 32, "PL-" + "2" * 32, recorded))
+        self.sql("INSERT INTO prks.place_links (library_id, id, region_id, work_id) "
+                 "SELECT library_id, %s, %s, id FROM prks.works WHERE id = %s", ("PK-" + "1" * 32, "RG-" + "2" * 32, first))
         self.sql("INSERT INTO prks.picture_texts (library_id, asset_id, text, revision) "
                  "SELECT library_id, id, 'Dear Đorđe', 5 FROM prks.assets WHERE work_id = %s", (recorded,))
         # A citation that quotes a Passage.
