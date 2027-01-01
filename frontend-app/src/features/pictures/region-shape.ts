@@ -82,11 +82,13 @@ export function shapeOf(m: Matrix, line: readonly Point[]): RegionShape | null {
     drawn = simpler(drawn, most)
     if (drawn.length <= POINTS_MAX) break
   }
-  if (drawn.length < 3) return null
-  const points = drawn.flatMap((point) => {
-    const { x, y } = inPicture(m, point)
-    return [clamp(x), clamp(y)]
-  })
+  return outlineOf(m, drawn.map((point) => inPicture(m, point)))
+}
+
+/** A drawn line with all its points, which is quick enough for each move of the pointer. */
+export function outlineOf(m: Matrix, line: readonly Point[]): RegionShape | null {
+  if (line.length < 3) return null
+  const points = line.flatMap(({ x, y }) => [clamp(x), clamp(y)])
   return bigEnough(m, { shape: 'free', points })
 }
 

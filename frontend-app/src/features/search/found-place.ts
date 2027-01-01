@@ -1,6 +1,7 @@
 import type { SearchMatch } from '../../api/generated/openapi'
 import { keyIs, keyStarts, nameFilterKey } from '../name-filter'
 import { serbianCyrillic, serbianLatin } from '../../serbian-script'
+import { withBrokenWords } from './broken-words'
 import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
@@ -55,7 +56,7 @@ const keysOf = (text: string) => text.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameFilt
  * word for the server; every other word is found by its start.
  */
 export function foundOn(pages: readonly string[], wanted: readonly string[]): { readonly at: number; readonly text: string } | null {
-  const keys = pages.map(keysOf)
+  const keys = pages.map((page) => withBrokenWords(page).map(keysOf))
   for (const text of wanted) {
     const words = keysOf(text)
     if (!words.length) continue
@@ -63,7 +64,7 @@ export function foundOn(pages: readonly string[], wanted: readonly string[]): { 
       page[from + nth] !== undefined && (nth < words.length - 1 ? keyIs : last)(page[from + nth]!, word)))
     const apart = (page: string[]) => words.every((word) => page.some((key) => keyStarts(key, word)))
     for (const holds of [together(keyIs), together(keyStarts), apart]) {
-      const at = keys.findIndex(holds)
+      const at = keys.findIndex((ways) => ways.some(holds))
       if (at >= 0) return { at, text }
     }
   }
