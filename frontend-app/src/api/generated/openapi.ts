@@ -304,7 +304,7 @@ export interface paths {
         };
         /**
          * The Works and pages of an annotation id
-         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
+         * @description A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
          */
         get: operations["getAnnotationLocations"];
         put?: never;
@@ -1077,6 +1077,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dictionaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dictionaries for looking up a word */
+        get: operations["listDictionaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dictionaries/{language}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Download a dictionary
+         * @description Needs the Library owner.
+         */
+        put: operations["addDictionary"];
+        post?: never;
+        /**
+         * Remove a dictionary
+         * @description Needs the Library owner.
+         */
+        delete: operations["removeDictionary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dictionaries/word": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look up a word
+         * @description Reads the database of this server only.
+         */
+        get: operations["lookUpWord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/docs": {
         parameters: {
             query?: never;
@@ -1227,6 +1290,26 @@ export interface paths {
         post?: never;
         /** Unlink a Tag from a Folder */
         delete: operations["untagFolder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The highlights of a file, a Folder, a Research Project or the Library
+         * @description A highlight belongs to the file its Work shows. Without a scope the whole Library is read.
+         */
+        get: operations["listHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1480,6 +1563,47 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/note-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the note templates of the signed-in user */
+        get: operations["listNoteTemplates"];
+        put?: never;
+        /** Save a note template */
+        post: operations["createNoteTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/note-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a note template
+         * @description Notes that started from the template do not change.
+         */
+        delete: operations["deleteNoteTemplate"];
+        options?: never;
+        head?: never;
+        /** Change the name and the text of a note template */
+        patch: operations["updateNoteTemplate"];
         trace?: never;
     };
     "/api/notes": {
@@ -1851,6 +1975,27 @@ export interface paths {
          */
         get: operations["getPersonProfileImage"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user pinned to the sidebar */
+        get: operations["getPins"];
+        /**
+         * Pin, unpin or move places of the signed-in user
+         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.
+         */
+        put: operations["updatePins"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2264,7 +2409,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/processing-items/from-archive": {
+    "/api/processing-items/from-source": {
         parameters: {
             query?: never;
             header?: never;
@@ -2274,10 +2419,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download one PDF of the Internet Archive into the queue
+         * Download one PDF of an outside source into the queue
          * @description The answer comes when the whole file is stored, which can take minutes.
          */
-        post: operations["takeArchivePdf"];
+        post: operations["takeSourcePdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2790,6 +2935,26 @@ export interface paths {
         put?: never;
         /** Choose the storage folder before setup completes */
         post: operations["chooseSetupStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an outside source says about one item
+         * @description Sends requests from the server to the source, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeSourceItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3583,26 +3748,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/works/archive-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * What the Internet Archive says about one item
-         * @description Sends one request from the server to the archive, and one for the picture. Needs the right to edit.
-         */
-        post: operations["describeArchiveItem"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/works/bulk": {
         parameters: {
             query?: never;
@@ -4137,8 +4282,16 @@ export interface components {
         };
         /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
         AnnotationLocations: {
-            /** Locations */
+            /**
+             * Locations
+             * @description Empty only when ``work_id`` names a merged Work and no Work has the annotation.
+             */
             locations: components["schemas"]["AnnotationLocation"][];
+            /**
+             * Named Work Id
+             * @description The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.
+             */
+            named_work_id: string | null;
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -4323,90 +4476,6 @@ export interface components {
              */
             highlight_meanings?: components["schemas"]["HighlightMeaning"][];
         };
-        ArchiveItemRequest: {
-            /**
-             * Url
-             * @description The address of an item of archive.org.
-             */
-            url: string;
-        };
-        ArchiveItemResult: {
-            /**
-             * Fields
-             * @description Work fields the record fills, as a lookup answers them.
-             */
-            fields: {
-                [key: string]: string;
-            };
-            /** Identifier */
-            identifier: string;
-            /**
-             * Lend Only
-             * @description The archive only lends this book: there is no PDF to save.
-             */
-            lend_only: boolean;
-            /**
-             * Medium
-             * @enum {string}
-             */
-            medium: "book" | "video" | "audio" | "other";
-            /** Pages */
-            pages: number | null;
-            /**
-             * Pdfs
-             * @description The PDFs anyone may download.
-             */
-            pdfs: components["schemas"]["ArchivePdf"][];
-            /**
-             * Picture
-             * @description A small copy of the picture as a ``data:`` URL.
-             */
-            picture: string | null;
-            /**
-             * Picture Url
-             * @description The picture's address, for ``thumb_url``.
-             */
-            picture_url: string;
-            /** Recordings */
-            recordings: components["schemas"]["ArchiveRecording"][];
-            /**
-             * Rights
-             * @description ``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own words, or empty when it says nothing.
-             */
-            rights: string;
-            /**
-             * Url
-             * @description The item's page.
-             */
-            url: string;
-        };
-        ArchivePdf: {
-            /**
-             * Name
-             * @description The name inside the item, for ``POST /api/processing-items/from-archive``.
-             */
-            name: string;
-            /**
-             * Size
-             * @description In bytes.
-             */
-            size: number;
-            /** Title */
-            title: string;
-        };
-        ArchiveRecording: {
-            /** Name */
-            name: string;
-            /** Seconds */
-            seconds: number | null;
-            /** Title */
-            title: string;
-            /**
-             * Url
-             * @description The address of this one recording, for a video Work.
-             */
-            url: string;
-        };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
             /** Created At */
@@ -4575,6 +4644,13 @@ export interface components {
             order_index: number;
             /** Pages */
             pages: string;
+            /** @description What `passage_id` shows; null with it. */
+            passage: components["schemas"]["LinkedPassage"] | null;
+            /**
+             * Passage Id
+             * @description The Passage the citation quotes.
+             */
+            passage_id: string | null;
             /** Work Id */
             work_id: string;
             /** Work Title */
@@ -5368,7 +5444,7 @@ export interface components {
             /** Volume */
             volume?: string;
         };
-        /** @description A CSL name: ``family`` with an optional ``given``, or one ``literal`` (a channel). */
+        /** @description A CSL name: ``family`` with an optional ``given`` and ``suffix`` (Jr.), or one ``literal`` (a channel). */
         CslName: {
             /** Family */
             family?: string;
@@ -5376,6 +5452,8 @@ export interface components {
             given?: string;
             /** Literal */
             literal?: string;
+            /** Suffix */
+            suffix?: string;
         };
         /** @description One deployment setting as this web process read it at start. */
         DeploymentSetting: {
@@ -5416,6 +5494,90 @@ export interface components {
             editable_in_browser: false;
             /** Settings */
             settings: components["schemas"]["DeploymentSetting"][];
+        };
+        Dictionary: {
+            /**
+             * Download Bytes
+             * @description About how large the download is.
+             */
+            download_bytes: number;
+            /**
+             * Entries
+             * @description How many words it has once `ready`.
+             */
+            entries: number;
+            /**
+             * Error
+             * @description Why the last download failed; null in every other state.
+             */
+            error: ("unreachable" | "broken" | "storage" | "stopped") | null;
+            /**
+             * Language
+             * @description Wiktionary's code: English, or Serbo-Croatian.
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /**
+             * Published
+             * @description The day its source made the file, as YYYY-MM-DD.
+             */
+            published: string | null;
+            /**
+             * Read Bytes
+             * @description How much of the download is read while `loading`.
+             */
+            read_bytes: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "loading" | "ready" | "failed";
+            /**
+             * Stored Bytes
+             * @description The space it takes in the database; about, until it is ready.
+             */
+            stored_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
+        DictionaryEntry: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "noun" | "verb" | "adjective" | "adverb" | "name" | "pronoun" | "preposition" | "conjunction" | "determiner" | "article" | "numeral" | "interjection" | "particle" | "phrase" | "proverb" | "prefix" | "suffix" | "other";
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /**
+             * Senses
+             * @description Short definitions in English.
+             */
+            senses: string[];
+            /**
+             * Sound
+             * @description The pronunciation in the phonetic alphabet.
+             */
+            sound: string | null;
+            /**
+             * Translations
+             * @description An English word in Serbo-Croatian, when that is the language of the app; else empty.
+             */
+            translations: string[];
+            /**
+             * Word
+             * @description The basic form.
+             */
+            word: string;
+        };
+        DictionaryList: {
+            /**
+             * Dictionaries
+             * @description Every dictionary that PRKS can download.
+             */
+            dictionaries: components["schemas"]["Dictionary"][];
         };
         DismissNoticesRequest: {
             /**
@@ -5845,6 +6007,91 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** @description One marked text of a file: a highlight, an underline, a squiggly line or a strikeout. */
+        Highlight: {
+            /** Color */
+            color: string;
+            /** Comment */
+            comment: string;
+            /**
+             * Id
+             * @description The annotation, or the Passage for the type ``passage``.
+             */
+            id: string;
+            /**
+             * Meaning
+             * @description The id of its meaning in the setting ``highlight_meanings``; empty when none.
+             */
+            meaning: string;
+            /** Page Index */
+            page_index: number;
+            /**
+             * Page Label
+             * @description The label the page shows; empty when it has none or PRKS has not read it.
+             */
+            page_label: string;
+            /** @description That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``. */
+            passage: components["schemas"]["HighlightPassage"] | null;
+            /**
+             * Passage Id
+             * @description The newest Passage kept from it, only with ``passages=1``; empty when none.
+             */
+            passage_id: string;
+            /**
+             * Revision
+             * @description The revision of the annotation that this row shows.
+             */
+            revision: number;
+            /**
+             * Text
+             * @description The marked text; empty when the PDF has no text there, as in a scan.
+             */
+            text: string;
+            /**
+             * Text State
+             * @description ``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.
+             * @enum {string}
+             */
+            text_state: "read" | "unread" | "failed" | "earlier";
+            /**
+             * Type
+             * @description The PDF subtype number (9: highlight), its name, or ``passage``.
+             */
+            type: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description A credit of the Work: ``linked_people`` of a Work summary. */
+        HighlightAuthor: {
+            /** Credit Name */
+            credit_name: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Person Id */
+            person_id: string;
+            /** Role Type */
+            role_type: string;
+        };
+        /** @description ``GET /api/highlights``. */
+        HighlightList: {
+            /**
+             * Highlights
+             * @description By title of the Work, then in page order.
+             */
+            highlights: components["schemas"]["Highlight"][];
+            /**
+             * Total
+             * @description How many highlights match, before ``limit`` and ``offset``.
+             */
+            total: number;
+            /**
+             * Works
+             * @description The Works of these highlights.
+             */
+            works: components["schemas"]["HighlightWork"][];
+        };
         /** @description What one highlight color means. */
         HighlightMeaning: {
             /**
@@ -5867,6 +6114,37 @@ export interface components {
              * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
              */
             name: string;
+        };
+        /** @description What a Passage shows in a row of its own. */
+        HighlightPassage: {
+            /** Page Index */
+            page_index: number;
+            /** Page Label */
+            page_label: string;
+            /** Text */
+            text: string;
+            /**
+             * Text State
+             * @enum {string}
+             */
+            text_state: "read" | "earlier";
+            /** Title */
+            title: string;
+        };
+        /** @description What a quote from the Work names it by. */
+        HighlightWork: {
+            /** Author Text */
+            author_text: string | null;
+            /** Id */
+            id: string;
+            /** Linked People */
+            linked_people: components["schemas"]["HighlightAuthor"][];
+            /** Published Date */
+            published_date: string | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year: string | null;
         };
         /** @description An author as People knows them. Only a ``known`` one can be linked. */
         ImportAuthor: {
@@ -6419,6 +6697,30 @@ export interface components {
             /** Password */
             password: string;
         };
+        LookedUpWord: {
+            /**
+             * Dictionaries
+             * @description The dictionaries that were searched.
+             */
+            dictionaries: ("en" | "sh")[];
+            /** Entries */
+            entries: components["schemas"]["DictionaryEntry"][];
+            /**
+             * Files
+             * @description How many Files a search of all fields finds; null for a text that the search refuses.
+             */
+            files: number | null;
+            /**
+             * Nearest
+             * @description Words with the same beginning, when no entry matches.
+             */
+            nearest: components["schemas"]["NearWord"][];
+            /**
+             * Word
+             * @description The text without the punctuation around it.
+             */
+            word: string;
+        };
         /** @description One identifier to look up: a DOI at Crossref or an ISBN at Open Library. */
         LookupRequest: {
             /**
@@ -6589,6 +6891,11 @@ export interface components {
         };
         /** @description A Note that names the record, with each occurrence in text order. */
         MentionInNote: {
+            /**
+             * Excerpt
+             * @description The start of the text, as written.
+             */
+            excerpt: string;
             /** Note Id */
             note_id: string;
             /** Occurrences */
@@ -6879,6 +7186,15 @@ export interface components {
              */
             name: string | null;
         };
+        NearWord: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /** Word */
+            word: string;
+        };
         NeededEntry: {
             /** Id */
             id: string;
@@ -6968,6 +7284,49 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** @description One template of the signed-in user. */
+        NoteTemplate: {
+            /**
+             * Body
+             * @description Markdown. The browser fills `{{title}}`, `{{author}}`, `{{year}}` and `{{date}}`.
+             */
+            body: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Revision
+             * @description Advanced by every update; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /** Updated At */
+            updated_at: string;
+        };
+        NoteTemplateCreateRequest: {
+            /** Body */
+            body: string;
+            /** Name */
+            name: string;
+        };
+        NoteTemplateDeleted: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "deleted";
+        };
+        NoteTemplateUpdateRequest: {
+            /**
+             * Base Revision
+             * @description The `revision` the edit was opened on.
+             */
+            base_revision: number;
+            /** Body */
+            body: string;
+            /** Name */
+            name: string;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -8229,6 +8588,8 @@ export interface components {
             issue: string | null;
             /** Journal */
             journal: string | null;
+            /** Language */
+            language: string;
             /** Last Opened At */
             last_opened_at: string | null;
             /**
@@ -8417,6 +8778,93 @@ export interface components {
              * @description Pixels, with the picture upright and before the turn of its page.
              */
             width: number;
+        };
+        Pin: {
+            /** Id */
+            id: string;
+            /**
+             * Title
+             * @description Empty for a record without a name.
+             */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinChange: {
+            /**
+             * @description The place it goes before, or null for the end. Without it, a pinned place stays where it is.
+             * @default null
+             */
+            before?: components["schemas"]["PinnedRecord"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Key
+             * @description The name of this one change, never used again. A change that comes twice counts once.
+             */
+            key: string;
+            /** Pinned */
+            pinned: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinnedRecord: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        /** @description What the signed-in user pinned, in the order of the sidebar. */
+        Pins: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdated: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /**
+             * Full
+             * @description The places that a full list did not take.
+             */
+            full: components["schemas"]["PinnedRecord"][];
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdateRequest: {
+            /** Changes */
+            changes: components["schemas"]["PinChange"][];
+            /**
+             * User Id
+             * @description The account that made the change. The server refuses it for another one.
+             */
+            user_id: string;
         };
         /** @description A site the Owner added. */
         PlayerSite: {
@@ -8812,19 +9260,6 @@ export interface components {
              */
             name?: string;
         };
-        /** @description POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive. */
-        ProcessingArchiveRequest: {
-            /**
-             * File
-             * @description The PDF's name inside the item.
-             */
-            file: string;
-            /**
-             * Identifier
-             * @description The item, as in its address.
-             */
-            identifier: string;
-        };
         /**
          * @description Other ``ready`` items and Works of this Library with the same bytes: a warning only.
          *
@@ -9064,6 +9499,11 @@ export interface components {
              */
             revision?: number | null;
             /**
+             * @description Where the person got this PDF, for a source that lets no program take it. A PDF that PRKS downloaded keeps what PRKS wrote down.
+             * @default null
+             */
+            saved_from?: components["schemas"]["ProcessingSavedFrom"] | null;
+            /**
              * Tag Ids
              * @description Tags the draft must still link; refused when a Tag was deleted.
              * @default []
@@ -9077,7 +9517,7 @@ export interface components {
             target_folder_id?: string | null;
             /**
              * Work Id
-             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.
+             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player.
              * @default null
              */
             work_id?: string | null;
@@ -9356,6 +9796,47 @@ export interface components {
              * @default
              */
             last_name?: string;
+        };
+        ProcessingSavedFrom: {
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Rights
+             * @description As the source stated them.
+             * @default
+             */
+            rights?: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
+            /**
+             * Version
+             * @default
+             */
+            version?: string;
+        };
+        /** @description POST /api/processing-items/from-source: one PDF of an item of an outside source. */
+        ProcessingSourceRequest: {
+            /**
+             * File
+             * @description The PDF's name inside the item.
+             */
+            file: string;
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
         };
         /** @description ``POST /api/projects``. Omitted text is empty; the state defaults to ``active``. */
         ProjectCreateRequest: {
@@ -10244,6 +10725,36 @@ export interface components {
             /** Role Type */
             role_type: string;
         };
+        /** @description The outside source a Work's PDF was taken from, as it stated it that day. */
+        SavedFrom: {
+            /**
+             * Date
+             * @description UTC.
+             */
+            date: string;
+            /** Id */
+            id: string;
+            /**
+             * Rights
+             * @description ``public``, a Creative Commons licence, the source's own words, or empty.
+             */
+            rights: string;
+            /**
+             * Source
+             * @description Such as ``archive``.
+             */
+            source: string;
+            /**
+             * Url
+             * @description The item's page.
+             */
+            url: string;
+            /**
+             * Version
+             * @description The exact version, empty when the source has none.
+             */
+            version: string;
+        };
         /** @description One Saved View: GET list rows, GET by id, POST and PATCH bodies. */
         SavedView: {
             /** Created At */
@@ -10707,8 +11218,118 @@ export interface components {
              * @description Left out or null: none.
              */
             pages?: string | null;
+            /**
+             * Passage Id
+             * @description The Passage of that Work the citation quotes. Left out or null: none.
+             */
+            passage_id?: string | null;
             /** Work Id */
             work_id: string;
+        };
+        SourceItem: {
+            /**
+             * Fields
+             * @description Work fields the record fills, as a lookup answers them.
+             */
+            fields: {
+                [key: string]: string;
+            };
+            /** Id */
+            id: string;
+            /**
+             * Medium
+             * @enum {string}
+             */
+            medium: "book" | "video" | "audio" | "other";
+            /** Pages */
+            pages: number | null;
+            /** Parts */
+            parts: components["schemas"]["SourcePart"][];
+            /** Pdfs */
+            pdfs: components["schemas"]["SourcePdf"][];
+            /**
+             * Picture
+             * @description A small copy of the picture as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Picture Url
+             * @description The picture's address, for ``thumb_url``, or empty.
+             */
+            picture_url: string;
+            /**
+             * Playable
+             * @description Whether the source's player shows this item.
+             */
+            playable: boolean;
+            /**
+             * Rights
+             * @description ``public``, a Creative Commons licence such as ``CC BY 4.0``, the source's own words, or empty when it says nothing.
+             */
+            rights: string;
+            /**
+             * Saving
+             * @description How a PDF of this item may come into PRKS.
+             * @enum {string}
+             */
+            saving: "automatic" | "by_hand" | "none";
+            /** Source */
+            source: string;
+            /**
+             * Url
+             * @description The item's page.
+             */
+            url: string;
+            /**
+             * Version
+             * @description The exact version of the PDFs, empty when the source has none.
+             */
+            version: string;
+            /**
+             * Why Not
+             * @description Why PRKS does not save it by itself; empty when it does.
+             * @enum {string}
+             */
+            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program" | "not_public" | "issue";
+        };
+        SourceItemRequest: {
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
+        };
+        SourcePart: {
+            /**
+             * Id
+             * @description The identifier of this one recording or volume, for a Work that plays it.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Seconds */
+            seconds: number | null;
+            /** Title */
+            title: string;
+        };
+        SourcePdf: {
+            /**
+             * Name
+             * @description For ``POST /api/processing-items/from-source``.
+             */
+            name: string;
+            /**
+             * Size
+             * @description In bytes, 0 when the source does not say.
+             */
+            size: number;
+            /** Title */
+            title: string;
         };
         StagedSummary: {
             /** Annotations */
@@ -11565,6 +12186,11 @@ export interface components {
             issue: string | null;
             /** Journal */
             journal: string | null;
+            /**
+             * Language
+             * @description The ISO 639 code of the language it is written in; empty when not set.
+             */
+            language: string;
             /** Last Opened At */
             last_opened_at: string | null;
             /** Location */
@@ -11635,6 +12261,7 @@ export interface components {
             research_refs: components["schemas"]["ResearchRefs"];
             /** Roles */
             roles: components["schemas"]["WorkRole"][];
+            saved_from: components["schemas"]["SavedFrom"] | null;
             /** Source Kind */
             source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
             /** Source Mime */
@@ -11814,6 +12441,7 @@ export interface components {
             isbn: components["schemas"]["MetadataFieldValue"];
             issue: components["schemas"]["MetadataFieldValue"];
             journal: components["schemas"]["MetadataFieldValue"];
+            language: components["schemas"]["MetadataFieldValue"];
             location: components["schemas"]["MetadataFieldValue"];
             pages: components["schemas"]["MetadataFieldValue"];
             published_date: components["schemas"]["MetadataFieldValue"];
@@ -11904,6 +12532,11 @@ export interface components {
             issue?: string | null;
             /** Journal */
             journal?: string | null;
+            /**
+             * Language
+             * @description An ISO 639 code of the list that PRKS offers, or empty.
+             */
+            language?: string;
             /** Location */
             location?: string | null;
             /**
@@ -12326,10 +12959,6 @@ export type AnsweredPage = components['schemas']['AnsweredPage'];
 export type ApiErrorEnvelope = components['schemas']['ApiErrorEnvelope'];
 export type AppSettings = components['schemas']['AppSettings'];
 export type AppSettingsPatch = components['schemas']['AppSettingsPatch'];
-export type ArchiveItemRequest = components['schemas']['ArchiveItemRequest'];
-export type ArchiveItemResult = components['schemas']['ArchiveItemResult'];
-export type ArchivePdf = components['schemas']['ArchivePdf'];
-export type ArchiveRecording = components['schemas']['ArchiveRecording'];
 export type ArgumentCard = components['schemas']['ArgumentCard'];
 export type ArgumentCreateRequest = components['schemas']['ArgumentCreateRequest'];
 export type ArgumentDetail = components['schemas']['ArgumentDetail'];
@@ -12398,6 +13027,9 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
+export type Dictionary = components['schemas']['Dictionary'];
+export type DictionaryEntry = components['schemas']['DictionaryEntry'];
+export type DictionaryList = components['schemas']['DictionaryList'];
 export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
 export type DoneSearch = components['schemas']['DoneSearch'];
@@ -12426,7 +13058,12 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type Highlight = components['schemas']['Highlight'];
+export type HighlightAuthor = components['schemas']['HighlightAuthor'];
+export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type HighlightPassage = components['schemas']['HighlightPassage'];
+export type HighlightWork = components['schemas']['HighlightWork'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
@@ -12455,6 +13092,7 @@ export type LinkTarget = components['schemas']['LinkTarget'];
 export type LinkTargetInput = components['schemas']['LinkTargetInput'];
 export type LinkUpdateRequest = components['schemas']['LinkUpdateRequest'];
 export type LoginRequest = components['schemas']['LoginRequest'];
+export type LookedUpWord = components['schemas']['LookedUpWord'];
 export type LookupRequest = components['schemas']['LookupRequest'];
 export type LookupResult = components['schemas']['LookupResult'];
 export type LookupService = components['schemas']['LookupService'];
@@ -12500,6 +13138,7 @@ export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NameSessionRequest = components['schemas']['NameSessionRequest'];
+export type NearWord = components['schemas']['NearWord'];
 export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
@@ -12508,6 +13147,10 @@ export type NoteDetail = components['schemas']['NoteDetail'];
 export type NoteImage = components['schemas']['NoteImage'];
 export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoteSummary = components['schemas']['NoteSummary'];
+export type NoteTemplate = components['schemas']['NoteTemplate'];
+export type NoteTemplateCreateRequest = components['schemas']['NoteTemplateCreateRequest'];
+export type NoteTemplateDeleted = components['schemas']['NoteTemplateDeleted'];
+export type NoteTemplateUpdateRequest = components['schemas']['NoteTemplateUpdateRequest'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type OpenedRecord = components['schemas']['OpenedRecord'];
@@ -12579,6 +13222,12 @@ export type PicturePagesConflict = components['schemas']['PicturePagesConflict']
 export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
 export type PictureRegion = components['schemas']['PictureRegion'];
 export type PictureSize = components['schemas']['PictureSize'];
+export type Pin = components['schemas']['Pin'];
+export type PinChange = components['schemas']['PinChange'];
+export type PinnedRecord = components['schemas']['PinnedRecord'];
+export type Pins = components['schemas']['Pins'];
+export type PinsUpdated = components['schemas']['PinsUpdated'];
+export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
 export type PlayerSite = components['schemas']['PlayerSite'];
 export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
 export type PlayerSiteCheck = components['schemas']['PlayerSiteCheck'];
@@ -12604,7 +13253,6 @@ export type PositionSyncFields = components['schemas']['PositionSyncFields'];
 export type PositionSyncFieldState = components['schemas']['PositionSyncFieldState'];
 export type PositionSyncState = components['schemas']['PositionSyncState'];
 export type PositionUpdateRequest = components['schemas']['PositionUpdateRequest'];
-export type ProcessingArchiveRequest = components['schemas']['ProcessingArchiveRequest'];
 export type ProcessingDuplicates = components['schemas']['ProcessingDuplicates'];
 export type ProcessingFileRole = components['schemas']['ProcessingFileRole'];
 export type ProcessingFileRoleInput = components['schemas']['ProcessingFileRoleInput'];
@@ -12624,6 +13272,8 @@ export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemU
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
 export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
 export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
+export type ProcessingSavedFrom = components['schemas']['ProcessingSavedFrom'];
+export type ProcessingSourceRequest = components['schemas']['ProcessingSourceRequest'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectDeleted = components['schemas']['ProjectDeleted'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
@@ -12670,6 +13320,7 @@ export type RoleAddRequest = components['schemas']['RoleAddRequest'];
 export type RoleCreditRequest = components['schemas']['RoleCreditRequest'];
 export type RoleDone = components['schemas']['RoleDone'];
 export type RoleScope = components['schemas']['RoleScope'];
+export type SavedFrom = components['schemas']['SavedFrom'];
 export type SavedView = components['schemas']['SavedView'];
 export type SavedViewCreateRequest = components['schemas']['SavedViewCreateRequest'];
 export type SavedViewDeleted = components['schemas']['SavedViewDeleted'];
@@ -12696,6 +13347,10 @@ export type SignedIn = components['schemas']['SignedIn'];
 export type SignedOut = components['schemas']['SignedOut'];
 export type SourceAuthor = components['schemas']['SourceAuthor'];
 export type SourceInput = components['schemas']['SourceInput'];
+export type SourceItem = components['schemas']['SourceItem'];
+export type SourceItemRequest = components['schemas']['SourceItemRequest'];
+export type SourcePart = components['schemas']['SourcePart'];
+export type SourcePdf = components['schemas']['SourcePdf'];
 export type StagedSummary = components['schemas']['StagedSummary'];
 export type SteppedUp = components['schemas']['SteppedUp'];
 export type StepUpRequest = components['schemas']['StepUpRequest'];
@@ -14001,7 +14656,10 @@ export interface operations {
     };
     getAnnotationLocations: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The Work that the link names. It comes first; an id that was merged away means the Work that was kept. */
+                work_id?: string;
+            };
             header?: never;
             path: {
                 annotation_id: string;
@@ -16577,6 +17235,146 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    listDictionaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every dictionary, with its state in this Library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addDictionary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A job downloads it, or it is there already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description PRKS has no dictionary of that language. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    removeDictionary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. The entries go when no other Library uses them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description PRKS has no dictionary of that language. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    lookUpWord: {
+        parameters: {
+            query?: {
+                /** @description The language of the app, as a BCP 47 tag: read next. */
+                app?: string;
+                /** @description The selected text, in any inflected form, in Latin or Cyrillic. */
+                text?: string;
+                /** @description The File it stands in: the dictionary of its language is read first. */
+                work?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its entries, the nearest words when it has none, and the number of Files with it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookedUpWord"];
+                };
+            };
+            /** @description The text is no word or short phrase. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getApiDocs: {
         parameters: {
             query?: never;
@@ -17035,6 +17833,53 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listHighlights: {
+        parameters: {
+            query?: {
+                /** @description Only the Works in this Folder, without the Folders inside it. */
+                folder_id?: string;
+                limit?: number;
+                /** @description The id of a meaning. */
+                meaning?: string;
+                offset?: number;
+                /** @description 1 adds the saved Passages. The Passage of a found highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out. */
+                passages?: number;
+                /** @description Only the Works this Research Project refers to, itself or by a Passage. */
+                project_id?: string;
+                /** @description Words that the marked text or the comment has, each anywhere in it. */
+                q?: string;
+                /** @description Only this Work. */
+                work_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One part of them. An unknown record has none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HighlightList"];
+                };
+            };
+            /** @description Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     login: {
@@ -17916,6 +18761,192 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listNoteTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered by name, with their texts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"][];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The same request key and body again: the recorded template; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description Missing or invalid PRKS-Request-Key, or a refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Request key already used for another request (REQUEST_KEY_REUSED), or the user has the maximum number of templates. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplateDeleted"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The signed-in user has no such template. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updateNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description A refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The signed-in user has no such template. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The template changed since `base_revision` (code `revision_conflict`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
@@ -19250,6 +20281,80 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    getPins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the order of the sidebar, with the names the records have now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pins"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePins: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinsUpdated"];
+                };
+            };
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     listPlayerSites: {
         parameters: {
             query?: never;
@@ -19321,7 +20426,7 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19514,7 +20619,7 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20343,7 +21448,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded (PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE); no item was registered. */
+            /** @description The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded (PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE), or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); no item was registered. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20574,7 +21679,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside source (PROCESSING_NOT_A_PDF). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20935,7 +22040,7 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
-    takeArchivePdf: {
+    takeSourcePdf: {
         parameters: {
             query?: never;
             header: {
@@ -20949,7 +22054,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProcessingArchiveRequest"];
+                "application/json": components["schemas"]["ProcessingSourceRequest"];
             };
         };
         responses: {
@@ -20971,7 +22076,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemUploaded"];
                 };
             };
-            /** @description A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A bad Idempotency-Key, source, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -20982,7 +22087,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The source does not offer this PDF for download (SOURCE_FILE_NOT_OFFERED), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -21019,7 +22124,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE). */
+            /** @description The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE). */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -21028,7 +22133,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE); no item was registered. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -22894,6 +23999,75 @@ export interface operations {
                 };
             };
             /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    describeSourceItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The record, the rights, the PDFs and the parts. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceItem"];
+                };
+            };
+            /** @description Another source, or no identifier of it (SOURCE_ITEM_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The source has no such public item (SOURCE_ITEM_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The source did not answer (SOURCE_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The source or its limit asks to wait (SOURCE_BUSY); ``Retry-After`` says how long. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -25243,67 +26417,6 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            503: components["responses"]["UnavailableOrMaintenance"];
-        };
-    };
-    describeArchiveItem: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArchiveItemRequest"];
-            };
-        };
-        responses: {
-            /** @description The record, the rights, the PDFs and the recordings. Nothing was saved. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArchiveItemResult"];
-                };
-            };
-            /** @description No address of an item of archive.org (ARCHIVE_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
-            /** @description The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            409: components["responses"]["EpochChanged"];
-            411: components["responses"]["LengthRequired"];
-            413: components["responses"]["RequestTooLarge"];
-            415: components["responses"]["UnsupportedMediaType"];
-            /** @description The archive did not answer (ARCHIVE_UNAVAILABLE). */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

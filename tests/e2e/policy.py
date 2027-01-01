@@ -151,6 +151,10 @@ SMOKE_TEST_IDS = (
 # the smoke tests, then the tests that add the most covered lines per second.
 # `python -m tests.e2e.coverage_map push-set MAP...` writes it.
 PUSH_SET_PATH = Path(__file__).resolve().parent / "push-set.json"
+# Findings that no measured line shows, so the coverage of a test does not choose it.
+PUSH_SET_ALWAYS = (
+    "tests.e2e.test_axe_a11y.AccessibilityTests.test_the_main_pages_have_no_axe_finding",
+)
 
 # Optional stress/stability scripts — never part of normal iteration or full gate.
 STRESS_SCRIPTS = (
@@ -173,6 +177,7 @@ FEATURES = {
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
             "tests.e2e.test_command_palette_start",
+            "tests.e2e.test_pinned_places",
         ),
     },
     "tabs": {
@@ -266,11 +271,12 @@ FEATURES = {
         ),
     },
     "notes": {
-        "description": "Research Notes / Reminders offline (Work note aggregates)",
+        "description": "Research Notes / Reminders offline (Work note aggregates), and Notes that belong to no file",
         "selectors": (
             "tests.e2e.test_work_notes_offline",
             "tests.e2e.test_note_markdown",
             "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_free_notes",
         ),
     },
     "pdf-annotations": {
@@ -299,6 +305,8 @@ FEATURES = {
             "tests.e2e.test_pdf_reading_aids",
             "tests.e2e.test_comment_margin",
             "tests.e2e.test_highlight_meanings",
+            "tests.e2e.test_highlights_panel",
+            "tests.e2e.test_look_up",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
@@ -409,6 +417,10 @@ FEATURES = {
             "linked Research Note, search, citation, .bib export, and its failure paths"
         ),
         "selectors": ("tests.e2e.test_research_journey",),
+    },
+    "accessibility": {
+        "description": "axe-core on the shell, Folder library, a Work with its PDF viewer and Settings (#856)",
+        "selectors": ("tests.e2e.test_axe_a11y",),
     },
     "first-run": {
         "description": "First-run setup in the browser, restart, and a new browser's sign-in (#612)",
@@ -647,6 +659,11 @@ AFFECTED_RULES = (
             "frontend-app/src/lifecycle/note-save*.ts",
             "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
+            "frontend/js/note-state.js",
+            "frontend-app/src/features/notes/**",
+            "backend/api/notes.py",
+            "backend/domain/notes/**",
+            "backend/sync/handlers/note.py",
         ),
         "features": ("notes",),
     },
@@ -1064,6 +1081,7 @@ AFFECTED_RULES = (
             "backend/domain/works/metadata_rules.py",
             "backend/domain/works/source_rules.py",
             "backend/domain/works/video_sites.py",
+            "backend/domain/sources/**",
             "backend/domain/organization/tag_rules.py",
         ),
         "features": ("sync", "offline"),

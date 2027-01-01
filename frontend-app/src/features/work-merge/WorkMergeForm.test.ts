@@ -209,6 +209,8 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     } })
+    const refreshPins = vi.fn()
+    vi.stubGlobal('prksPins', { refresh: refreshPins })
     const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     onTestFinished(() => {
@@ -230,6 +232,7 @@ describe('Merge dialog', () => {
     const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: key }
     expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
+    expect(refreshPins).toHaveBeenCalledOnce()
     expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
@@ -458,6 +461,20 @@ describe('Merge dialog', () => {
     await pick(TARGET.id)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('is not left busy on a page that cannot make a merge id', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const failure = vi.fn()
+    wrapper!.vm.$.appContext.config.errorHandler = failure
+    confirm().click()
+    await flush()
+    expect(failure).toHaveBeenCalledOnce()
+    expect(stubs().prksOfflineBeginMerge).not.toHaveBeenCalled()
+    expect(confirm().disabled).toBe(false)
   })
 
   it('sends no merge once the opening tab moved on during the preview', async () => {

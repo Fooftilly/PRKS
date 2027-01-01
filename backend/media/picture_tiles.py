@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, Optional, cast
@@ -35,10 +36,13 @@ _MAX_INDEX_BYTES: Final = 4 * 1024 * 1024
 _MAX_TILES_BYTES: Final = 1024 * 1024 * 1024
 _FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF")
 _QUALITY: Final = 86
+#: What decoding needs at least for a pixel: the copy of the codec and that of Pillow.
+_DECODE_BYTES: Final = 8
 
 #: What :func:`build_bounded` answers. ``failed``: the picture cannot be read. ``too_large``: over :data:`MAX_PIXELS`.
-#: ``unavailable``: this host cannot decode pictures now.
-OK, FAILED, TOO_LARGE, UNAVAILABLE = "ok", "failed", "too_large", "unavailable"
+#: ``no_memory``: a child may not have as much memory as the picture needs. ``unavailable``: this host cannot decode
+#: pictures now.
+OK, FAILED, TOO_LARGE, NO_MEMORY, UNAVAILABLE = "ok", "failed", "too_large", "no_memory", "unavailable"
 
 
 @dataclass(frozen=True)
@@ -146,6 +150,8 @@ def build_bounded(picture_path: str, target: str) -> str:
         return UNAVAILABLE
     if outcome.result.get("too_large"):
         return TOO_LARGE
+    if outcome.result.get("no_memory"):
+        return NO_MEMORY
     if outcome.status != "ok" or outcome.output is None:
         return FAILED
     with open(target, "rb") as tiles:
@@ -235,19 +241,27 @@ def _child_main(argv: list[str]) -> None:
         return
     if not restricted_process.confine_child():
         return
+    memory = resource.getrlimit(resource.RLIMIT_AS)[0]
+    broken: dict[str, Any] = {"failed": True}
     try:
         with Image.open(argv[0], formats=_FORMATS) as picture:
             if max(picture.size) > MAX_SIDE or picture.width * picture.height > MAX_PIXELS:
                 restricted_process.write_result({"too_large": True})
                 return
+            # Some codecs give another error than MemoryError, or end the process.
+            if picture.width * picture.height * _DECODE_BYTES > memory:
+                broken = {"no_memory": True}
+            restricted_process.write_result(broken)
             frames = int(getattr(picture, "n_frames", 1) or 1)
             picture.load()
             shown = _for_screen(picture)
         with open(restricted_process.OUTPUT_NAME, "wb") as out:
             write_tiles(shown, frames, out)
         result: dict[str, Any] = {"ok": True}
+    except MemoryError:
+        result = {"no_memory": True}
     except Exception:
-        result = {"failed": True}
+        result = broken
     restricted_process.write_result(result)
 
 

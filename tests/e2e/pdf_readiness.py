@@ -69,12 +69,8 @@ _PDF_MARKUP_TOOLS_AVAILABLE_JS = """() => {
         pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0)) return false;
     const root = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar');
     if (!root) return false;
-    const primary = root.querySelector(
-        '.prks-pdf-toolbar__group > button[aria-label="Highlight"]');
-    if (primary && primary.offsetParent !== null) return true;
-    const more = root.querySelector(
-        '.prks-pdf-toolbar__more button[aria-label="More tools"]');
-    return !!(more && more.offsetParent !== null);
+    // More tools is there also while nothing can be marked. A narrow reader hides these controls.
+    return !!root.querySelector('.prks-pdf-toolbar__secondary');
 }"""
 
 

@@ -4,7 +4,7 @@
  * workspace model. Vitest's failure output includes fast-check seed/path so
  * a minimized counterexample can be reproduced with fc.assert(..., { seed, path }).
  */
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { validateWorkspace } from './invariants'
 import { workspaceSnapshot } from './snapshot'
@@ -68,9 +68,9 @@ function treeReferences(node: WorkspacePaneNode | null): object[] {
   return [node, ...treeReferences(node.first), ...treeReferences(node.second)]
 }
 
-describe('fast-check workspace invariant pilot', () => {
-  it('preserves unique Secondary leaves through bounded move sequences', () => {
-    fc.assert(
+describe('fast-check workspace invariants', () => {
+  it('preserves unique Secondary leaves through bounded move sequences', async () => {
+    await fc.assert(
       fc.property(distinctIds, steps, (numbers, moves) => {
         const next = idsFactory()
         const all = numbers.map((number) => 'tab-' + number)
@@ -94,8 +94,8 @@ describe('fast-check workspace invariant pilot', () => {
     )
   })
 
-  it('removing leaves never removes unrelated tabs or leaves empty split nodes', () => {
-    fc.assert(
+  it('removing leaves never removes unrelated tabs or leaves empty split nodes', async () => {
+    await fc.assert(
       fc.property(
         distinctIds,
         fc.array(fc.nat({ max: 30 }), { maxLength: 12 }),
@@ -132,8 +132,8 @@ describe('fast-check workspace invariant pilot', () => {
     )
   })
 
-  it('tab reordering preserves Main, focus, tab identity and the Secondary tree', () => {
-    fc.assert(
+  it('tab reordering preserves Main, focus, tab identity and the Secondary tree', async () => {
+    await fc.assert(
       fc.property(
         distinctIds,
         fc.nat({ max: 30 }),
@@ -187,8 +187,8 @@ describe('fast-check workspace invariant pilot', () => {
       LIMIT,
     )
   })
-  it('snapshots detach tab histories and every Secondary tree node', () => {
-    fc.assert(
+  it('snapshots detach tab histories and every Secondary tree node', async () => {
+    await fc.assert(
       fc.property(
         distinctIds,
         fc.array(fc.string({ maxLength: 20 }), { minLength: 1, maxLength: 4 }),

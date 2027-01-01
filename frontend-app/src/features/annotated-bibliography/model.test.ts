@@ -46,6 +46,12 @@ describe('the annotated bibliography', () => {
     expect(texts.join()).not.toContain('Of the author')
   })
 
+  it('names an interview that the style cites only in the text above its summary', () => {
+    const talk = item('W-4', 'Horvat', 2024, { type: 'interview', annote: 'On the port.' })
+    const { blocks } = buildBibliography([{ workIds: ['W-4', 'W-2'] }], files(talk, item('W-2', 'Byron', 2010)), { ...CHOICES, order: 'list' }, resources)
+    expect(blocks.map(textOf)).toEqual([expect.stringContaining('Horvat, personal communication'), 'On the port.', expect.stringContaining('Byron, A. (2010)')])
+  })
+
   it('names the abstract and the tags when they are chosen', () => {
     const texts = build({ summary: false, abstract: true, tags: true }).blocks.map(textOf)
     expect(texts.slice(-2)).toEqual(['Abstract: Of the author', 'Tags: marsh, reed'])

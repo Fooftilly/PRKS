@@ -493,9 +493,9 @@ class AnswerTests(AnswerAssertions, ConceptTestCase):
         # A Concept the note names that does not exist yet is created.
         self.answer(concept_commands.catalog(self.db, self.ctx), [{"id": "<C Ethics>", "name": "Ethics"},
                                                    {"id": "<unknown id>", "name": "Logic", "description": ""}])
-        for text, expected in ((None, ("invalid_text", "Research notes must be a string.", 400)),
-                               (7, ("invalid_text", "Research notes must be a string.", 400)),
-                               ("a\x01b", ("invalid_text", "Research notes contain invalid characters.", 400))):
+        for text, expected in ((None, ("invalid_text", "Notes must be a string.", 400)),
+                               (7, ("invalid_text", "Notes must be a string.", 400)),
+                               ("a\x01b", ("invalid_text", "Notes contain invalid characters.", 400))):
             with self.subTest(text=text):
                 self.assertEqual(self.refusal(partial(note_commands.save, self.db, self.ctx), work, text), expected)
         work_missing = ("not_found", "Work not found.", 404)
@@ -570,7 +570,7 @@ class AnswerTests(AnswerAssertions, ConceptTestCase):
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         self.research_note(work, "On [[concept:b]].")
         self.assertEqual(self.refusal(partial(concept_commands.delete, self.db, self.ctx), b), (
-            "concept_in_use", "This Concept is still referenced in research notes. Remove or replace those"
+            "concept_in_use", "This Concept is still referenced in notes. Remove or replace those"
             " references before deleting it.", 409))
         self.research_note(work, "On `[[concept:b]]`.")  # code, not a reference
         self.assertIsNone(concept_commands.delete(self.db, self.ctx, b))

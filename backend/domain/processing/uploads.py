@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import posixpath
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, LiteralString, Optional
+
+from psycopg.types.json import Jsonb
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan
@@ -27,6 +29,7 @@ from backend.domain.objects.lifecycle import StoredObject
 from backend.domain.objects.media_files import PICTURES
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
+from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
 
 MAX_FILENAME_BYTES = 1024
@@ -41,13 +44,14 @@ INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
 PICTURE_UNREADABLE = "PROCESSING_PICTURE_UNREADABLE"
 PICTURE_TOO_LARGE = "PROCESSING_PICTURE_TOO_LARGE"
+PICTURE_NO_MEMORY = "PROCESSING_PICTURE_NO_MEMORY"
 PICTURE_NOT_CHECKED = "PROCESSING_PICTURE_NOT_CHECKED"
 
 _INSERT_ITEM_SQL: LiteralString = """
 INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256, byte_size,
-                                   media_format, upload_key, uploaded_by)
+                                   media_format, upload_key, uploaded_by, saved_from)
 VALUES (%(library_id)s, %(item_id)s, %(filename)s, %(locator)s, %(sha256)s, %(size)s, %(media_format)s,
-        %(upload_key)s, %(uploaded_by)s)
+        %(upload_key)s, %(uploaded_by)s, %(saved_from)s)
 ON CONFLICT (library_id, upload_key) DO NOTHING
 RETURNING id
 """
@@ -178,7 +182,7 @@ def duplicates(scope: LibraryScope, found: dict[str, Any]) -> dict[str, Any]:
 
 def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *, item_id: str,
              upload_key: str, filename: str, uploaded_by: str | None, folder_id: str = "",
-             media_format: Optional[str] = None) -> Registered:
+             media_format: Optional[str] = None, saved_from: Optional[SavedFrom] = None) -> Registered:
     """Adopt ``obj`` and insert its item and empty draft; or answer with the item that holds the key.
 
     Raises ``lifecycle.ObjectMissing`` (nothing committed) when the bytes
@@ -196,6 +200,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
         "item_id": item_id, "filename": filename, "locator": obj.key.name, "sha256": obj.sha256,
         "size": obj.size, "upload_key": upload_key, "uploaded_by": uploaded_by,
         "media_format": media_format,
+        "saved_from": None if saved_from is None else Jsonb(asdict(saved_from)),
     }).fetchone()
     if inserted is None:
         # A concurrent upload with this key committed first: ours is never named.

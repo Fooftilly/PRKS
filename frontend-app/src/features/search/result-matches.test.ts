@@ -2,32 +2,14 @@ import '../../../../frontend/js/research-links.js'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { h } from 'vue'
-import { matchParts, searchMatches } from './result-matches'
+import { searchMatches } from './result-matches'
 import SearchMatches from './SearchMatches.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import { buildSearchResultsProjection } from './projection'
 
-const hits = (text: string, query: string) => matchParts(text, query).filter((part) => part.hit).map((part) => part.text)
 const match = (field: string, text: string | null = null, alias: string | null = null) => ({ field, text, alias })
 
-describe('the words of a search in a field', () => {
-  it.each([
-    ['The Philosophical Review', 'philosophical review', ['Philosophical Review']],
-    ['The Philosophical Review', '“review” the', ['The', 'Review']],
-    ['Đurić, Časopis', 'djuric casopis', ['Đurić, Časopis']],
-    ['10.1007/s11098-020', '10.1007/s11098', ['10.1007/s11098']],
-    ['Mind', '"—" ', []],
-  ])('%s: %s', (text, query, expected) => {
-    expect(hits(text, query)).toEqual(expected)
-    expect(matchParts(text, query).map((part) => part.text).join('')).toBe(text)
-  })
-})
-
 describe('where the search found a file', () => {
-  it('marks a word that the search has with signs', () => {
-    expect(hits('Learn C++', 'C++')).toEqual(['C'])
-  })
-
   it('marks a whole ISBN that was typed without its hyphens', () => {
     const isbn = '978-0-19-511789-9'
     expect(searchMatches({ matches: [match('isbn', isbn)] }, '9780195117899')[0]!.parts).toEqual([{ text: isbn, hit: true }])

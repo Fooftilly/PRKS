@@ -519,8 +519,11 @@ class DropFilesTests(unittest.TestCase):
                 page, context = self.start(role)
                 if role is None:
                     context.set_offline(True)
-                    page.evaluate('() => prksOfflineNoteRequestFailure()')
-                    page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+                    # A probe sent just before the cut can still answer, and the state is online again.
+                    wait_for_async(page, """async () => {
+                        try { await prksRequest('/api/settings'); } catch (_) {}
+                        return prksOfflineRuntimeState() === 'offline';
+                    }""")
                 self.over(page, 'One.pdf')
                 if role is None:
                     page.locator('[data-drop-files]', has_text='PRKS has no connection').wait_for()

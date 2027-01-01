@@ -64,6 +64,8 @@ CSL_TYPES: dict[str, str] = {
 }
 _GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis"}
 _ROLE_VARIABLES = (("Editor", "editor"), ("Translator", "translator"), ("Interviewer", "interviewer"))
+#: The middle part of ``Family, Suffix, Given``.
+_SUFFIX_RE = re.compile(r"(?:jr|sr|junior|senior|esq|[ivx]+|\d+(?:st|nd|rd|th))\.?", re.IGNORECASE)
 _DATE_RE = re.compile(r"^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
 #: The whole access date: ``urldate`` is free text, and a prefix is not the date.
 _FULL_DATE_RE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$")
@@ -90,12 +92,15 @@ def _name(family: str, given: str) -> Optional[dict[str, str]]:
 
 
 def _name_from_credit(credit: str) -> Optional[dict[str, str]]:
-    """One free-text name: ``Family, Given``, else ``Given Family`` split at the last word."""
+    """One free-text name: ``Family, Given`` or ``Family, Jr., Given``, else ``Given Family`` split at the last word."""
     credit = re.sub(r"\s+", " ", credit).strip()
     if not credit:
         return None
     if "," in credit:
         family, given = (part.strip() for part in credit.split(",", 1))
+        suffix, _, rest = (part.strip() for part in given.partition(","))
+        if family and rest and "," not in rest and _SUFFIX_RE.fullmatch(suffix):
+            return {"family": family, "given": rest, "suffix": suffix}
         return _name(family, given)
     given, _, family = credit.rpartition(" ")
     return _name(family, given)

@@ -786,7 +786,7 @@
       "version_metadata": null,
       "exact_installed_version_check": false,
       "dependabot_monitored": true,
-      "notes": "Dev-only axe-core engine injected by opt-in Python Playwright E2E #856. Never included in user runtime or shipped app."
+      "notes": "Dev-only axe-core engine injected by the browser test tests/e2e/test_axe_a11y.py. Never included in user runtime or shipped app."
     },
     {
       "name": "@storybook/addon-a11y",

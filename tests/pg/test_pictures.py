@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import (
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.works import pictures, reading_places
 from backend.media import picture_tiles
+from backend.runtime import restricted_process
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     LocalFilesystemStorage,
@@ -122,6 +123,16 @@ class PagesTests(PicturesTestCase):
             with self.subTest(status=status):
                 self.refused(self.send("POST", f"/api/processing-items/{first}/import", {"page_item_ids": further}), status)
         self.assertEqual(self.ok(self.get("/api/works")), [])
+
+    def test_a_repeated_import_answers_only_for_all_its_pages(self) -> None:
+        work = self.add(RED)
+        first, second = (self.upload_pdf(picture(color), "a.jpg", "image/jpeg")["id"] for color in (GREEN, BLUE))
+        both = lambda: self.send("POST", f"/api/processing-items/{first}/import", {"work_id": work, "page_item_ids": [second]})
+        self.ok(self.send("POST", f"/api/processing-items/{first}/import", {"work_id": work}))
+        self.assertEqual(self.refused(both(), 409)["code"], "PROCESSING_ITEM_IMPORTED")
+        self.ok(self.send("POST", f"/api/processing-items/{second}/import", {"work_id": work}))
+        self.assertFalse(self.ok(both())["created"])
+        self.assertEqual(len(self.pages(work)), 3)
 
     def test_a_source_has_a_limited_number_of_pages(self) -> None:
         work = self.add(RED, GREEN)
@@ -305,4 +316,6 @@ class CopiesTests(PicturesTestCase):
         with mock.patch("backend.media.picture_tiles.build_bounded", return_value=picture_tiles.UNAVAILABLE):
             self.assertEqual(self.upload_pdf(whole, "a", "image/jpeg", status=503)["code"], "PROCESSING_PICTURE_NOT_CHECKED")
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
-        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 3)
+        with mock.patch.object(restricted_process, "_memory_budget", lambda: restricted_process.MemoryBudget(160 * 2**20)):
+            self.assertEqual(self.upload_pdf(picture(size=(6000, 6000)), "a", "image/jpeg", status=422)["code"], "PROCESSING_PICTURE_NO_MEMORY")
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 4)

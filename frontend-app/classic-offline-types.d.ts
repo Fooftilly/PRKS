@@ -45,6 +45,7 @@ interface PrksCacheEntities {
   'folder-state': PrksFieldRevisions
   'position-state': PrksFieldRevisions
   'work-passages': PrksRow[]
+  'highlights': PrksHighlightList
   'argument-state': PrksArgumentState
   'concept-state': PrksConceptState
   'playlist-state': PrksPlaylistState
@@ -53,6 +54,13 @@ interface PrksCacheEntities {
   'work-playlist-state': PrksWorkPlaylistState
   'playlist-order-base': PrksPlaylistOrderBase
   'person-group-memberships': PrksPersonGroupMemberships
+}
+
+/** The first part of `GET /api/highlights` for one scope. */
+interface PrksHighlightList {
+  readonly total: number
+  readonly highlights: readonly PrksRow[]
+  readonly works: readonly PrksRow[]
 }
 
 /** The order a reorder was measured from, with its revision. */

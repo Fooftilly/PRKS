@@ -16,7 +16,7 @@ import { formatters, t, type LiveText } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { addPages, PagesNotRead, picturesOf } from './add'
+import { addPages, importSent, PagesNotRead, PagesUnsure, picturesOf } from './add'
 import { useMarking } from './marking'
 import { moved, putPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
@@ -260,9 +260,12 @@ const busy = ref(false)
 const failure = shallowRef<LiveText | null>(null)
 /** Pages were added, and the list does not show them yet. */
 const unread = ref(false)
+/** Pictures that are pages by now, or not: nothing else changes until the server tells. */
+const unsure = shallowRef<PagesUnsure['sent'] | null>(null)
 const working = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
-const locked = computed(() => busy.value || !connected.value)
+const paused = computed(() => busy.value || !connected.value)
+const locked = computed(() => paused.value || !!unsure.value)
 
 /** The copy for offline use still has the pages from before the change. */
 function dropOlderCopy(): void {
@@ -270,10 +273,11 @@ function dropOlderCopy(): void {
 }
 
 async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
-  if (locked.value) return false
+  if (paused.value) return false
   busy.value = true
   failure.value = null
   unread.value = false
+  unsure.value = null
   try {
     putPages(props.workId, await run())
     dropOlderCopy()
@@ -288,6 +292,9 @@ async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unkno
       dropOlderCopy()
       unread.value = true
       failure.value = () => t('pictures.notRead')
+    } else if (error instanceof PagesUnsure) {
+      unsure.value = error.sent
+      failure.value = () => t('pictures.unsure')
     } else failure.value = explain(error)
     return false
   } finally {
@@ -296,7 +303,7 @@ async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unkno
   }
 }
 
-const arrange = (next: PicturePage[], base = [...pages]) => change(() => arrangePages(props.workId, base, next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
+const arrange = async (next: PicturePage[], base = [...pages]) => !locked.value && change(() => arrangePages(props.workId, base, next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
 
 function turn(by: 90 | 270): void {
   const id = current.value
@@ -319,7 +326,19 @@ async function readAgain(): Promise<void> {
   if (!(await change(() => readPages(props.workId).catch(() => { throw new PagesNotRead() }), () => () => t('pictures.notRead')))) return
   if (pages[last]) open(pages[last].asset_id)
 }
-watch(connected, (now) => { if (now && unread.value) void readAgain() })
+async function askAgain(): Promise<void> {
+  const sent = unsure.value
+  if (!sent) return readAgain()
+  const last = pages.length
+  if (await change(() => importSent(props.workId, sent), notAdded()) && pages[last]) open(pages[last].asset_id)
+}
+watch(connected, (now) => { if (now && (unread.value || unsure.value)) void askAgain() })
+
+const notAdded = (name?: () => string | undefined) => (error: unknown): LiveText => {
+  const reason = processingErrorMessage(error, t('pictures.notAdded'))
+  const wrong = error instanceof PrksApiError && error.code?.startsWith('PROCESSING_PICTURE') ? name?.() : null
+  return () => wrong ? t('pictures.refused', { name: wrong, reason }) : reason
+}
 
 async function add(files: readonly File[]): Promise<void> {
   if (locked.value) return
@@ -333,11 +352,7 @@ async function add(files: readonly File[]): Promise<void> {
   if (await change(() => addPages(props.workId, pictures, (number) => {
     sending = number
     working.value = () => t('pictures.sending', { number, count: pictures.length })
-  }), (error) => {
-    const reason = processingErrorMessage(error, t('pictures.notAdded'))
-    const name = error instanceof PrksApiError && error.code?.startsWith('PROCESSING_PICTURE') ? pictures[sending - 1]?.name : null
-    return () => name ? t('pictures.refused', { name, reason }) : reason
-  }) && pages[last]) open(pages[last].asset_id)
+  }), notAdded(() => pictures[sending - 1]?.name)) && pages[last]) open(pages[last].asset_id)
 }
 
 const dropping = ref(false)
@@ -450,7 +465,7 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="failure" class="work-pictures__note work-pictures__note--failed" role="alert">
       {{ failure() }}
-      <PrksButton v-if="unread" size="sm" @click="readAgain">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton v-if="unread || unsure" size="sm" @click="askAgain">{{ t('common.action.retry') }}</PrksButton>
     </p>
     <p v-else-if="working" class="work-pictures__note" role="status">{{ working() }}</p>
     <p v-if="size && size.frames > 1" class="work-pictures__note" data-frames>{{ t('pictures.frames', { count: size.frames }) }}</p>

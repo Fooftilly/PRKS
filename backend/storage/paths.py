@@ -3,7 +3,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from backend.storage.errors import UnsafeTestingRoot
+from backend.runtime import switches
+from backend.storage.errors import InvalidStorageRoot, UnsafeTestingRoot
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _TEXT_INDEX_DB_NAME = "prks_text_index.db"
@@ -60,7 +61,14 @@ def resolved_child_path(
 
 
 def testing_from_value(v: str) -> bool:
-    return str(v).strip().lower() in ("1", "true", "yes")
+    """Whether a ``PRKS_TESTING`` value selects testing mode; unset or blank does not.
+
+    Any other word is refused: read as off, a typo would select production storage.
+    """
+    testing = switches.read_switch(v)
+    if testing is None and v.strip():
+        raise InvalidStorageRoot("invalid_testing", f"PRKS_TESTING {switches.RULE}.")
+    return bool(testing)
 
 
 def parse_configured_root(raw: Optional[str]) -> Optional[str]:

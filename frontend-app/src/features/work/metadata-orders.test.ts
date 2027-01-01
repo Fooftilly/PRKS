@@ -52,7 +52,7 @@ type W = Record<string, unknown> & {
   prksDestroyAllTabContexts: () => void
   prksBeginWorkMetaSession: (ctx: Ctx, work: unknown) => void
   prksRetainWorkMetaEditAcrossRefresh: (ctx: Ctx, keep: boolean, saved: Retained) => void
-  prksVuePresentWorkMetadataEditor: (ctx: Ctx, sourceKind: string) => boolean
+  prksVuePresentWorkMetadataEditor: (ctx: Ctx, formKind: string) => boolean
   prksAssessWorkMetadataLeave: (ctx: Ctx) => unknown
 }
 const win = window as unknown as W

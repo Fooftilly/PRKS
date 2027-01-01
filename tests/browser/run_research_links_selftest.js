@@ -73,6 +73,8 @@ record('valid argument remains linked', missingArg.indexOf('#/arguments/A-REAL')
 // guard. This avoids executing extracted source strings in a test VM.
 global.window = global;
 require('../../frontend/js/i18n.js');
+require('../../frontend/js/sync-reconcile.js');
+require('../../frontend/js/work-notes-state.js');
 const workApi = require('../../frontend/js/components/works.js');
 for (const name of ['Category]] Theory',
     'Math [A] ' + String.fromCharCode(92) + ' Slash ]] name',
