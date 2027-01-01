@@ -1,9 +1,9 @@
 import { codeLines } from '../../note-markdown/code-blocks'
 import type { Block, Inline, Picture } from './model'
 
-/** A sign that opens a heading or a list only opens one at the start of a line, where a name can stand. */
-const escapeText = (text: string) => text.replace(/[\\`*_[\]<>|~$]/g, '\\$&').replace(/=(?==)/g, '\\=').replace(/&(?=#?\w+;)/g, '\\&')
-  .replace(/^(\s*)(?=(?:#{1,6}|[-+])(?:\s|$))/, '$1\\').replace(/^(\s*\d{1,9})(?=[.)](?:\s|$))/, '$1\\')
+/** A sign that makes a heading or opens a list only does so at the start of a line, where a name can stand. */
+const escapeText = (text: string) => text.replace(/[\\`*_[\]<>|~$]/g, '\\$&').replace(/(?<=\[)\^/g, '\\^').replace(/=(?==)/g, '\\=').replace(/&(?=#?\w+;)/g, '\\&')
+  .replace(/^(\s*)(?=(?:#{1,6}|[-+=]|-{2,})(?:\s|$))/, '$1\\').replace(/^(\s*\d{1,9})(?=[.)](?:\s|$))/, '$1\\')
 
 export function markdownOf(inlines: readonly Inline[]): string {
   return inlines.map((inline) => {

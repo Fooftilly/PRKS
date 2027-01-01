@@ -8,7 +8,8 @@ import { linkTarget, type Highlight } from '../highlights/model'
 import type { SearchCriterion, SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
-export type SearchTab = 'files' | 'highlights'
+export const SEARCH_TABS = ['files', 'highlights', 'notes'] as const
+export type SearchTab = (typeof SEARCH_TABS)[number]
 
 export interface SearchIntentOwner {
   tabId?: string
@@ -32,8 +33,8 @@ export type UpdateViewOutcome =
 export interface SearchIntents {
   /** Open the PDF at a highlight or a Passage that the search found. */
   openHighlight(row: Highlight, event: MouseEvent): void
-  /** The results on show, kept while the user comes back to this search. */
-  readonly tab: SearchTab
+  /** The results that the user saw in this visit of the search; null the first time. */
+  readonly tab: SearchTab | null
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
   /** Drop one criterion from the submitted search and keep the others. */
@@ -92,7 +93,7 @@ export function browserSearchIntents(
   }
 
   return {
-    tab: owner?.navigation?.routeStates?.get(owner.visit ?? '')?.tab === 'highlights' ? 'highlights' : 'files',
+    tab: SEARCH_TABS.find((tab) => tab === owner?.navigation?.routeStates?.get(owner.visit ?? '')?.tab) ?? null,
     openHighlight(row, event) {
       const intent = window.prksWorkspaceNavigationIntent?.(event) ?? 'current'
       if (intent === 'ignore') return
