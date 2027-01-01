@@ -108,7 +108,11 @@ export function useTours(workId: string, tours: PictureTours) {
         // The server refuses a new tour only when it knows its id.
         if (id === edit.tour) edit.existed = true
         problem.value = () => t('pictures.tour.changed')
-      } else problem.value = requestFailureText(error, () => t('pictures.tour.notSaved'))
+      } else {
+        // PRKS can have saved it: the copy on the device is not sure any more.
+        if (failed === 'unknown') window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+        problem.value = requestFailureText(error, () => t('pictures.tour.notSaved'))
+      }
       return false
     } finally {
       busy.value = false

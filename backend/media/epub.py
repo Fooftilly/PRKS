@@ -62,6 +62,10 @@ _BREAKS: Final = frozenset((
     "td", "th", "tr", "ul"))
 # The reader has the same number (`LONGEST_MARK` of `features/book/section.ts`).
 _LONGEST_MARK: Final = 40
+# The reader has the same list (`NOTES` of `features/book/section.ts`): it shows them where a book hides them.
+_NOTES: Final = frozenset(("footnote", "endnote", "footnotes", "endnotes", "rearnote", "rearnotes"))
+_EMPTY: Final = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
+_DISPLAY = re.compile(r"(?:^|;)\s*display\s*:\s*([a-z-]+)[^;]*?(!\s*important)?\s*(?=;|$)", re.IGNORECASE)
 _NO_TEXT: Final = frozenset(("head", "script", "style", "template", "noscript", "iframe", "object"))
 
 
@@ -160,22 +164,42 @@ def _is_page_mark(attrs: list[tuple[str, Optional[str]]]) -> bool:
                for name, value in attrs)
 
 
+def _is_hidden(attrs: list[tuple[str, Optional[str]]]) -> bool:
+    """Whether the element itself says that it is not shown. The style sheets of the book are not read here."""
+    values = {name: value or "" for name, value in attrs}
+    if not _NOTES.isdisjoint(values.get("epub:type", "").split()):
+        return False
+    said = _DISPLAY.findall(re.sub(r"/\*.*?\*/", "", values.get("style", ""), flags=re.DOTALL))
+    if said:
+        return ([one for one in said if one[1]] or said)[-1][0].lower() == "none"
+    return "hidden" in values
+
+
 class _Text(HTMLParser):
-    """The text of a page; a block ends a line, and the number of a printed page is no text."""
+    """The text of a page that a reader shows; a block ends a line, and the number of a printed page is no text."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.images: list[str] = []
         self._hidden = 0
+        self._unseen = ""
+        self._unseen_depth = 0
         self._mark = ""
         self._mark_from = 0
         self._mark_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        if self._unseen == tag == "p":
+            # A paragraph holds no other one: old HTML does not end the first.
+            self._unseen = ""
+        if self._unseen:
+            self._unseen_depth += tag == self._unseen
+        elif tag not in _EMPTY and _is_hidden(attrs):
+            self._unseen, self._unseen_depth = tag, 1
         if tag in _NO_TEXT:
             self._hidden += 1
-        elif tag in _BREAKS:
+        elif tag in _BREAKS and not self._unseen:
             self.parts.append("\n")
         elif tag in ("img", "image"):
             self.images.extend(value for name, value in attrs if value and name in ("src", "href", "xlink:href"))
@@ -193,11 +217,15 @@ class _Text(HTMLParser):
                     del self.parts[self._mark_from:]
         if tag in _NO_TEXT:
             self._hidden = max(0, self._hidden - 1)
-        elif tag in _BREAKS:
+        elif tag in _BREAKS and not self._unseen:
             self.parts.append("\n")
+        if tag == self._unseen:
+            self._unseen_depth -= 1
+            if not self._unseen_depth:
+                self._unseen = ""
 
     def handle_data(self, data: str) -> None:
-        if not self._hidden:
+        if not self._hidden and not self._unseen:
             self.parts.append(data)
 
 

@@ -171,8 +171,8 @@ class EpubFileTests(ServerApiTestCase):
 
     def test_the_place_is_kept(self) -> None:
         me = self.sql("SELECT id FROM prks.users")[0]["id"]
-        self.ok(self.send("PUT", f"/api/assets/{self.asset}/reading-place", {"page": 1_000_041, "age_ms": 0, "user_id": me}))
-        self.assertEqual(self.shown()["reading_place"]["page"], 1_000_041)
+        self.ok(self.send("PUT", f"/api/assets/{self.asset}/reading-place", {"page": 67_141_632_041, "age_ms": 0, "user_id": me}))
+        self.assertEqual(self.shown()["reading_place"]["page"], 67_141_632_041)
 
     def test_an_annotated_pdf_never_replaces_the_book(self) -> None:
         self.operation("CREATE_PDF_ANNOTATION", {"annotation_id": MARK["id"], "annotation": MARK})

@@ -93,7 +93,11 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
           else closeLost()
         }
         problem.value = () => t(now ? 'pictures.region.changed' : 'pictures.region.gone')
-      } else problem.value = requestFailureText(error, failed)
+      } else {
+        // PRKS can have saved it: the copy on the device is not sure any more.
+        if (!declined) window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+        problem.value = requestFailureText(error, failed)
+      }
       return false
     } finally {
       // Without an answer the change can be kept too.

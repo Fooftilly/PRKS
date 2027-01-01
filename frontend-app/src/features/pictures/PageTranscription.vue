@@ -212,6 +212,8 @@ async function save(): Promise<void> {
       one.clash = true
       one.sent = [error.text]
     } else if (error instanceof PagesChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500)) one.sent = before
+    // PRKS can have saved it: the copy on the device is not sure any more.
+    else window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
     else one.problem = requestFailureText(error, () => t('pictures.text.notSaved'))
   } finally {
