@@ -390,6 +390,13 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/assets/{asset_id}/picture/small": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": Case(
         path={"asset_id": "@picture", "level": "0", "column": "0", "row": "0"}),
+    "PUT /api/assets/{asset_id}/regions/{region_id}": Case(
+        path={"asset_id": "@picture", "region_id": "@picture.region"},
+        body={"shape": "rect", "points": [0, 0, 1, 1], "color": "#5eead4", "comment": "", "revision": 1}),
+    "DELETE /api/assets/{asset_id}/regions/{region_id}": Case(
+        path={"asset_id": "@picture", "region_id": "@picture.region"}, query={"revision": "1"}),
+    "PUT /api/assets/{asset_id}/transcription": Case(path={"asset_id": "@picture"}, body={"text": "Other", "revision": 1}),
+    "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, query={"pages": "@picture"}, shows="@picture.name"),
     "PUT /api/works/{work_id}/pages": Case(path={"work_id": "@picture.work"}, body={
         "base": [{"asset_id": "@picture", "turn": 0}], "pages": [{"asset_id": "@picture", "turn": 90}]}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
@@ -810,6 +817,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/assets/{asset_id}/picture": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
+    "PUT /api/assets/{asset_id}/regions/{region_id}": {
+        "path.asset_id": (404, "Picture not found"), "path.region_id": (409, "REGION_CHANGED")},
+    "DELETE /api/assets/{asset_id}/regions/{region_id}": {
+        "path.asset_id": (404, "Picture not found"), "path.region_id": (200, None)},
+    "PUT /api/assets/{asset_id}/transcription": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found"), "query.pages": (200, None)},
     "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
                                        "body.base[].asset_id": (400, _OTHER_PAGE), "body.pages[].asset_id": (400, _OTHER_PAGE)},
     "PUT /api/activity": {
@@ -1264,7 +1277,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             made["id"] = self.upload_pdf(_SOUND + made["name"].encode(), "talk.mp3", "audio/mpeg")["id"]
 
     def _make_picture(self, side: str, made: dict[str, Any]) -> None:
-        """The page of a new Work, and two pictures that wait."""
+        """The page of a new Work with a region and a text, and two pictures that wait."""
         ids = []
         for _ in range(3):
             out = io.BytesIO()
@@ -1274,6 +1287,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["work"] = self.ok(side, "POST", f"/api/processing-items/{ids[0]}/import", {})["work_id"]
         made["id"] = self.ok(side, "GET", f"/api/works/{made['work']}")["primary_asset_id"]
         made["item"], made["further"] = ids[1:]
+        made["region"] = generate("RG")
+        self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made['region']}",
+                {"shape": "rect", "points": [0, 0, 0.5, 0.5], "color": "#ffcd45", "comment": made["name"], "revision": None})
+        self.ok(side, "PUT", f"/api/assets/{made['id']}/transcription", {"text": made["name"], "revision": 0})
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
         """The mark of a new Work's sound file, which also has a transcript."""

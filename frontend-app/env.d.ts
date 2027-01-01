@@ -1244,7 +1244,7 @@ interface PrksVueGlobals {
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
   /** What a link in a note says about a place, for the preview (`features/places`). */
-  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'time'; label: string; page?: number; time?: string } | null
+  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'region' | 'time'; label: string; page?: number; time?: string } | null
   prksFollowPlaceLink?: typeof import('./src/features/places/open').followPlaceLink
   prksMovePlaceToMergedFile?: typeof import('./src/features/places/open').movePlaceToMergedFile
   prksTakePageOnOpen?: typeof import('./src/features/places/open').takePageOnOpen

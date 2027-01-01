@@ -10,7 +10,7 @@ changes nothing.
 
 from __future__ import annotations
 
-from typing import Any, LiteralString, Mapping, Optional
+from typing import Any, Iterable, LiteralString, Mapping, Optional
 
 from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
@@ -18,6 +18,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
+from backend.domain.search import text as search_text
 from backend.domain.works import metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
@@ -25,11 +26,24 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 PAGES_MAX = 2000
 
 _PAGES_SQL: LiteralString = """
-SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS placed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
+SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
+"""
+_REGIONS_SQL: LiteralString = """
+SELECT r.asset_id, r.id, r.number, r.shape, r.points, r.color, r.comment, r.revision
+FROM prks.picture_regions r
+JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+WHERE r.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+  AND (%(shown)s::text[] IS NULL OR r.asset_id = ANY (%(shown)s))
+ORDER BY r.asset_id COLLATE "C", r.number
+"""
+_TEXTS_SQL: LiteralString = """
+SELECT t.asset_id, t.revision FROM prks.picture_texts t
+JOIN prks.assets a ON a.library_id = t.library_id AND a.id = t.asset_id
+WHERE t.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 """
 _ROOM_SQL: LiteralString = """
 SELECT count(*) AS n, coalesce(max(p.position) + 1, 0) AS position FROM prks.picture_pages p
@@ -83,8 +97,19 @@ class PagesChanged(Exception):
         self.now = now
 
 
-def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]:
-    """The pages in order, as a client reads them."""
+def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
+    """The pages in order, as a client reads them, with what is marked on each: on all, or on the Assets
+    that ``concerned`` names. ``regions`` is None for the others, which can hold very many.
+    """
+    shown = None if concerned is None else sorted(concerned)
+    values = {"manifestation_id": manifestation_id, "shown": shown}
+    # Before the regions: a change between the two reads then has a later time than these pages say.
+    pages = scope.execute(_PAGES_SQL, values).fetchall()
+    regions: dict[str, list[dict[str, Any]]] = {}
+    for row in scope.execute(_REGIONS_SQL, values):
+        region = dict(row)
+        regions.setdefault(region.pop("asset_id"), []).append(region)
+    texts = {row["asset_id"]: row["revision"] for row in scope.execute(_TEXTS_SQL, values)}
     return [{
         "asset_id": row["asset_id"],
         "url": asset_content_url(row["asset_id"], row["content_sha256"]),
@@ -92,8 +117,10 @@ def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]
         "format": row["media_format"],
         "byte_size": int(row["byte_size"]),
         "turn": row["turn"],
-        "placed": row["placed"],
-    } for row in scope.execute(_PAGES_SQL, {"manifestation_id": manifestation_id})]
+        "changed": row["changed"],
+        "regions": regions.get(row["asset_id"], []) if shown is None or row["asset_id"] in shown else None,
+        "transcription_revision": texts.get(row["asset_id"], 0),
+    } for row in pages]
 
 
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[list[dict[str, Any]]]:
@@ -157,10 +184,16 @@ def _numbers(before: list[str], after: list[str]) -> list[int]:
 
 
 def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: Any) -> list[dict[str, Any]]:
-    """Change the pages from ``base`` to ``pages``; what they are now. A page that is left out is deleted."""
+    """Change the pages from ``base`` to ``pages``; what they are now. A page that is left out is deleted,
+    unless something on it changed after the ``changed`` that ``base`` has: the user did not see that.
+    """
     held, wanted = _arrangement(base, "base"), _arrangement(pages, "pages")
     if not {asset_id for asset_id, _turn in wanted} <= {asset_id for asset_id, _turn in held}:
         raise Invalid("pages names a page that base does not have.")
+    kept = [asset_id for asset_id, _turn in wanted]
+    seen = {page["asset_id"]: page.get("changed") for page in base if page["asset_id"] not in kept}
+    if any(type(changed) is not int for changed in seen.values()):
+        raise Invalid("A page of base that is deleted needs changed.")
 
     def run(scope: LibraryScope) -> list[dict[str, Any]]:
         row = metadata.target(scope, work_id, for_update=True)
@@ -172,9 +205,8 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         now = [(page["asset_id"], page["turn"]) for page in shown]
         if now == wanted:
             return shown
-        if now != held:
+        if now != held or any(seen.get(page["asset_id"], page["changed"]) != page["changed"] for page in shown):
             raise PagesChanged(shown)
-        kept = [asset_id for asset_id, _turn in wanted]
         # First, because the Manifestation holds its primary Asset.
         scope.execute(_FIRST_SQL, {**manifestation, "asset_id": kept[0]})
         scope.execute(_PLACE_SQL, {"asset_ids": kept, "turns": [turn for _asset_id, turn in wanted]})
@@ -183,8 +215,12 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         gone = sorted(locators.keys() - set(kept))
         if gone:
             scope.execute(_REMOVE_SQL, {"asset_ids": gone})
+            search_text.drop_assets(scope, gone)
             for name in sorted(locators[asset_id] for asset_id in gone):
                 lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
+        if any(page["transcription_revision"] for page in shown):
+            for first in {shown[0]["asset_id"], kept[0]} - set(gone):
+                search_text.written_text_changed(scope, first)
         revisions.touch_works(scope, [work_id])
         return pages_of(scope, manifestation["manifestation_id"])
 

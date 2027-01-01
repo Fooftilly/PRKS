@@ -1,4 +1,5 @@
-import { keyHas, keyIs, nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, keyStarts, nameFilterKey } from '../name-filter'
+import { BROKEN_WORD, joined } from './broken-words'
 
 export interface MatchPart {
   readonly text: string
@@ -53,14 +54,20 @@ function placeInRun(run: string, wanted: readonly string[]): number {
   return letters.slice(0, Math.max(0, longest - Math.max(0, ...found))).join('').length
 }
 
-/** `text` in parts: each run of words that hold a word of the search is one hit. */
-export function matchParts(text: string, query: string): MatchPart[] {
+const WORD_BREAK = /([^\p{L}\p{N}\p{M}]+)/u
+const PIECES = new RegExp(`${BROKEN_WORD.source}|[\\p{L}\\p{N}\\p{M}]+|[^\\p{L}\\p{N}\\p{M}]+`, 'gu')
+
+/** `text` in parts: each run of words that hold a word of the search is one hit. `starts`: only words that start with one, as the server finds long texts. */
+export function matchParts(text: string, query: string, starts = false): MatchPart[] {
   const wanted = searchedWords(query)
+  const holds = (word: string): boolean => {
+    const key = nameFilterKey(word)
+    return wanted.some((needle) => (needle.whole ? keyIs : starts ? keyStarts : keyHas)(key, needle.key))
+  }
   const parts: { text: string; hit: boolean }[] = []
-  for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
-    const word = /[\p{L}\p{N}]/u.test(piece)
-    const key = word ? nameFilterKey(piece) : ''
-    const hit = word && wanted.some((needle) => (needle.whole ? keyIs : keyHas)(key, needle.key))
+  const pieces = [...text.matchAll(PIECES)].flatMap(([piece]) => (piece.includes('\n') && !holds(joined(piece)) ? piece.split(WORD_BREAK) : piece))
+  for (const piece of pieces.filter(Boolean)) {
+    const hit = /[\p{L}\p{N}]/u.test(piece) && holds(joined(piece))
     const last = parts.at(-1)
     const before = parts.at(-2)
     if (hit && last && !last.hit && before?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {

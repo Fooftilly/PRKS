@@ -50,7 +50,7 @@ def _when(value: str) -> int:
 
 
 class BringBackTests(round_trip.EveryTableRoundTripTests):
-    # The inherited round trip runs in its own module.
+    # The inherited round trip runs in its own module. A class named in this one would run here too.
     test_every_content_table_and_object_kind_round_trips = None  # type: ignore[assignment]
     test_a_library_restored_after_a_merge_is_the_merged_one = None  # type: ignore[assignment]
 
@@ -116,7 +116,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         after = self.snapshot()
         self.assertEqual(self.sql("SELECT cardinality(links) AS n FROM derived.free_notes"), [{"n": 2}])
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
-                    "prks.time_marks", "prks.transcripts")
+                    "prks.time_marks", "prks.transcripts", "prks.picture_regions", "prks.picture_texts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
                     "prks.picture_pages": ("updated_at",),
                     "prks.recordings": ("changed_at",),
@@ -448,11 +448,12 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
     def test_the_member_of_another_library_brings_nothing_back_here(self) -> None:
         ids = self.populate()
         archive = self.backup()
-        before = self.sql("SELECT * FROM prks.time_marks")
-        self.assertTrue(before)
+        tables = ("time_marks", "picture_regions", "picture_texts")
+        before = {table: self.sql(f"SELECT * FROM prks.{table}") for table in tables}
+        self.assertTrue(all(before.values()))
         other = self.other_actor().context
         with self.assertRaises(RestoreFailed) as caught:
             bring_back.bring_back(self.db, other, self.objects, archive.path, [("work", ids["recorded"])],
                                   staging_dir=self.staging_dir)
         self.assertEqual(caught.exception.reason, "other_library")
-        self.assertEqual(self.sql("SELECT * FROM prks.time_marks"), before)
+        self.assertEqual({table: self.sql(f"SELECT * FROM prks.{table}") for table in tables}, before)

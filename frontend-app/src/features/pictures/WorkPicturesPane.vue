@@ -3,21 +3,28 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { arrangePages, PagesChanged, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureSize } from '../../api/pictures'
+import { arrangePages, PagesChanged, pictureSize, readPages, smallPictureUrl, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useConnected } from '../../components/use-connected'
 import { newDomId } from '../../components/dom-id'
 import { formatters, t, type LiveText } from '../../i18n'
 import { readOnly } from '../library-role/role'
-import { sayPlaceGone, shownPages } from '../places/open'
+import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, importSent, PAGES_MAX, PagesNotRead, PagesUnsure, pictureRefused, picturesOf } from './add'
+import { useMarking } from './marking'
 import { moved, putPages, type WorkPictures } from './pages'
+import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
+import PageTranscription from './PageTranscription.vue'
+import { boxOf, pointsOf, regionAt, type Matrix, type Point } from './region-shape'
+import RegionLayer from './RegionLayer.vue'
+import { useRegions } from './regions'
 import { pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{
@@ -25,12 +32,16 @@ const props = defineProps<{
   pictures: WorkPictures
   /** The page of a followed link. */
   place?: SourcePlace | null
+  /** What the search found in the transcriptions: the first page that holds it opens. */
+  found?: readonly string[] | null
 }>()
 
 const { pages } = props.pictures
 const pane = ref<HTMLElement | null>(null)
 const stage = ref<HTMLElement | null>(null)
 const keysId = newDomId()
+const hintId = newDomId()
+const shapeId = newDomId()
 const connected = useConnected()
 
 const current = ref(pages[firstPage() - 1]!.asset_id)
@@ -48,8 +59,13 @@ function remembers(): boolean {
   return window.prksGetPdfRememberLastPageEnabled?.() !== false
 }
 
+/** The page of a link, from 1: that of its region, else the one with the number. 0 when the file does not have it. */
+function pageOf({ page: number, region }: PagePlace): number {
+  const marked = region ? pages.findIndex((one) => one.regions.some(({ id }) => id === region)) + 1 : 0
+  return marked || (number <= pages.length ? number : 0)
+}
 function firstPage(): number {
-  if (props.place?.kind === 'page') return props.place.page <= pages.length ? props.place.page : 1
+  if (props.place?.kind === 'page') return pageOf(props.place) || 1
   if (!remembers()) return 1
   const left = window.prksReadingPlaces?.open(pages[0]!.asset_id, props.pictures.left)
   const there = left?.picture ? pages.findIndex((one) => one.asset_id === left.picture) + 1 : 0
@@ -61,7 +77,9 @@ let closed = false
 
 function open(id: string): void {
   if (closed || id === current.value) return
+  wantedRegion = null
   current.value = id
+  matrix.value = null
   stood = at.value
   if (remembers()) window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1, picture: id }, Date.now())
 }
@@ -69,16 +87,22 @@ function step(by: number): void {
   const next = pages[at.value + by]
   if (next) open(next.asset_id)
 }
-function showPage(number: number): void {
-  open(pages[number <= pages.length ? number - 1 : 0]!.asset_id)
-  if (number > pages.length) sayShort(number)
+function showPlace(place: PagePlace): void {
+  open(pages[(pageOf(place) || 1) - 1]!.asset_id)
+  const region = page.value.regions.find(({ id }) => id === place.region)
+  if (region) showRegion(region)
+  else sayGone(place)
 }
-function sayShort(number: number): void {
-  sayPlaceGone({ kind: 'page', page: number }, t('pictures.short', { count: pages.length }))
+/** Tells what of a link the file does not have. */
+function sayGone(place: PagePlace): void {
+  if (!pageOf(place)) sayPlaceGone(place, t('pictures.short', { count: pages.length }))
+  else if (place.region) sayPlaceGone(place, t('pictures.region.goneFromFile'))
 }
 
 // The picture
 
+/** Where the picture stands in the pane. Null until it does. */
+const matrix = shallowRef<Matrix | null>(null)
 const view = shallowRef<PictureView | null>(null)
 const zoom = ref(0)
 const opening = ref(true)
@@ -93,6 +117,7 @@ async function showPicture(): Promise<void> {
   const { signal } = asked
   const id = current.value
   opening.value = true
+  matrix.value = null
   problem.value = null
   try {
     size.value = sizes.get(id) ?? null
@@ -103,6 +128,10 @@ async function showPicture(): Promise<void> {
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
       failed: () => { problem.value = () => t('pictures.offline') },
+      placed,
+      draws: () => marking.on.value,
+      pressed: marking.pressed, dragged: marking.dragged, released: marking.released, pinched: marking.pinched,
+      clicked,
     })
     if (signal.aborted) {
       if (held !== view.value) held.destroy()
@@ -118,7 +147,11 @@ async function showPicture(): Promise<void> {
     problem.value = error instanceof PrksApiError && error.status === 503 ? () => t('pictures.cannotShow') : requestFailureText(error, () => t('pictures.offline'))
   }
 }
-watch(current, showPicture)
+watch(current, () => {
+  marking.cancel()
+  matrix.value = null
+  void showPicture()
+})
 watch(() => page.value.turn, (turn, before) => { if (turn !== before) view.value?.turn(turn) })
 watch(connected, (now) => { if (now && problem.value) void showPicture() })
 
@@ -126,6 +159,11 @@ const percent = computed(() => zoom.value ? formatters().number(zoom.value, { st
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (marking.key(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
   const run = {
     ArrowLeft: () => view.value?.move(-0.2, 0), ArrowRight: () => view.value?.move(0.2, 0),
     ArrowUp: () => view.value?.move(0, -0.2), ArrowDown: () => view.value?.move(0, 0.2),
@@ -138,6 +176,85 @@ function onKeydown(event: KeyboardEvent): void {
   run()
 }
 
+// Regions and transcription
+
+const regions = useRegions(props.workId, pages, page)
+const regionList = ref<InstanceType<typeof PageRegions> | null>(null)
+const transcription = ref<InstanceType<typeof PageTranscription> | null>(null)
+const written = computed(() => pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
+const panel = ref(written.value)
+const panelId = newDomId()
+/** The region that the picture shows as soon as it stands in the pane. */
+let wantedRegion: { readonly on: string; readonly region: PictureRegion } | null = null
+
+const marking = useMarking({
+  matrix,
+  view: () => ({ width: stage.value?.clientWidth ?? 0, height: stage.value?.clientHeight ?? 0 }),
+  done: (shape, region) => {
+    panel.value = true
+    if (region) void regions.reshape(region, shape)
+    else void regions.add(shape).then((kept) => { if (kept) void regionList.value?.focusComment() })
+  },
+})
+const { on: markingOn, shape: markShape, draft: markDraft, again: markAgain, said: markSaid } = marking
+const waiting = computed(() => (regions.unsaved.value?.assetId === current.value ? regions.unsaved.value : null))
+const drawn = computed(() => page.value.regions.filter(({ id }) => id !== markAgain.value?.id && id !== waiting.value?.id))
+/** What the user draws, or drew and the server does not have yet. */
+const draft = computed(() => markDraft.value ?? waiting.value)
+const draftColor = computed(() => (markDraft.value ? markAgain.value : waiting.value)?.color ?? regions.color.value)
+
+watch(() => regions.orphans.value.length, (now, before) => { if (now > before) panel.value = true })
+function mark(region: PictureRegion | null = null): void {
+  const { assetId } = regions.unsaved.value ?? {}
+  if (assetId && pages.some((one) => one.asset_id === assetId)) {
+    current.value = assetId
+    panel.value = true
+    regions.remind()
+    void regionList.value?.focusRetry()
+    return
+  }
+  regions.forget()
+  marking.start(region)
+  stage.value?.focus()
+}
+function placed(next: Matrix): void {
+  // The viewer still has the picture of the page before.
+  if (opening.value) return
+  matrix.value = next
+  if (!wantedRegion) return
+  const { on, region } = wantedRegion
+  wantedRegion = null
+  // The viewer is still at work on the picture that it opened.
+  requestAnimationFrame(() => {
+    if (current.value === on && regions.selected.value === region.id) view.value?.show(boxOf(pointsOf(region)))
+  })
+}
+function showRegion(region: PictureRegion): void {
+  panel.value = true
+  regions.selected.value = region.id
+  if (matrix.value) view.value?.show(boxOf(pointsOf(region)))
+  else wantedRegion = { on: current.value, region }
+}
+function clicked(point: Point): void {
+  const region = matrix.value && regionAt(matrix.value, page.value.regions, point)
+  regions.selected.value = region?.id ?? ''
+  if (region) panel.value = true
+}
+const overRegion = ref(false)
+function onPointerMove(event: PointerEvent): void {
+  const box = stage.value!.getBoundingClientRect()
+  overRegion.value = !markingOn.value && !!matrix.value
+    && !!regionAt(matrix.value, page.value.regions, { x: event.clientX - box.left, y: event.clientY - box.top })
+}
+function insert(region: PictureRegion): void {
+  regions.selected.value = region.id
+  if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
+}
+function transcribe(): void {
+  panel.value = true
+  void transcription.value?.write()
+}
+
 // Changes of the pages
 
 const busy = ref(false)
@@ -148,16 +265,16 @@ const unread = ref(false)
 const unsure = shallowRef<PagesUnsure['sent'] | null>(null)
 const working = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
-const waiting = computed(() => busy.value || !connected.value)
-const locked = computed(() => waiting.value || !!unsure.value)
+const paused = computed(() => busy.value || !connected.value)
+const locked = computed(() => paused.value || !!unsure.value)
 
 /** The copy for offline use still has the pages from before the change. */
 function dropOlderCopy(): void {
   window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
 }
 
-async function change(run: () => Promise<PicturePage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
-  if (waiting.value) return false
+async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
+  if (paused.value) return false
   busy.value = true
   failure.value = null
   unread.value = false
@@ -187,7 +304,7 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   }
 }
 
-const arrange = async (next: PicturePage[]) => !locked.value && change(() => arrangePages(props.workId, [...pages], next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
+const arrange = async (next: PicturePage[], base = [...pages]) => !locked.value && change(() => arrangePages(props.workId, base, next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
 
 function turn(by: 90 | 270): void {
   const id = current.value
@@ -198,10 +315,11 @@ function move(from: number, to: number): void {
 }
 async function remove(): Promise<void> {
   const { asset_id: id, name } = page.value
+  const shown = [...pages]
   const confirmed = await window.prksConfirmDestructive?.({
     title: t('pictures.deleteTitle', { page: at.value + 1 }), message: t('pictures.deleteMessage', { name }), confirmLabel: t('pictures.deletePage'),
   })
-  if (confirmed) await arrange(pages.filter((one) => one.asset_id !== id))
+  if (confirmed) await arrange(shown.filter((one) => one.asset_id !== id), shown)
 }
 
 async function readAgain(): Promise<void> {
@@ -289,8 +407,15 @@ function download(): void {
 }
 
 onMounted(() => {
-  shownPages(pane.value!, { page: () => at.value + 1, show: showPage })
-  if (props.place?.kind === 'page' && props.place.page > pages.length) sayShort(props.place.page)
+  shownPages(pane.value!, {
+    place: () => {
+      const region = regions.chosen.value
+      return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.number ?? 0 }
+    },
+    show: showPlace,
+  })
+  if (props.place?.kind === 'page') showPlace(props.place)
+  if (props.found) panel.value = true
   void showPicture()
 })
 onBeforeUnmount(() => {
@@ -307,19 +432,24 @@ onBeforeUnmount(() => {
   >
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
-        <PrksIconButton :label="t('pictures.zoomOut')" :title="t('pictures.zoomOut')" data-zoom-out @click="view?.zoomBy(1 / 1.4)"><PrksIcon name="minus" size="nav" /></PrksIconButton>
+        <PrksIconButton :label="t('pictures.zoomOut')" :title="t('pictures.zoomOut')" class="work-pictures__zoom-step" data-zoom-out @click="view?.zoomBy(1 / 1.4)"><PrksIcon name="minus" size="nav" /></PrksIconButton>
         <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-pictures__zoom" data-zoom :aria-label="t('pictures.fullSize', { zoom: percent })" :title="t('pictures.fullSizeTitle')" @click="view?.fullSize()">{{ percent }}</button>
-        <PrksIconButton :label="t('pictures.zoomIn')" :title="t('pictures.zoomIn')" data-zoom-in @click="view?.zoomBy(1.4)"><PrksIcon name="plus" size="nav" /></PrksIconButton>
+        <PrksIconButton :label="t('pictures.zoomIn')" :title="t('pictures.zoomIn')" class="work-pictures__zoom-step" data-zoom-in @click="view?.zoomBy(1.4)"><PrksIcon name="plus" size="nav" /></PrksIconButton>
         <PrksIconButton :label="t('pictures.fit')" :title="t('pictures.fit')" data-fit @click="view?.fit()"><PrksIcon name="maximize" size="nav" /></PrksIconButton>
       </span>
       <span v-if="canEdit" class="work-pictures__group" data-prks-edit>
         <PrksIconButton :label="t('pictures.turnLeft')" :title="t('pictures.turnLeft')" :disabled="locked" data-turn-left @click="turn(270)"><PrksIcon name="rotate-ccw" size="nav" /></PrksIconButton>
         <PrksIconButton :label="t('pictures.turnRight')" :title="t('pictures.turnRight')" :disabled="locked" data-turn-right @click="turn(90)"><PrksIcon name="rotate-cw" size="nav" /></PrksIconButton>
       </span>
+      <span v-if="canEdit" class="work-pictures__group" data-prks-edit>
+        <PrksButton size="sm" icon="square-dashed" data-mark :title="t('pictures.mark')" :variant="markingOn ? 'primary' : 'secondary'" :aria-pressed="markingOn" :disabled="locked || regions.busy.value || !matrix" @click="markingOn ? marking.cancel() : mark()"><span class="work-pictures__word">{{ t('pictures.mark') }}</span></PrksButton>
+        <PrksButton size="sm" icon="type" data-write :title="t('pictures.transcribe')" @click="transcribe"><span class="work-pictures__word">{{ t('pictures.transcribe') }}</span></PrksButton>
+      </span>
       <span class="work-pictures__group work-pictures__where">
         <PrksIconButton :label="t('pictures.previous')" :title="t('pictures.previous')" :disabled="at === 0" @click="step(-1)"><PrksIcon name="chevron-left" size="nav" /></PrksIconButton>
         <span role="status" data-page-now>{{ t('pictures.pageOf', { page: at + 1, count: pages.length }) }}</span>
         <PrksIconButton :label="t('pictures.next')" :title="t('pictures.next')" :disabled="at === pages.length - 1" @click="step(1)"><PrksIcon name="chevron-right" size="nav" /></PrksIconButton>
+        <PrksIconButton v-if="canEdit || written" :label="t('pictures.panel')" :title="t('pictures.panel')" :aria-expanded="panel" :aria-controls="panelId" data-panel @click="panel = !panel"><PrksIcon name="panel-right" size="nav" /></PrksIconButton>
         <DropdownMenuRoot v-model:open="menuOpen" :modal="false">
           <DropdownMenuTrigger as-child>
             <PrksIconButton ref="menuButton" :label="t('pictures.menu')" :title="t('pictures.menu')" data-page-menu><PrksIcon name="ellipsis" size="nav" /></PrksIconButton>
@@ -344,35 +474,66 @@ onBeforeUnmount(() => {
     </p>
     <p v-else-if="working" class="work-pictures__note" role="status">{{ working() }}</p>
     <p v-if="size && size.frames > 1" class="work-pictures__note" data-frames>{{ t('pictures.frames', { count: size.frames }) }}</p>
-    <div class="work-pictures__stage">
-      <div
-        ref="stage" class="work-pictures__view" tabindex="0" role="group" data-picture-view
-        :aria-label="t('pictures.pageNamed', { page: at + 1, name: page.name })" :aria-describedby="keysId" :aria-busy="opening ? 'true' : undefined"
-        @keydown="onKeydown"
-      ></div>
-      <p :id="keysId" class="prks-sr-only">{{ t('pictures.keys') }}</p>
-      <div v-if="problem" class="work-pictures__problem" role="alert">
-        <p>{{ problem() }}</p>
-        <PrksButton size="sm" @click="showPicture">{{ t('common.action.retry') }}</PrksButton>
+    <div v-if="markingOn" class="work-pictures__marking" data-marking>
+      <PrksChoiceGroup :id="shapeId" v-model="markShape" :label="t('pictures.region.shape')" :choices="['rect', 'free']" :label-for="(one) => t(one === 'rect' ? 'pictures.region.rect' : 'pictures.region.free')" :disabled="false" />
+      <p class="work-pictures__hint" :id="hintId">{{ t(markShape === 'rect' ? 'pictures.region.hintRect' : 'pictures.region.hintFree') }} {{ t('pictures.region.hintKeys') }}</p>
+      <PrksButton size="sm" variant="ghost" @click="marking.cancel()">{{ t('common.action.cancel') }}</PrksButton>
+    </div>
+    <p class="prks-sr-only" role="status">{{ markSaid }}</p>
+    <div class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel }">
+      <div class="work-pictures__stage">
+        <div
+          ref="stage" class="work-pictures__view" :class="{ 'work-pictures__view--marking': markingOn, 'work-pictures__view--region': overRegion }" tabindex="0" role="group" data-picture-view
+          :aria-label="t('pictures.pageNamed', { page: at + 1, name: page.name })" :aria-describedby="markingOn ? hintId : keysId" :aria-busy="opening ? 'true' : undefined"
+          @keydown="onKeydown" @pointermove="onPointerMove"
+        ></div>
+        <RegionLayer v-if="matrix && !opening && !problem" :regions="drawn" :matrix="matrix" :selected="regions.selected.value" :draft="draft" :draft-color="draftColor" :marking="markingOn" />
+        <p :id="keysId" class="prks-sr-only">{{ t('pictures.keys') }}</p>
+        <div v-if="problem" class="work-pictures__problem" role="alert">
+          <p>{{ problem() }}</p>
+          <PrksButton size="sm" @click="showPicture">{{ t('common.action.retry') }}</PrksButton>
+        </div>
+      </div>
+      <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
+        <PageRegions ref="regionList" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
+        <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
       </div>
     </div>
-    <PageStrip v-if="canEdit || pages.length > 1" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
+    <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
   </div>
 </template>
 
 <style scoped>
-.work-pictures.work-pdf-pane { display: flex; flex-direction: column; background: var(--surface); }
-.work-pictures__bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); }
+.work-pictures.work-pdf-pane { display: flex; flex-direction: column; }
+.work-pictures__bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface); }
 .work-pictures__group { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .work-pictures__where { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 .work-pictures__zoom { min-width: 4.5em; justify-content: center; font-variant-numeric: tabular-nums; }
-.work-pictures__note { flex: none; margin: 0; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.work-pictures__note { flex: none; background: var(--surface); margin: 0; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .work-pictures__note--failed { color: var(--text-danger); }
+.work-pictures__marking { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface-selected); }
+.work-pictures__marking :deep(.prks-field) { flex: 0 1 20rem; margin: 0; }
+.work-pictures__marking :deep(.prks-field__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.work-pictures__hint { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); }
+.work-pictures__body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.work-pictures__panel { display: flex; flex: none; flex-direction: column; gap: var(--space-lg); box-sizing: border-box; width: clamp(260px, 36%, 380px); padding: var(--space-md); overflow-y: auto; background: var(--surface); border-inline-start: 1px solid var(--border); }
 .work-pictures__stage { position: relative; flex: 1 1 0; min-height: 120px; background: var(--surface-muted); }
 .work-pictures--over .work-pictures__stage { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-pictures__view { position: absolute; inset: 0; }
+.work-pictures__view--region :deep(*) { cursor: pointer; }
+.work-pictures__view--marking :deep(*) { cursor: crosshair; }
 .work-pictures__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-pictures__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); background: var(--surface-muted); text-align: center; }
 .work-pictures__problem p { max-width: 32rem; margin: 0; }
-.work-pictures > :deep(.page-strip) { flex: none; border-top: 1px solid var(--border); }
+.work-pictures > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
+@container prks-pdf-pane (max-width: 640px) {
+  .work-pictures__body { flex-direction: column; }
+  .work-pictures__panel { flex: 0 1 50%; width: 100%; border-inline-start: 0; border-block-start: 1px solid var(--border); }
+  .work-pictures__bar { column-gap: var(--space-sm); }
+  .work-pictures__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container prks-pdf-pane (max-width: 420px) {
+  .work-pictures__zoom-step { display: none; }
+  .work-pictures > .work-pictures__strip--panel { display: none; }
+}
 </style>

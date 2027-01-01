@@ -146,7 +146,7 @@ class TranscriptTests(RecordingTests):
         check()
         # A rebuild that stops before its jobs run leaves the row as it was.
         self.ok(self.send("POST", "/api/works/reindex-pdf-text", {}))
-        with mock.patch.object(search_text, "_index_transcripts", return_value=None):
+        with mock.patch.object(search_text, "_index_written", return_value=None):
             self.run_jobs()
         check()
 
@@ -180,7 +180,7 @@ class TranscriptTests(RecordingTests):
         self.kept(CUES)
         self.run_jobs()
         other = provision_actor(self.db, name="Other").context
-        index = lambda scope: search_text._index_transcripts(scope, self.asset, 10)
+        index = lambda scope: search_text._index_written(scope, self.asset, 10)
         self.assertIsNone(library_command(self.db, other, Capability.EDIT_LIBRARY, index))
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: recordings.state(scope, self.asset)["transcripts"]), [])

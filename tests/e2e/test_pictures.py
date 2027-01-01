@@ -220,6 +220,108 @@ class PictureTests(unittest.TestCase):
         page.locator("#to-page").click()
         self.shows("green")
 
+    def drag(self, *across: tuple[float, float]) -> None:
+        """Draws over the picture. The places are parts of the viewer."""
+        box = self.page.locator("[data-picture-view]").bounding_box()
+        places = [(box["x"] + box["width"] * x, box["y"] + box["height"] * y) for x, y in across]
+        self.page.mouse.move(*places[0])
+        self.page.mouse.down()
+        for x, y in places[1:]:
+            self.page.mouse.move(x, y, steps=4)
+        self.page.mouse.up()
+
+    def regions(self) -> list[dict]:
+        return library_for(self.server).query("SELECT id, number, shape, comment, color, points FROM prks.picture_regions ORDER BY number")
+
+    def test_a_part_is_marked_and_a_note_leads_back_to_it(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        page.locator("[data-mark]").click()
+        self.drag((.45, .45), (.55, .55))
+        page.locator("[data-region-comment]").fill("The seal is broken.")
+        page.locator("[data-picture-panel]").get_by_role("button", name="Save").click()
+        page.get_by_role("button", name="Region 1: The seal is broken.").wait_for()
+
+        page.locator("[data-mark]").click()
+        page.get_by_role("radio", name="Free shape").check()
+        self.drag((.46, .3), (.54, .3), (.5, .4), (.47, .35))
+        page.locator("[data-region-comment]").wait_for()
+        page.locator("[data-picture-panel]").get_by_role("button", name="Save").click()
+
+        # The same with the keyboard alone.
+        page.locator("[data-mark]").focus()
+        page.keyboard.press("Enter")
+        page.get_by_role("radio", name="Rectangle").check()
+        page.locator("[data-picture-view]").focus()
+        for key in ("ArrowRight", "ArrowDown", "Shift+ArrowRight", "Enter"):
+            page.keyboard.press(key)
+        page.locator("[data-region-comment]").wait_for()
+        page.keyboard.press("Escape")
+        first, free, third = self.regions()
+        self.assertEqual((first["shape"], first["comment"]), ("rect", "The seal is broken."))
+        self.assertEqual((free["shape"], third["shape"]), ("free", "rect"))
+
+        page.locator("[data-region-insert]").first.click()
+        page.locator(".editor-toolbar .preview").click()
+        link = page.locator(".work-notes-pane .prks-place--region", has_text="page 1, region 1")
+        self.assertEqual(link.get_attribute("data-prks-place"), f"page=1&region={first['id']}")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        link.click()
+        self.shows("red")
+        page.locator(f"[data-region='{first['id']}'][aria-current=true]").wait_for()
+
+        # A colleague deleted the region: the link still opens its page, and says why.
+        page.locator("[data-region-delete]").first.click()
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(f"[data-region='{first['id']}']").wait_for(state="detached")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        link.click()
+        page.get_by_text("Somebody deleted the region").wait_for()
+
+    def test_search_finds_the_transcription_and_opens_its_page(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        page.locator("[data-write]").click()
+        page.keyboard.type("The brigantine left the harbour.")
+        page.locator("[data-picture-panel]").get_by_role("button", name="Save").click()
+        page.locator("[data-transcription]").wait_for()
+        page.get_by_role("button", name="Previous page").click()
+        self.shows("red")
+        wait_for_async(page, "async () => (await prksRequest('/api/search?any=1&q=brigantine').then(r => r.json())).length === 1")
+        page.evaluate("() => { location.hash = '#/search?any=1&q=brigantine' }")
+        page.get_by_text("In the transcription").wait_for()
+        page.locator(".work-card__link, .work-card a").first.click()
+        self.shows("green")
+        page.locator("[data-transcription] mark", has_text="brigantine").wait_for()
+
+    def test_a_reader_reads_regions_and_transcription(self) -> None:
+        page = self.page
+        self.choose(_files(a="red"))
+        self.create()
+        self.shows("red")
+        page.locator("[data-mark]").click()
+        self.drag((.45, .45), (.55, .55))
+        page.locator("[data-region-comment]").fill("A seal")
+        page.locator(".page-regions__form").get_by_role("button", name="Save").click()
+        page.locator("[data-region]", has_text="A seal").wait_for()
+        page.locator("[data-write]").click()
+        page.locator(".page-text textarea").fill("Dear Sir")
+        page.locator(".page-text").get_by_role("button", name="Save").click()
+        page.locator("[data-transcription]").wait_for()
+        library_for(self.server).execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.reload()
+        page.locator("[data-transcription]", has_text="Dear Sir").wait_for()
+        page.locator("[data-region]", has_text="A seal").click()
+        self.assertEqual(page.locator(".work-pictures [data-prks-edit]:visible").count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

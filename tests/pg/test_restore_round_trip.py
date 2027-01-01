@@ -193,6 +193,11 @@ class EveryTableRoundTripTests(RestoreTestCase):
         # A page of a source of pictures. Only its row matters here.
         self.sql("INSERT INTO prks.picture_pages (library_id, asset_id, position, turn, name) "
                  "SELECT library_id, id, 0, 90, 'Đorđe 1.jpg' FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment, revision) "
+                 "SELECT library_id, %s, id, 2, 'rect', '[0.1, 0.2, 0.5, 0.4]', '#ffcd45', 'Đorđe', 4 FROM prks.assets WHERE work_id = %s",
+                 ("RG-" + "1" * 32, recorded))
+        self.sql("INSERT INTO prks.picture_texts (library_id, asset_id, text, revision) "
+                 "SELECT library_id, id, 'Dear Đorđe', 5 FROM prks.assets WHERE work_id = %s", (recorded,))
         # A citation that quotes a Passage.
         self.sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, pages, passage_id)"
                  " VALUES (%s, %s, 1, %s, 'iv', %s)", (self.actor.library_id, base, first, "PS-" + "1" * 32))
