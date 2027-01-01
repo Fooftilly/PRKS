@@ -225,6 +225,13 @@ class NoteMarkdownTests(unittest.TestCase):
                                  page.locator(".cm-line").nth(line).evaluate("row => row.textContent"))
                 self.assertEqual(page.evaluate(words, line), before)
 
+    def test_a_wide_formula_in_live_scrolls_in_its_own_box(self):
+        _server, page = self.start("words\n\n$$" + " + ".join(f"a_{{{number}}}" for number in range(80)) + "$$\n\nend")
+        formula = page.locator(".note-live .note-math--block")
+        formula.locator(".katex-html").wait_for(timeout=15000)
+        self.assertTrue(formula.evaluate("box => box.scrollWidth > box.clientWidth"))
+        self.assertTrue(page.locator(".note-live .cm-scroller").evaluate("box => box.scrollWidth <= box.clientWidth"))
+
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")
         line = page.locator(".cm-line").first

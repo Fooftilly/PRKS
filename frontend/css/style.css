@@ -17431,7 +17431,7 @@ a.prks-project-link__title:focus-visible {
     unicode-bidi: plaintext;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
     background: var(--surface-muted);
     font-size: 0.92em;
 }
@@ -17483,7 +17483,7 @@ a.prks-project-link__title:focus-visible {
     text-decoration: line-through;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) mark {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) mark {
     padding-inline: 0.1em;
     background: var(--note-mark);
     color: inherit;
@@ -17507,18 +17507,18 @@ a.prks-project-link__title:focus-visible {
     cursor: pointer;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--block {
+:is(.research-md, .note-live, .work-notes-editor-wrap .editor-preview) .note-math--block {
     display: block;
     max-width: 100%;
     overflow: auto hidden;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--error {
+:is(.research-md, .note-live, .work-notes-editor-wrap .editor-preview) .note-math--error {
     color: var(--text-danger);
     font-family: var(--font-family-mono);
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) code {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) code {
     padding: 1px 4px;
 }
 
@@ -17553,11 +17553,11 @@ a.prks-project-link__title:focus-visible {
     background: var(--surface-muted);
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) img {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) img {
     max-width: 100%;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) img[role="button"] {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) img[role="button"] {
     cursor: zoom-in;
 }
 
@@ -17749,8 +17749,12 @@ a.prks-project-link__title:focus-visible {
     vertical-align: middle;
 }
 
+/* Else a wide formula makes the whole text as wide as itself. */
+.note-live .cm-content {
+    min-width: 0;
+}
+
 .note-live__piece img {
-    max-width: 100%;
     height: auto;
     vertical-align: bottom;
 }
