@@ -18677,6 +18677,8 @@ export interface operations {
                 kind?: string;
                 /** @description The most places to answer; 2000 without it, and never more. */
                 limit?: string;
+                /** @description How many places to leave out at the start; none without it. */
+                offset?: string;
             };
             header?: never;
             path?: never;
@@ -18693,7 +18695,7 @@ export interface operations {
                     "application/json": components["schemas"]["MapPlaces"];
                 };
             };
-            /** @description An unknown kind, no id, or a limit that is not possible. */
+            /** @description An unknown kind, no id, or a limit or an offset that is not possible. */
             400: {
                 headers: {
                     [name: string]: unknown;
