@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Optional, cast, get_args
@@ -24,6 +25,7 @@ from backend.runtime import restricted_process
 
 if TYPE_CHECKING:
     from PIL.Image import Image as Picture
+    from PIL.ImageFile import ImageFile
 
 TILE: Final = 512
 SMALL: Final = (560, 1120)
@@ -46,6 +48,10 @@ _MAX_CHUNKS_CHECKED: Final = 1_000_000
 
 #: Whether any picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
 PlaceState = Literal["none", "held", "unknown"]
+_XMP_PLACE = re.compile(
+    rb"GPSLatitude|:(?:City|Location|Sublocation|LocationCreated|LocationShown|State|ProvinceState|Country|CountryName)\b")
+#: City, sublocation, state and country.
+_IPTC_PLACE = {(2, 90), (2, 92), (2, 95), (2, 101)}
 
 #: What :func:`build_bounded` answers. ``failed``: the picture cannot be read. ``too_large``: over :data:`MAX_PIXELS`.
 #: ``unavailable``: this host cannot decode pictures now.
@@ -208,13 +214,15 @@ def _for_screen(picture: Picture) -> Picture:
 
 
 def _own_place(picture: Picture) -> PlaceState:
-    """Whether the camera wrote a latitude into the picture, as Exif or as XMP."""
-    from PIL import ExifTags
+    """Whether the picture holds a latitude, as Exif or as XMP, or the name of a place, as XMP or as IPTC."""
+    from PIL import ExifTags, IptcImagePlugin
 
     xmp = picture.info.get("xmp") or b""
     if isinstance(xmp, str):
         xmp = xmp.encode()
-    if ExifTags.GPS.GPSLatitude in picture.getexif().get_ifd(ExifTags.IFD.GPSInfo) or b"GPSLatitude" in xmp:
+    if ExifTags.GPS.GPSLatitude in picture.getexif().get_ifd(ExifTags.IFD.GPSInfo) or _XMP_PLACE.search(xmp):
+        return "held"
+    if _IPTC_PLACE & (IptcImagePlugin.getiptcinfo(cast("ImageFile", picture)) or {}).keys():
         return "held"
     # A JPEG can hold more XMP in parts that Pillow does not read.
     return "unknown" if b"HasExtendedXMP" in xmp else "none"
