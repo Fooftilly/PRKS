@@ -120,5 +120,28 @@
       "search": "Search only"
     }
   },
-  "playsHere": "Videos of {{site}} play in PRKS."
+  "playsHere": "Videos of {{site}} play in PRKS.",
+  "large": {
+    "sent": "{{sent}} of {{size}}",
+    "left": "about {{time}} left",
+    "soon": "less than a minute left",
+    "freeAfter": "the server then has {{free}} free",
+    "low": "After this upload, the server has only {{free}} free.",
+    "finishing": "PRKS saves the file now",
+    "waiting": "The server does not answer. The upload goes on when it does.",
+    "stop": "Stop",
+    "stopFile": "Stop the upload of {{file}}",
+    "tooLarge": "This file has {{size}}, and the server takes files of its kind up to {{limit}}. Nothing was sent.",
+    "noRoom": "This file needs {{size}}, but the server has only {{free}} free. The upload did not start.",
+    "stopped": "The upload was stopped. No file was created.",
+    "stoppedFile": "The upload of {{file}} was stopped. No file was created.",
+    "stoppedPages": "The upload of a picture was stopped, so {{file}} was not created. The pictures before it are in Files for Processing.",
+    "closeForm": "You can close this window and go on with your work. The file is created when the upload is complete.",
+    "created": "File {{target}} created",
+    "open": "Open file",
+    "otherDetails": "{{file}} was created without the details of your form. Edit it there.",
+    "notCreated": "{{file}} was not created: {{reason}}",
+    "notAdded": "{{file}} was not added to Files for Processing: {{reason}}",
+    "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
+  }
 }

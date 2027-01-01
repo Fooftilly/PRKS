@@ -36,7 +36,7 @@ modules are imported when a route runs.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
@@ -61,13 +61,15 @@ from backend.api_contract.processing_items import (
 from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS
 from backend.media.picture_tiles import MAX_PIXELS
 from backend.runtime.log_safety import safe_log_label
+from backend.storage.objects import PartialGone
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
-    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, file_head, single_header,
+    PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, file_head, single_header,
 )
 
 if TYPE_CHECKING:
+    from backend.domain.processing.commands import Uploaded
     from backend.library import PostgresLibrary
     from backend.storage.objects import LocalFilesystemStorage
 
@@ -102,6 +104,8 @@ _MESSAGES = {
     "PROCESSING_PICTURE_NOT_CHECKED": "PRKS cannot check pictures now. Try again later.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
+    "STORAGE_FULL": "The disk of the server has too little free space for this file. Nothing was saved.",
+    "UPLOAD_NOT_THERE": "The server has another part of this file. Ask what it has, and go on from there.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
     "THUMBNAIL_UNAVAILABLE": "The first page cannot be shown.",
     "SOURCE_FILE_NOT_OFFERED": "The source does not offer this PDF for download.",
@@ -120,6 +124,7 @@ _UPLOAD_STATUS = {
     "PROCESSING_PICTURE_NOT_CHECKED": 503,
     "PROCESSING_UPLOAD_TOO_LARGE": 413,
     "PROCESSING_UPLOAD_INCOMPLETE": 400,
+    "STORAGE_FULL": 507,
 }
 
 
@@ -268,9 +273,7 @@ def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
 
 def upload(req: Request) -> Response:
     """``POST /api/processing-items``: one PDF, sound file or picture into the queue (§11.5 "Upload")."""
-    from backend.domain.objects import malware_scan
-    from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items, uploads
+    from backend.domain.processing import commands, limits
 
     library = _library(req)
     try:
@@ -289,35 +292,51 @@ def upload(req: Request) -> Response:
         return _invalid(req, f"{FILENAME_HEADER} must be percent-encoded UTF-8.")
     previous_timeout = req.body.gettimeout()
     try:
-        uploaded = commands.upload(
+        return into_queue(req, lambda: commands.upload(
             library.database, req.ctx, _storage(library),
             upload_key=upload_key or "", filename=filename,
             body=TimedBody(req.body, content_length),
-            content_length=content_length, max_bytes=MAX_PDF_BYTES,
+            content_length=content_length, max_bytes=limits.max_bytes(limits.kind_of(FORMATS.get(media_type))),
             folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=FORMATS.get(media_type),
-            cache_dir=req.app.thumbs_dir)
+            cache_dir=req.app.thumbs_dir))
+    finally:
+        req.body.settimeout(previous_timeout)
+
+
+def into_queue(req: Request, upload: "Callable[[], Uploaded]") -> Response:
+    """The answer to one file into the queue, whichever way its bytes came."""
+    from backend.domain.objects import malware_scan
+    from backend.domain.objects.lifecycle import ObjectMissing
+    from backend.domain.processing import items, uploads
+
+    try:
+        uploaded = upload()
     except UploadTimedOut:
         # The body is unread, so this answer closes the connection.
         LOGGER.warning("processing_upload_timed_out")
         return _error(req, 408, "PROCESSING_UPLOAD_TIMEOUT")
     except uploads.UploadRefused as exc:
-        if exc.code == "PROCESSING_UPLOAD_TOO_LARGE":
-            body_refused(req, "request_too_large")
-        return _error(req, _UPLOAD_STATUS[exc.code], exc.code)
+        return upload_refused(req, exc.code)
     except malware_scan.MalwareRefused as exc:
         return _error(req, exc.status, exc.code, exc.message)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
         return _error(req, 409, "PROCESSING_OBJECT_MISSING")
+    except PartialGone:
+        return _error(req, 409, "UPLOAD_NOT_THERE")
     except ValueError as exc:
         return _invalid(req, str(exc))
-    finally:
-        req.body.settimeout(previous_timeout)
     LOGGER.info("processing_item_uploaded created=%s",
                 safe_log_label("true" if uploaded.created else "false"))
     return json_response(req, 201 if uploaded.created else 200,
                          {"item": uploaded.item, "created": uploaded.created, "duplicates": uploaded.duplicates})
+
+
+def upload_refused(req: Request, code: str) -> Response:
+    if code == "PROCESSING_UPLOAD_TOO_LARGE":
+        body_refused(req, "request_too_large")
+    return _error(req, _UPLOAD_STATUS[code], code)
 
 
 def from_source(req: Request) -> Response:
@@ -329,7 +348,7 @@ def from_source(req: Request) -> Response:
     """
     from backend.domain.objects import malware_scan
     from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items, uploads
+    from backend.domain.processing import commands, items, limits, uploads
     from backend.domain.sources import registry
     from backend.domain.sources.interface import NotOffered, Unavailable, Wait
     from backend.runtime.outbound import DownloadBroken
@@ -346,7 +365,7 @@ def from_source(req: Request) -> Response:
             with registry.take_pdf(source, wanted.id, wanted.file) as (body, saved_from):
                 found = commands.upload(
                     library.database, req.ctx, _storage(library), upload_key=upload_key, filename=wanted.file,
-                    body=body, content_length=body.length, max_bytes=MAX_PDF_BYTES, saved_from=saved_from)
+                    body=body, content_length=body.length, max_bytes=limits.max_bytes("pdf"), saved_from=saved_from)
     except NotOffered:
         return _error(req, 409, "SOURCE_FILE_NOT_OFFERED")
     except Wait as wait:
@@ -502,7 +521,8 @@ ROUTES = (
                        "or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); "
                        "no item was registered."),
          503: _refusal("Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the "
-                       "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered.")},
+                       "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered."),
+         507: _refusal("The disk has too little free space (STORAGE_FULL); nothing was saved.")},
         request=body(BINARY, media_type=PDF, alternatives=tuple((one, BINARY) for one in MEDIA_TYPES)),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True,
@@ -528,7 +548,8 @@ ROUTES = (
          422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
          502: _refusal("The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE)."),
          503: _refusal("The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean "
-                       "verdict (MALWARE_SCAN_INCOMPLETE); no item was registered.")},
+                       "verdict (MALWARE_SCAN_INCOMPLETE); no item was registered."),
+         507: _refusal("The disk has too little free space (STORAGE_FULL); nothing was saved.")},
         request=body(ProcessingSourceRequest),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True, description="As for an upload: send it again to repeat a download that failed."),),

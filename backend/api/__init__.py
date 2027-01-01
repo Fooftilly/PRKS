@@ -42,6 +42,7 @@ from backend.api import (
     note_templates,
     notes,
     positions,
+    file_uploads,
     processing,
     projects,
     publishers,
@@ -102,6 +103,7 @@ ROUTES: tuple[Route, ...] = (
     *dictionaries.ROUTES,
     *player_sites.ROUTES,
     *members.ROUTES,
+    *file_uploads.ROUTES,
     *processing.ROUTES,
     *maintenance.ROUTES,
 )

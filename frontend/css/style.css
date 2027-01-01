@@ -3095,14 +3095,6 @@ body.prks-workspace-dragging * {
     margin-top: var(--space-md);
 }
 
-.prks-inline-message--error {
-    color: var(--text-danger);
-}
-
-.prks-inline-message--warning {
-    color: var(--text-warning);
-}
-
 /* Editor refusal (PrksEditStatus): the marker leads the message's first line. */
 .prks-edit-status .prks-inline-message {
     padding: var(--space-sm) 0;
@@ -9785,6 +9777,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal-footer--sticky {
     flex-shrink: 0;
 }
+.modal-footer .new-file-going-up {
+    order: -2;
+    flex: 1 0 100%;
+    min-width: 0;
+}
 .modal-footer .upload-status {
     order: -1;
     margin-right: auto;
@@ -10553,11 +10550,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     border-inline-start: 3px solid var(--warning);
 }
 .prks-storage-warning > [aria-hidden="true"] { flex: none; }
-#prks-storage-objects .prks-storage-facts__row {
+#prks-storage-objects .prks-storage-facts__row,
+.prks-storage-facts--amounts .prks-storage-facts__row {
     grid-template-columns: minmax(0, 1fr) fit-content(40%);
     align-items: baseline;
 }
-#prks-storage-objects dd {
+#prks-storage-objects dd,
+.prks-storage-facts--amounts dd {
     text-align: end;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -10592,6 +10591,32 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: 2px;
     font-size: var(--text-xs);
     color: var(--text-secondary);
+}
+.prks-storage-largest__heading {
+    margin: var(--space-md) 0 0;
+    font-size: var(--text-sm);
+}
+.prks-storage-largest {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-sm);
+}
+.prks-storage-largest li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+}
+.prks-storage-largest__file {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.prks-storage-largest__size {
+    flex: none;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 @media (max-width: 640px) {
     .prks-storage-facts__row {
@@ -14938,6 +14963,10 @@ textarea,
 .prks-inline-message--empty {
     color: var(--text-tertiary);
     font-style: italic;
+}
+
+.prks-inline-message--warning {
+    color: var(--text-warning);
 }
 
 .prks-inline-message--error {

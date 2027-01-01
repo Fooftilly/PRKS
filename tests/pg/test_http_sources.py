@@ -5,6 +5,7 @@ No code of PRKS knows them, so what passes here is true for every adapter.
 
 from __future__ import annotations
 
+import os
 from typing import Any, Optional
 from unittest import mock
 
@@ -120,7 +121,7 @@ class TakeTests(SourceTestCase):
     def test_refusals(self) -> None:
         with invented(b"<html>Sign in"):
             self.refused(self.take("k3"), 415, "PROCESSING_NOT_A_PDF")
-        with invented(pages(1)), mock.patch.object(processing_api, "MAX_PDF_BYTES", 99):
+        with invented(pages(1)), mock.patch.dict(os.environ, {"PRKS_MAX_PDF_BYTES": "99"}):
             self.refused(self.take("k3"), 413, "PROCESSING_UPLOAD_TOO_LARGE")
         with invented(pages(1)):
             self.refused(self.take("k3", {**MOTH, "file": "other.pdf"}), 409, "SOURCE_FILE_NOT_OFFERED")

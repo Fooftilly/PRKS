@@ -8,6 +8,7 @@ import re
 import struct
 import unittest
 import wave
+from urllib.parse import parse_qs, urlsplit
 
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
@@ -116,6 +117,47 @@ class RecordingTests(unittest.TestCase):
         page.get_by_role("button", name="Delete mark The storm, 2:30").click()
         page.get_by_role("button", name="Undo").click()
         expect(page.get_by_role("button", name="Edit mark The storm, 2:30")).to_be_focused()
+
+    def test_a_large_recording_goes_on_after_a_lost_connection_while_the_form_is_closed(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        file = io.BytesIO()
+        with wave.open(file, "wb") as sound:
+            sound.setparams((1, 2, 16000, 0, "NONE", ""))
+            sound.writeframes(bytes(32000 * 700))
+        offsets: list[str] = []
+        cut = [True]
+
+        def part(route):
+            offset = parse_qs(urlsplit(route.request.url).query)["offset"][0]
+            if cut[0] and offset == "8388608":
+                route.abort()
+                return
+            offsets.append(offset)
+            route.continue_()
+
+        page.route("**/api/file-uploads/*offset=*", part)
+        page.locator("#prks-ribbon-new-file").click()
+        with page.expect_file_chooser() as chooser:
+            page.locator("#work-modal").get_by_role("button", name="choose").click()
+        chooser.value.set_files({"name": "Storm.wav", "mimeType": "audio/x-wav", "buffer": file.getvalue()})
+        form = page.locator("#work-modal")
+        expect(form.locator("[data-large-upload-waiting]")).to_be_visible()
+        expect(form).to_contain_text("8 MB of 21 MB")
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#work-modal-footer")).to_contain_text("You can close this window")
+        page.keyboard.press("Escape")
+        expect(form).to_be_hidden()
+        page.locator("#main-nav a[href='#/processing-files'], nav a[href='#/processing-files']").first.click()
+        going_up = page.locator("[data-processing-uploads] [data-large-upload]")
+        expect(going_up).to_contain_text("Storm.wav")
+        cut[0] = False
+        expect(page.locator(".change-message__text")).to_have_text("File Storm created", timeout=30000)
+        expect(going_up).to_have_count(0)
+        self.assertEqual(offsets, [str(at) for at in range(0, len(file.getvalue()), 4194304)])
+        page.get_by_role("link", name="Open file").click()
+        expect(page.locator("#page-content")).to_contain_text("11:40 · WAV")
 
     def test_an_interview_is_cited_and_says_what_may_be_quoted(self):
         from playwright.sync_api import expect

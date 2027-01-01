@@ -27,6 +27,9 @@ import { pdfDetails } from './new-file/pdf-details'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import AlikeNotice from '../alike/AlikeNotice.vue'
 import { namesIn } from '../add-by-identifier/add'
+import LargeUploadRow from '../add-source/LargeUploadRow.vue'
+import { largeUploadsOf } from '../add-source/large-uploads'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { sendToProcessing } from '../add-source/to-processing'
 import { takeStart, type NewFileStart } from '../add-by-identifier/start'
 import type { Identifier } from '../../domain/identifiers'
@@ -327,16 +330,25 @@ function fillFromPdf(pdf: ProcessingItemPdf): void {
   refreshCounts()
 }
 
+/** Why the server cannot take the chosen file. */
+const noRoom = ref('')
+/** The opening whose fields are complete and wait only for the server. */
+const creatingFrom = ref('')
+const goingUp = computed(() => largeUploadsOf([state.pdf.value, state.itemFile.value, ...state.pictures.value]))
+
 const details = pdfDetails((pdf) => {
   if (state.busy.value || state.kind.value !== 'pdf') return
   fillFromPdf(pdf)
 }, (itemId) => {
   uploadedItem = itemId
   lookForAlike()
+}, (why) => {
+  noRoom.value = why
 })
 
 function onPdf(file: File | null): void {
   details.drop()
+  noRoom.value = ''
   uploadedItem = ''
   if (state.fromPdf.title) setFieldValue('work-title', '')
   if (state.fromPdf.year) setFieldValue('work-year', '')
@@ -522,7 +534,10 @@ async function onSave(): Promise<void> {
       waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
       waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
       uploadKeys: (file: PdfOrigin) => keysOf(opening, file),
-      createPdfWork: createWorkFromPdf,
+      createPdfWork: (...sent) => {
+        creatingFrom.value = opening
+        return createWorkFromPdf(...sent)
+      },
       showSameFile: (itemId, keys) => {
         details.keep(keys)
         uploadedItem = itemId
@@ -551,6 +566,7 @@ async function onSave(): Promise<void> {
       },
     })
   } finally {
+    if (creatingFrom.value === opening) creatingFrom.value = ''
     details.release()
   }
 }
@@ -600,6 +616,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   state.reset()
   resetFields()
   source.value?.reset()
+  noRoom.value = ''
   filled = {}
   ownIdentifiers = {}
   identifier.value?.set('')
@@ -666,6 +683,7 @@ useDialogLifecycle({
     alike.drop()
     identifier.value?.drop()
   },
+  goesOn: () => creatingFrom.value !== '' && state.isOpening(creatingFrom.value) && goingUp.value.length > 0,
   dismissInnerLayer: closeOpenList,
 })
 </script>
@@ -681,6 +699,12 @@ useDialogLifecycle({
     @click="scheduleCounts"
   >
     <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-item="onItem" :on-item-title="onItemTitle" :look-ups="() => lookUps" :on-files="onFiles">
+      <template #upload>
+        <template v-if="!state.busy.value">
+          <LargeUploadRow v-for="upload in goingUp" :key="upload.key" :upload="upload" :unnamed="state.kind.value !== 'pictures'" />
+        </template>
+        <PrksInlineMessage v-if="noRoom" tone="error" status data-new-file-no-room>{{ noRoom }}</PrksInlineMessage>
+      </template>
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
@@ -873,6 +897,11 @@ useDialogLifecycle({
   </div>
 
   <Teleport defer to="#work-modal-footer">
+    <!-- The form is inert while Create runs. -->
+    <div v-if="state.busy.value && goingUp.length" class="new-file-going-up">
+      <LargeUploadRow v-for="upload in goingUp" :key="upload.key" :upload="upload" :unnamed="state.kind.value !== 'pictures'" />
+      <p v-if="creatingFrom" class="prks-field__help" role="status">{{ t('addSource.large.closeForm') }}</p>
+    </div>
     <p id="upload-status-msg" class="upload-status" :class="{ hidden: !state.status.value, 'upload-status--working': state.busy.value }" role="status">{{ state.status.value }}</p>
     <!--
       Native button on purpose, like New Folder Save. PrksButton ignores a

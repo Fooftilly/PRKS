@@ -1,12 +1,16 @@
 """``LocalFilesystemStorage``: the shared contract plus local-only specifics (§10.3)."""
 
+import errno
+import hashlib
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import tracemalloc
 import unittest
-from unittest.mock import patch
+import zlib
+from unittest.mock import Mock, patch
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_DIR not in sys.path:
@@ -22,6 +26,8 @@ from backend.storage.objects import (
     LocalPathCapable,
     ObjectIntegrityError,
     ObjectNotFound,
+    PartialGone,
+    StorageFull,
     StorageKey,
     WriteSink,
 )
@@ -142,6 +148,219 @@ class TestLocalSpecifics(LocalStorageTestCase):
                 self.backend.put_new(self.key, _writer(b"x"))
         self.assertIn("storage_dir_sync_failed op=put_new", "\n".join(logs.output))
         self.assertNotIn(self.key.name, "\n".join(logs.output))
+
+    def test_a_full_disk_is_told_at_each_step_of_a_new_object(self):
+        full = OSError(errno.ENOSPC, "full")
+        with patch("backend.storage.objects.os.mkdir", side_effect=full), self.assertRaises(StorageFull):
+            self.make_backend().put_new(self.key, _writer(b"x"))
+        backend = self.make_backend()
+        backend.put_new(StorageKey(NAMESPACE_ASSET_OBJECTS, "other.pdf"), _writer(b"x"))
+        with patch("backend.storage.objects.os.link", side_effect=full), self.assertRaises(StorageFull):
+            backend.put_new(self.key, _writer(b"x"))
+        self.assertIsNone(backend.stat(self.key))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such modes")
+    def test_only_the_owner_reads_a_partial_write_and_its_object(self):
+        backend, part, key = self.make_backend(), "a" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        before = os.umask(0)
+        try:
+            backend.append_partial(part, 0, b"one", _MINE)
+            modes = {os.stat(backend._partial_path(part, name)).st_mode & 0o777 for name in ("data", "state")}
+            backend.put_partial(key, part, 3, _MINE, lambda _handle: None)
+        finally:
+            os.umask(before)
+        self.assertEqual(modes, {0o600})
+        with backend.local_path(key) as path:
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_a_partial_write_goes_on_after_its_durable_bytes_and_becomes_an_object(self):
+        backend, part = self.make_backend(), "a" * 64
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        self.assertEqual((backend.partial_state(part)[0], backend.append_partial(part, 0, b"one ", _MINE)), (0, 4))
+        self.assertEqual(backend.append_partial(part, 4, b"two ", _MINE), 8)
+        self.assertEqual((backend.partial_sum(part), backend.partial_sum("d" * 64)), ((8, _MINE, zlib.crc32(b"one two ")), (0, "", 0)))
+        for wrong in (4, 9):
+            with self.assertRaises(PartialGone):
+                backend.append_partial(part, wrong, b"x", _MINE)
+        with patch("backend.storage.objects.fsync_open_file", side_effect=OSError(errno.ENOSPC, "full")), \
+                self.assertRaises(StorageFull):
+            backend.append_partial(part, 8, b"lost", _MINE)
+        self.assertEqual(backend.partial_state(part)[0], 8)
+        with patch("backend.storage.objects.os.replace", side_effect=OSError(errno.EDQUOT, "full")), \
+                self.assertRaises(StorageFull):
+            backend.append_partial(part, 8, b"lost", _MINE)
+        self.assertEqual(backend.partial_state(part)[0], 8)
+        self.assertEqual(backend.append_partial(part, 8, b"three", _MINE), 13)
+        self.assertEqual(list(backend.iter_keys(NAMESPACE_ASSET_OBJECTS)), [])
+
+        def busy(_handle):
+            self.assertTrue(backend.partial_busy(part))
+            with self.assertRaises(PartialGone):
+                backend.append_partial(part, 13, b"x", _MINE)
+
+        info = backend.put_partial(key, part, 13, _MINE, busy)
+        self.assertEqual((info.size, info.sha256), (13, hashlib.sha256(b"one two three").hexdigest()))
+        with backend.open_read(key) as handle:
+            self.assertEqual(handle.read(), b"one two three")
+        # It stays until the caller has named the object, and never changes the object.
+        again = StorageKey(NAMESPACE_ASSET_OBJECTS, "again.mp3")
+        self.assertEqual(backend.put_partial(again, part, 13, _MINE, lambda _handle: None).sha256, info.sha256)
+        with self.assertRaises(PartialGone):
+            backend.append_partial(part, 13, b"x", _MINE)
+        backend.append_partial(part, 0, b"ONE", _MINE)
+        self.assertTrue(backend.drop_partial(part, _MINE))
+        with backend.open_read(key) as handle:
+            self.assertEqual(handle.read(), b"one two three")
+        self.assertEqual((backend.partial_state(part)[0], backend.partial_busy(part)), (0, False))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, "pdfs"))), ["again.mp3", "talk.mp3"])
+
+    def test_the_sweep_leaves_a_partial_write_that_a_request_works_on(self):
+        backend, part, key = self.make_backend(), "a" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"old", _MINE)
+        # A killed request leaves its lock file, whose time does not change when it is locked again.
+        pdfs = os.path.join(self.root, "pdfs")
+        names = [os.path.join(pdfs, f".prks-write-part-{part}-{name}.tmp") for name in ("data", "state", "lock")]
+        with open(names[2], "w"):
+            pass
+        for name in names:
+            os.utime(name, (1, 1))
+
+        def sweep(_handle):
+            self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 0)
+            self.assertFalse(backend.drop_partial(part, _MINE))
+
+        with patch("backend.storage.objects._PARTIAL_DROP_SECONDS", 0):
+            self.assertEqual(backend.put_partial(key, part, 3, _MINE, sweep).sha256, hashlib.sha256(b"old").hexdigest())
+        for name in names[:2]:
+            os.utime(name, (1, 1))
+        self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 2)
+        self.assertEqual(os.listdir(pdfs), ["talk.mp3"])
+
+    def test_the_sweep_of_a_lock_leaves_the_lock_of_a_new_request(self):
+        backend, part = self.make_backend(), "a" * 64
+        backend.append_partial(part, 0, b"old", _MINE)
+        lock = os.path.join(self.root, "pdfs", f".prks-write-part-{part}-lock.tmp")
+        with open(lock, "w"):
+            pass
+        os.utime(lock, (1, 1))
+        removed, new = os.remove, []
+
+        def remove(path):
+            """A new request comes as soon as the lock is gone."""
+            removed(path)
+            if path == lock and not new:
+                new.append(backend._alone(part))
+                new[0].__enter__()
+
+        with patch("backend.storage.objects.os.remove", remove):
+            self.assertEqual(backend.remove_stale_temporaries(NAMESPACE_ASSET_OBJECTS, older_than=1000, limit=9), 1)
+        self.assertTrue(backend.partial_busy(part))
+        new[0].__exit__(None, None, None)
+
+    def test_a_partial_write_follows_no_link(self):
+        backend, part = self.make_backend(), "a" * 64
+        backend.append_partial(part, 0, b"one ", _MINE)
+        outside = os.path.join(self.root, "outside")
+        for name in ("data", "state", "next"):
+            with self.subTest(name=name):
+                backend.append_partial(part, 0, b"one ", _MINE)
+                with open(outside, "w") as handle:
+                    handle.write(f"4 {_MINE}")
+                path = os.path.join(self.root, "pdfs", f".prks-write-part-{part}-{name}.tmp")
+                if os.path.lexists(path):
+                    os.remove(path)
+                os.symlink(outside, path)
+                if name == "next":
+                    self.assertEqual(backend.append_partial(part, 4, b"two", _MINE), 7)
+                else:
+                    self.assertEqual(backend.partial_state(part), (0, ""))
+                    with self.assertRaises(PartialGone):
+                        backend.append_partial(part, 4, b"two", _MINE)
+                    self.assertEqual(backend.append_partial(part, 0, b"new", _MINE), 3)
+                with open(outside) as handle:
+                    self.assertEqual(handle.read(), f"4 {_MINE}")
+
+    def test_a_partial_write_starts_again_or_is_dropped(self):
+        backend, part = self.make_backend(), "b" * 64
+        backend.append_partial(part, 0, b"old bytes", _MINE)
+        self.assertEqual(backend.append_partial(part, 0, b"new", _MINE), 3)
+        self.assertEqual(backend.partial_state(part)[0], 3)
+        backend.drop_partial(part, _MINE)
+        self.assertEqual(backend.partial_state(part)[0], 0)
+        self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), [])
+        with self.assertRaises(ValueError):
+            backend.partial_state("../" + "b" * 61)
+
+    def test_a_killed_request_leaves_the_durable_bytes_of_a_partial_write(self):
+        backend, part = self.make_backend(), "c" * 64
+        backend.append_partial(part, 0, b"one ", _MINE)
+        killed = """
+import os, sys
+from backend.storage import objects
+objects.fsync_open_file = lambda _fd: os._exit(9)
+objects.LocalFilesystemStorage(sys.argv[1]).append_partial(sys.argv[2], 4, b"a longer part", "1" * 32)
+"""
+        self.assertEqual(subprocess.run([sys.executable, "-c", killed, self.root, part], cwd=_PROJECT_DIR).returncode, 9)
+        self.assertEqual((backend.partial_state(part)[0], backend.partial_busy(part)), (4, False))
+        self.assertEqual(backend.append_partial(part, 4, b"two", _MINE), 7)
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).sha256, hashlib.sha256(b"one two").hexdigest())
+        backend.drop_partial(part, _MINE)
+        self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), ["talk.mp3"])
+
+    def test_a_partial_write_belongs_to_one_generation(self):
+        backend, part, key = self.make_backend(), "d" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"one ", _MINE)
+        # Another file of the same name starts again and has as many bytes.
+        backend.append_partial(part, 0, b"ONE ", _THEIRS)
+        for refused in (lambda: backend.append_partial(part, 4, b"two", _MINE),
+                        lambda: backend.put_partial(key, part, 4, _MINE, lambda _handle: None)):
+            with self.assertRaises(PartialGone):
+                refused()
+        backend.drop_partial(part, _MINE)
+        self.assertEqual(backend.partial_sum(part), (4, _THEIRS, zlib.crc32(b"ONE ")))
+        self.assertEqual(backend.append_partial(part, 4, b"TWO", _MINE, takes=_THEIRS), 7)
+        with self.assertRaises(PartialGone):
+            backend.append_partial(part, 7, b"x", _THEIRS)
+        backend.put_partial(key, part, 7, _MINE, lambda _handle: None)
+        with backend.open_read(key) as handle:
+            self.assertEqual(handle.read(), b"ONE TWO")
+
+    def test_a_complete_partial_write_stays_when_the_disk_has_no_room_for_its_name(self):
+        backend, part, key = self.make_backend(), "e" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"one two", _MINE)
+        full = OSError(errno.ENOSPC, "full")
+        with patch("backend.storage.objects.os.link", side_effect=full), self.assertRaises(StorageFull):
+            backend.put_partial(key, part, 7, _MINE, lambda _handle: None)
+        self.assertEqual((backend.partial_state(part), backend.stat(key)), ((7, _MINE), None))
+        self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).size, 7)
+
+    def test_a_complete_partial_write_stays_when_its_first_bytes_cannot_be_read(self):
+        backend, part, key = self.make_backend(), "e" * 64, StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        backend.append_partial(part, 0, b"one two", _MINE)
+        with self.assertRaises(OSError):
+            backend.put_partial(key, part, 7, _MINE, Mock(side_effect=OSError(errno.EIO, "bad disk")))
+        self.assertEqual((backend.partial_state(part), backend.stat(key)), ((7, _MINE), None))
+        self.assertEqual(backend.put_partial(key, part, 7, _MINE, lambda _handle: None).size, 7)
+
+    def test_a_part_does_not_look_at_the_other_files(self):
+        backend, part = self.make_backend(), "f" * 64
+        backend.append_partial(part, 0, b"one ", _MINE)
+        with patch("backend.storage.objects.os.scandir", side_effect=AssertionError("reads the directory")), \
+                patch("backend.storage.objects.os.listdir", side_effect=AssertionError("reads the directory")):
+            self.assertEqual(backend.append_partial(part, 4, b"two", _MINE), 7)
+            self.assertEqual((backend.partial_state(part), backend.partial_busy(part)), ((7, _MINE), False))
+            backend.put_partial(StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3"), part, 7, _MINE, lambda _handle: None)
+
+    def test_a_full_disk_is_told_and_leaves_nothing(self):
+        backend, key = self.make_backend(), StorageKey(NAMESPACE_ASSET_OBJECTS, "full.pdf")
+
+        def write(_sink):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with self.assertRaises(StorageFull):
+            backend.put_new(key, write)
+        self.assertEqual((backend.stat(key), os.listdir(os.path.join(self.root, "pdfs"))), (None, []))
 
     def test_a_delete_is_done_only_when_the_directory_is_synchronized(self):
         self.assertTrue(self.backend.delete(self.key), "no directory yet")
@@ -421,6 +640,8 @@ class TestLocalSpecifics(LocalStorageTestCase):
         info = self.backend.put_new(self.key, _writer(b"abc"))
         st = os.lstat(os.path.join(self.root, "pdfs", self.key.name))
         self.assertEqual(info.version, f"{st.st_mtime_ns}:{st.st_size}:{st.st_ino}")
+
+_MINE, _THEIRS = "1" * 32, "2" * 32
 
 
 if __name__ == "__main__":

@@ -169,6 +169,13 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", READ, "GET", "/api/publishers"),
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
+    Row("file_uploads", EDIT, "GET", "/api/storage-space"),
+    Row("file_uploads", ADMIN, "GET", "/api/storage-use"),
+    Row("file_uploads", EDIT, "GET", "/api/file-uploads/matrix-{unique}"),
+    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}?generation=" + "1" * 32),
+    # Nothing was sent, so nobody can finish it.
+    Row("file_uploads", EDIT, "POST", "/api/file-uploads/matrix-{unique}/finish",
+        {"size": 5000, "media_type": "application/pdf"}, allowed=(400,)),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
     Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.
