@@ -191,6 +191,17 @@ describe('openSection', () => {
     expect([...read.places]).toEqual([...section.places])
   })
 
+  it('gives the brackets and commas of a formula with its words', async () => {
+    const formula = (inner: string) => `<math xmlns="http://www.w3.org/1998/Math/MathML">${inner}</math>`
+    const { section } = await sectionOf(`<p>So ${formula('<mi>f</mi><mfenced><mi>x</mi><mfenced open="[" close="]"><mi>y</mi><mi>z</mi></mfenced></mfenced>')}</p><p>${formula('<mfenced><mi>a</mi></mfenced>')} ends</p>`)
+    const quote = (words: string) => {
+      const start = section.text.indexOf(words[0]!)
+      return readable(section, start, section.text.indexOf(words.at(-1)!) + 1)
+    }
+    expect(readable(section, 0, section.text.length)).toBe('So f(x,[y,z])\n\n(a) ends')
+    expect(['fz', 'x', 'y', 'xy', 'yz'].map(quote)).toEqual(['f(x,[y,z])', 'x', 'y', 'x,y', '[y,z]'])
+  })
+
   it('gives words as a person reads them', async () => {
     const { section } = await sectionOf('<p>One\n   two</p>\n<p>three</p>')
     expect(readable(section, 0, section.text.length)).toBe('One two\n\nthree')
