@@ -116,7 +116,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         after = self.snapshot()
         self.assertEqual(self.sql("SELECT cardinality(links) AS n FROM derived.free_notes"), [{"n": 2}])
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
-                    "prks.time_marks")
+                    "prks.time_marks", "prks.transcripts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
                     "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}

@@ -91,7 +91,7 @@ class TextTestCase(SearchTestCase):
         return int(self.scalar("SELECT count(*) FROM derived.asset_text"))
 
     def found(self, query: str) -> list[str]:
-        return self.command(lambda scope: search_text.pdf_text_work_ids(scope, query))
+        return self.command(lambda scope: list(search_text.file_text_matches(scope, query)))
 
     def queued(self) -> list[str]:
         rows = self.sql("SELECT payload->>'asset_id' AS asset_id FROM prks.jobs"

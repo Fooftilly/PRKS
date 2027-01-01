@@ -1,6 +1,6 @@
 import { ExpectedPlaces } from '../../route-surface/expected-places'
 import { expectPlaceInFile } from '../places/open'
-import type { FoundPlace } from '../search/found-place'
+import { FOUND_FIELDS, type FoundPlace } from '../search/found-place'
 import type { NoteEditor } from '../work/note-find'
 
 /** A link in a note that the note shows when its file opens. */
@@ -18,7 +18,9 @@ export interface NotePlace {
 const HIT = 'notes-find-hit'
 
 const notePlaces = new ExpectedPlaces<NotePlace>()
-const foundPlaces = { pdf: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>() }
+const foundPlaces = {
+  pdf: new ExpectedPlaces<FoundPlace>(), transcript: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
+}
 
 const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
 
@@ -35,7 +37,7 @@ export function expectPlaceOfLink(link: HTMLElement, tabId?: string | null, wait
   notePlaces.followed(readPlace(link.dataset.prksNotePlace) as NotePlace | null, tabId, waits)
   expectPlaceInFile(link, tabId, waits)
   const found = readPlace(link.closest<HTMLElement>('[data-prks-found]')?.dataset.prksFound) as FoundPlace | null
-  for (const field of ['pdf', 'notes'] as const) {
+  for (const field of FOUND_FIELDS) {
     foundPlaces[field].followed(found?.field === field ? found : null, tabId, waits)
   }
 }
@@ -43,6 +45,11 @@ export function expectPlaceOfLink(link: HTMLElement, tabId?: string | null, wait
 /** The texts that the search found in the PDF of the file that opens in this tab. */
 export function takeFoundInPdf(workId: string, tabId: string): readonly string[] | null {
   return foundPlaces.pdf.take(workId, tabId)?.texts ?? null
+}
+
+/** The same for the transcript of a recording. */
+export function takeFoundInTranscript(workId: string, tabId: string): readonly string[] | null {
+  return foundPlaces.transcript.take(workId, tabId)?.texts ?? null
 }
 
 /** Where the marker stands now: the one nearest to its old place, since the note can have changed. */

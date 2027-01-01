@@ -554,6 +554,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/transcripts/{transcript_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                transcript_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read what is said in a recording */
+        get: operations["readTranscript"];
+        /**
+         * Add or replace a transcript of a recording
+         * @description The client reads the subtitle or text file and names the id, so a request whose answer was lost can be sent again. The text comes into the search a moment later.
+         */
+        put: operations["putTranscript"];
+        post?: never;
+        /** Delete a transcript of a recording; deleting it again changes nothing */
+        delete: operations["deleteTranscript"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups": {
         parameters: {
             query?: never;
@@ -10082,7 +10107,7 @@ export interface components {
             byte_size: number;
             /**
              * Changed
-             * @description When the measures or the marks changed last. 0 before the first change.
+             * @description When the measures, the marks or the transcripts changed last. 0 before the first change.
              */
             changed: number;
             /** Content Type */
@@ -10103,6 +10128,11 @@ export interface components {
              */
             marks: components["schemas"]["TimeMark"][];
             /**
+             * Transcripts
+             * @description The first added comes first.
+             */
+            transcripts: components["schemas"]["TranscriptName"][];
+            /**
              * Url
              * @description Where its bytes are, with `Range` support. It changes with the bytes.
              */
@@ -10121,7 +10151,7 @@ export interface components {
         RecordingState: {
             /**
              * Changed
-             * @description When the measures or the marks changed last. 0 before the first change.
+             * @description When the measures, the marks or the transcripts changed last. 0 before the first change.
              */
             changed: number;
             /**
@@ -10134,6 +10164,11 @@ export interface components {
              * @description In the order of their times.
              */
             marks: components["schemas"]["TimeMark"][];
+            /**
+             * Transcripts
+             * @description The first added comes first.
+             */
+            transcripts: components["schemas"]["TranscriptName"][];
         };
         RecoveryCodes: {
             /**
@@ -10446,10 +10481,10 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "copy_place";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "copy_place";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``.
              */
             text: string | null;
         };
@@ -11346,6 +11381,73 @@ export interface components {
             /**
              * Revision
              * @description The revision that the client changed; null for a new mark.
+             * @default null
+             */
+            revision?: number | null;
+        };
+        Transcript: {
+            /**
+             * Cues
+             * @description In the order of their times.
+             */
+            cues: components["schemas"]["TranscriptCue"][];
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @description The name of the added file, which can end in a language: `talk.sr.vtt`.
+             */
+            name: string;
+            /** Revision */
+            revision: number;
+        };
+        /** @description Not kept. ``recording`` has the transcripts as they are after ``TRANSCRIPT_CHANGED``, and is null otherwise. */
+        TranscriptConflict: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "TRANSCRIPT_CHANGED" | "TOO_MANY_TRANSCRIPTS";
+            /** Error */
+            error: string;
+            recording: components["schemas"]["RecordingState"] | null;
+        };
+        /** @description What is said in one part of a recording. */
+        TranscriptCue: {
+            /**
+             * At Ms
+             * @description Null where the added file has no time.
+             * @default null
+             */
+            at_ms?: number | null;
+            /**
+             * End Ms
+             * @default null
+             */
+            end_ms?: number | null;
+            /** Text */
+            text: string;
+        };
+        /** @description A transcript of a recording without its text. */
+        TranscriptName: {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @description The name of the added file, which can end in a language: `talk.sr.vtt`.
+             */
+            name: string;
+            /** Revision */
+            revision: number;
+        };
+        TranscriptRequest: {
+            /** Cues */
+            cues: components["schemas"]["TranscriptCue"][];
+            /** Name */
+            name: string;
+            /**
+             * Revision
+             * @description The revision to replace; null for a new transcript.
              * @default null
              */
             revision?: number | null;
@@ -12829,6 +12931,11 @@ export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type TimeMark = components['schemas']['TimeMark'];
 export type TimeMarkConflict = components['schemas']['TimeMarkConflict'];
 export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
+export type Transcript = components['schemas']['Transcript'];
+export type TranscriptConflict = components['schemas']['TranscriptConflict'];
+export type TranscriptCue = components['schemas']['TranscriptCue'];
+export type TranscriptName = components['schemas']['TranscriptName'];
+export type TranscriptRequest = components['schemas']['TranscriptRequest'];
 export type Verdict = components['schemas']['Verdict'];
 export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
 export type VideoDetailsResult = components['schemas']['VideoDetailsResult'];
@@ -15044,6 +15151,163 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    readTranscript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                transcript_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transcript. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The file has no such transcript. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    putTranscript: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                transcript_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscriptRequest"];
+            };
+        };
+        responses: {
+            /** @description Kept. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingState"];
+                };
+            };
+            /** @description A bad id, name, time or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another write came first (`TRANSCRIPT_CHANGED`), or the recording has too many transcripts (`TOO_MANY_TRANSCRIPTS`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteTranscript: {
+        parameters: {
+            query: {
+                /** @description The revision that the client shows. */
+                revision: string;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                transcript_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingState"];
+                };
+            };
+            /** @description A bad revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The transcript was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

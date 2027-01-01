@@ -234,7 +234,7 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
     if clause.kind == "year":
         return _years(scope, clause.value)
     if clause.kind == "pdf":
-        return set(text.pdf_text_work_ids(scope, clause.value, limit=None))
+        return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file",)))
     if clause.kind in ("status", "type"):
         names = named(STATUS_NAMES if clause.kind == "status" else TYPE_NAMES, clause.value)
         rows = scope.execute(_STATUS_SQL if clause.kind == "status" else _TYPE_SQL, {"names": names})

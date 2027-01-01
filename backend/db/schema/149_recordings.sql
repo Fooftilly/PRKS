@@ -32,3 +32,22 @@ CREATE TABLE prks.time_marks (
     REFERENCES prks.assets (library_id, id) ON DELETE CASCADE
 );
 CREATE INDEX time_marks_asset ON prks.time_marks (library_id, asset_id, at_ms);
+
+-- What is said in one file, as the user added it from an `.srt`, `.vtt` or text
+-- file: `[{"at_ms", "end_ms", "text"}]` in the order of the times, which are null
+-- where the file has none. `derived.asset_text` holds its text for search.
+-- `backend/domain/works/transcripts.py` owns this table.
+CREATE TABLE prks.transcripts (
+  library_id text        NOT NULL,
+  id         text        PRIMARY KEY CHECK (id ~ '^TR-[0-9A-F]{32}$'),
+  asset_id   text        NOT NULL,
+  -- The name of the added file. Its end can name the language: `talk.sr.vtt`.
+  name       text        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 255 AND name = btrim(name) AND name !~ '[\x01-\x1f\x7f]'),
+  cues       jsonb       NOT NULL CHECK (jsonb_typeof(cues) = 'array' AND jsonb_array_length(cues) BETWEEN 1 AND 20000),
+  revision   bigint      NOT NULL DEFAULT 1 CHECK (revision > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT transcripts_asset_fkey FOREIGN KEY (library_id, asset_id)
+    REFERENCES prks.assets (library_id, id) ON DELETE CASCADE
+);
+CREATE INDEX transcripts_asset ON prks.transcripts (library_id, asset_id, created_at);

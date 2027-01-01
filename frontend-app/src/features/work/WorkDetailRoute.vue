@@ -14,6 +14,8 @@ const props = defineProps<{
   surface: WorkMainSurfaceModel | null
   /** The place that a followed link names, for a video or a recording. */
   place?: SourcePlace | null
+  /** The texts that the search found in the transcript of a recording. */
+  found?: readonly string[] | null
 }>()
 if (props.owner) provide(detailEditOwnerKey, props.owner)
 </script>
@@ -41,5 +43,6 @@ if (props.owner) provide(detailEditOwnerKey, props.owner)
     :paper="surface.paper"
     :web-page="surface.webPage"
     :place="place"
+    :found="found"
   />
 </template>

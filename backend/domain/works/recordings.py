@@ -33,6 +33,11 @@ _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 _KNOWN_SQL: LiteralString = """
 SELECT duration_ms, (extract(epoch FROM changed_at) * 1000000)::bigint AS changed FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
+_TRANSCRIPTS_SQL: LiteralString = """
+SELECT id, name, revision FROM prks.transcripts
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+ORDER BY created_at, id COLLATE "C"
+"""
 _BARS_SQL: LiteralString = """
 SELECT bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
@@ -127,7 +132,8 @@ def _whole(value: Any, name: str, least: int, most: int) -> int:
     return value
 
 
-def _hold(scope: LibraryScope, asset_id: str) -> str:
+def hold(scope: LibraryScope, asset_id: str) -> str:
+    """Lock the Work of a sound file for a change of what belongs to the file; its id."""
     row = scope.execute(_LOCK_WORK_SQL, {"asset_id": asset_id}).fetchone()
     if row is None:
         raise NoSuchRecording
@@ -136,17 +142,19 @@ def _hold(scope: LibraryScope, asset_id: str) -> str:
 
 def state(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
     """What can change of a recording. Every write answers all of it: a page then shows the newest answer, and never
-    puts one mark of an older answer into it."""
+    puts one mark or transcript of an older answer into it."""
     asset = {"asset_id": asset_id}
     known = scope.execute(_KNOWN_SQL, asset).fetchone()
     return {
         "changed": known["changed"] if known else 0,
         "duration_ms": known["duration_ms"] if known else None,
         "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
+        "transcripts": [dict(row) for row in scope.execute(_TRANSCRIPTS_SQL, asset)],
     }
 
 
-def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> dict[str, Any]:
+def changed(scope: LibraryScope, work_id: str, asset_id: str) -> dict[str, Any]:
+    """:func:`state` after a change, while :func:`hold` holds the Work."""
     scope.execute(_CHANGED_SQL, {"asset_id": asset_id})
     revisions.touch_works(scope, [work_id])
     return state(scope, asset_id)
@@ -160,12 +168,12 @@ def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, 
     shape = None if bars is None else bytes(_whole(bar, "A bar", 0, 255) for bar in bars)
 
     def run(scope: LibraryScope) -> dict[str, Any]:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         now = state(scope, asset_id)
         if now["duration_ms"] == length and (shape is None or _bars(scope, asset_id) == shape):
             return now
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
-        return _changed(scope, work_id, asset_id)
+        return changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
@@ -189,7 +197,7 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
     base = None if revision is None else _whole(revision, "revision", 1, 2**53)
 
     def run(scope: LibraryScope) -> dict[str, Any]:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is not None and (now["at_ms"], now["name"]) == (values["at_ms"], values["name"]):
             return state(scope, asset_id)
@@ -203,7 +211,7 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
                 raise TooManyMarks
             # Another file has a mark with this id.
             raise MarkChanged(state(scope, asset_id))
-        return _changed(scope, work_id, asset_id)
+        return changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
@@ -212,7 +220,7 @@ def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, 
     """Delete the mark that is at ``revision``; one that is gone already changes nothing. The answer is :func:`state`."""
 
     def run(scope: LibraryScope) -> dict[str, Any]:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         values = {"asset_id": asset_id, "mark_id": mark_id}
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is None:
@@ -220,6 +228,6 @@ def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, 
         if now["revision"] != revision:
             raise MarkChanged(state(scope, asset_id))
         scope.execute(_DELETE_MARK_SQL, values)
-        return _changed(scope, work_id, asset_id)
+        return changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)

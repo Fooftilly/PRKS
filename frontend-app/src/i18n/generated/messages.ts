@@ -3004,6 +3004,7 @@ export interface MessageParams {
   'search.match.subtitle': never
   'search.match.summary': never
   'search.match.tag': never
+  'search.match.transcript': never
   'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
@@ -4079,6 +4080,34 @@ export interface MessageParams {
   'sound.speed': never
   'sound.stop': never
   'sound.time': never
+  'sound.transcript.add': never
+  'sound.transcript.addAnother': never
+  'sound.transcript.addApart': never
+  'sound.transcript.badLetters': never
+  'sound.transcript.changed': never
+  'sound.transcript.choose': never
+  'sound.transcript.count': { count: number }
+  'sound.transcript.delete': never
+  'sound.transcript.deleted': { name: string | number }
+  'sound.transcript.discard': never
+  'sound.transcript.discardFile': never
+  'sound.transcript.empty': never
+  'sound.transcript.find': never
+  'sound.transcript.gone': never
+  'sound.transcript.loading': never
+  'sound.transcript.noHit': never
+  'sound.transcript.none': never
+  'sound.transcript.notAllRead': never
+  'sound.transcript.notDeleted': never
+  'sound.transcript.notRead': never
+  'sound.transcript.notSaved': never
+  'sound.transcript.playFrom': { time: string | number }
+  'sound.transcript.replace': never
+  'sound.transcript.saving': never
+  'sound.transcript.title': never
+  'sound.transcript.tooLong': never
+  'sound.transcript.waits': { name: string | number }
+  'sound.transcript.wrongKind': never
   'sound.unnamed': never
   'sound.unplayable': never
   'sound.unplayableText': { format: string | number }

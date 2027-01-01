@@ -377,6 +377,13 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@recording.asset", "mark_id": "@recording"}, body={"at_ms": 9, "name": "", "revision": 1}),
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": Case(
         path={"asset_id": "@recording.asset", "mark_id": "@recording"}, query={"revision": "1"}),
+    "GET /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, shows="@recording.name"),
+    "PUT /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"},
+        body={"name": "talk.vtt", "cues": [{"at_ms": 9, "text": "Other"}], "revision": 1}),
+    "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, query={"revision": "1"}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
         {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
     # A key counts once, so the control after a crossed change does not list its record.
@@ -778,6 +785,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, None)},
+    "GET /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Transcript not found"), "path.transcript_id": (404, "Transcript not found")},
+    "PUT /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (409, "TRANSCRIPT_CHANGED")},
+    "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, None)},
     "PUT /api/activity": {
         "body.user_id": (409, "Another account did this."),
         **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.recent_activity"}))
@@ -1226,7 +1239,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             made["id"] = self.upload_pdf(_SOUND + made["name"].encode(), "talk.mp3", "audio/mpeg")["id"]
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
-        """The mark of a new Work's sound file."""
+        """The mark of a new Work's sound file, which also has a transcript."""
         with self.on(side):
             work = self.create_pdf_work(made["name"], "", "talk.mp3", data=_SOUND + made["name"].encode(),
                                         content_type="audio/mpeg")["id"]
@@ -1234,6 +1247,9 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["id"] = generate("MK")
         self.ok(side, "PUT", f"/api/assets/{made['asset']}/marks/{made['id']}",
                 {"at_ms": 5, "name": made["name"], "revision": None})
+        made["transcript"] = generate("TR")
+        self.ok(side, "PUT", f"/api/assets/{made['asset']}/transcripts/{made['transcript']}",
+                {"name": "talk.srt", "cues": [{"at_ms": 5, "text": made["name"]}], "revision": None})
 
     def _make_cursor(self, side: str, made: dict[str, Any]) -> None:
         self.make(side, "item")

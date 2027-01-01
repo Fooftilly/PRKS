@@ -25,7 +25,7 @@ const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 1
 let time = 0
 /** The marks that the server holds. */
 let held: TimeMark[] = []
-const state = () => ({ changed: ++time, duration_ms: 3_012_000, marks: held })
+const state = () => ({ changed: ++time, duration_ms: 3_012_000, marks: held, transcripts: [] })
 function kept(over: Partial<TimeMark>) {
   const one = mark(over)
   held = [...held.filter(({ id }) => id !== one.id), one].sort((a, b) => a.at_ms - b.at_ms)
@@ -71,7 +71,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
-    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], changed: 0, ...over,
+    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], transcripts: [], changed: 0, ...over,
   } })!
   held = [...sound.recording.marks]
   return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })

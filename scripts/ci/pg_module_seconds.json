@@ -162,6 +162,7 @@
   "tests.pg.test_testing_guard": 3.9,
   "tests.pg.test_testing_reset": 20.6,
   "tests.pg.test_text_identity": 0.4,
+  "tests.pg.test_transcripts": 8.0,
   "tests.pg.test_web_setup": 13.7,
   "tests.pg.test_web_start": 7.4,
   "tests.pg.test_work_delete_contract": 6.8,
