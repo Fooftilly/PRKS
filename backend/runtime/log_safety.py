@@ -94,6 +94,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/recent",
         "/api/recently-added",
         "/api/search",
+        "/api/search/notes",
         "/api/tags",
         "/api/tags/merge",
         "/api/publishers",

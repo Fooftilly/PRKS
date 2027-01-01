@@ -28,6 +28,7 @@ NAMES = {
     "j": "journal", "journal": "journal",
     "t": "tag", "tag": "tag",
     "n": "notes", "notes": "notes",
+    "h": "highlights", "highlights": "highlights",
     "pdf": "pdf",
     "s": "status", "status": "status",
     "type": "type",
@@ -146,7 +147,7 @@ def named(names: dict[str, tuple[str, ...]], value: str) -> list[str]:
 # -- the Works of a clause --------------------------------------------------------------
 
 # Every word and phrase of a clause, as `queries` compares one with a field.
-_PART: LiteralString = r"""
+PART: LiteralString = r"""
 WITH part AS MATERIALIZED (
   SELECT ARRAY['%%' || prks.like_escape(prks.search_token(t)) || '%%',
                '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%',
@@ -161,7 +162,7 @@ WITH part AS MATERIALIZED (
 """
 # The folded text of derived.work_search decides first: folding a field again
 # is only for the few Works that hold the word anywhere.
-_AUTHOR_SQL: LiteralString = _PART + """
+_AUTHOR_SQL: LiteralString = PART + """
 SELECT w.id AS work_id
 FROM prks.works w
 JOIN derived.work_search s ON s.library_id = w.library_id AND s.work_id = w.id
@@ -172,7 +173,7 @@ WHERE w.library_id = %(library_id)s
          ELSE s.phrases LIKE ANY (part.phrase) AND prks.search_holds(
            concat_ws(E'\n', s.people_norm, prks.search_spellings(w.author_text)), NULL, NULL, part.phrase) END) FROM part)
 """
-_JOURNAL_SQL: LiteralString = _PART + """
+_JOURNAL_SQL: LiteralString = PART + """
 SELECT w.id AS work_id
 FROM prks.works w
 JOIN derived.work_search s ON s.library_id = w.library_id AND s.work_id = w.id
@@ -183,7 +184,7 @@ WHERE w.library_id = %(library_id)s AND m.journal <> ''
                        AND prks.search_holds(prks.search_spellings(m.journal), part.needle, part.tq, part.phrase)) FROM part)
 """
 # One name of the Tag, its own or an alias, holds the whole clause.
-_TAG_SQL: LiteralString = _PART + """
+_TAG_SQL: LiteralString = PART + """
 SELECT DISTINCT wt.work_id
 FROM (
   SELECT t.id, t.name FROM prks.tags t WHERE t.library_id = %(library_id)s
@@ -193,7 +194,7 @@ FROM (
 JOIN prks.work_tags wt ON wt.library_id = %(library_id)s AND wt.tag_id = label.id
 WHERE (SELECT bool_and(prks.search_holds(prks.search_spellings(label.name), part.needle, part.tq, part.phrase)) FROM part)
 """
-_NOTES_SQL: LiteralString = _PART + """
+_NOTES_SQL: LiteralString = PART + """
 SELECT n.work_id
 FROM prks.work_notes n
 JOIN derived.work_search s ON s.library_id = n.library_id AND s.work_id = n.work_id
@@ -264,6 +265,10 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
         return _years(scope, clause.value)
     if clause.kind == "pdf":
         return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file", "book_file", "text_file")))
+    if clause.kind == "highlights":
+        from backend.domain.annotations import highlights
+
+        return highlights.work_ids_with(scope, clause.value)
     if clause.kind in _BY_NAME:
         names, sql = _BY_NAME[clause.kind]
         rows = scope.execute(sql, {"names": named(names, clause.value)})
@@ -273,10 +278,15 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
     return {str(row["work_id"]) for row in rows}
 
 
-def work_ids(scope: LibraryScope, clauses: list[Clause]) -> set[str]:
-    """The Works that hold every clause; ``clauses`` is not empty."""
+def check_number(clauses: list[Clause]) -> None:
+    """Raises :class:`~backend.domain.search.queries.QueryRefused` for more clauses than a search can have."""
     if len(clauses) > MAX_CLAUSES:
         raise queries.QueryRefused(f"The search has more than {MAX_CLAUSES} limits.", "QUERY_TOO_COMPLEX")
+
+
+def work_ids(scope: LibraryScope, clauses: list[Clause]) -> set[str]:
+    """The Works that hold every clause; ``clauses`` is not empty."""
+    check_number(clauses)
     groups: dict[str, set[str]] = {}
     for at, clause in enumerate(clauses):
         group = clause.kind if clause.kind in SINGLE else str(at)

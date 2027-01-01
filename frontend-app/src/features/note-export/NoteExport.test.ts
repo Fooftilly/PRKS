@@ -47,7 +47,7 @@ it('says that citations need a connection, and saves nothing', async () => {
 
 it('saves no empty note', async () => {
   const panel = await open('  ')
-  expect(panel.text()).toContain('The note is empty.')
+  expect(panel.text()).toContain('There is no text yet.')
   expect(checkNote).not.toHaveBeenCalled()
 })
 

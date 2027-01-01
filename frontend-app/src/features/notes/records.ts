@@ -330,6 +330,17 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
   return { note, title: computed(() => shown.value.title), text: computed(() => shown.value.text) }
 }
 
+export interface NoteText {
+  readonly name: string
+  readonly text: string
+}
+
+/** The name and the text that a Note has now, with the changes that wait on this device; null when there is none. */
+export async function readNoteText(noteId: string, signal?: AbortSignal): Promise<NoteText | null> {
+  const read = await readNoteForPage(noteId, signal)
+  return read && { name: read.name, text: effectiveFields(read.note).text }
+}
+
 /** Reads one Note for its page; null when there is none. */
 export async function readNoteForPage(
   noteId: string, signal?: AbortSignal, client: QueryClient = prksQueryClient(),
