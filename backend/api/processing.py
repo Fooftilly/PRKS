@@ -94,6 +94,7 @@ _MESSAGES = {
     "WORK_NOT_FOUND": "That file no longer exists.",
     "WORK_HAS_FILE": "That file has a source already.",
     "WORK_PAGES_FULL": "A source has room for 2,000 pictures.",
+    "PROCESSING_PAGE_CHANGED": "Somebody worked on one of these pictures in Files for Processing. Import it there.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
     "PROCESSING_NOT_THE_VIDEO": "The upload is not the kind of video that it was sent as.",
@@ -436,7 +437,7 @@ def import_one(req: Request) -> Response:
         tuple(wanted.tag_ids), tuple(
             imports.NewPerson(one.first_name.strip(), one.last_name.strip(), tuple(
                 imports.NewCredit(credit.position, credit.role_type, credit.credit_name) for credit in one.credits))
-            for one in wanted.new_people), wanted.work_id, tuple(wanted.page_item_ids))
+            for one in wanted.new_people), wanted.work_id, tuple((one.id, one.revision) for one in wanted.page_items))
     library = _library(req)
     try:
         if (origin := wanted.saved_from) is not None:
@@ -603,7 +604,7 @@ ROUTES = (
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
                        "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
                        "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that "
-                       "another Work got (PROCESSING_ITEM_IMPORTED), a "
+                       "another Work got (PROCESSING_ITEM_IMPORTED), a further page that was edited (PROCESSING_PAGE_CHANGED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
                        "(PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside "
                        "source (PROCESSING_NOT_A_PDF).")},
