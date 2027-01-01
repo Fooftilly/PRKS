@@ -2533,6 +2533,7 @@ export interface MessageParams {
   'pictures.tour.stepGone': never
   'pictures.tour.stepOf': { count: string | number; step: string | number }
   'pictures.tour.stepTitle': never
+  'pictures.tour.stepUnclear': never
   'pictures.tour.steps': { count: number }
   'pictures.tour.takeView': never
   'pictures.tour.title': never

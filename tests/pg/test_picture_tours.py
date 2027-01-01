@@ -97,7 +97,7 @@ class TourTests(PicturesTestCase):
         other = self.add(RED)
         [theirs] = [page["asset_id"] for page in self.pages(other)]
         for draft in ([None], [{}], [self.step(theirs)], [{**ok, "box": [0, 0, 1]}], [{**ok, "box": [0, 0, 1, 1.1]}],
-                      [{**ok, "box": [0, 0, True, 1]}], [{**ok, "box": [0.5, 0, 0.5, 1]}], [{**ok, "title": "a" * 201}],
+                      [{**ok, "box": [0, 0, True, 1]}], [{**ok, "box": [0, 0, 1, 10**400]}], [{**ok, "box": [0.5, 0, 0.5, 1]}], [{**ok, "title": "a" * 201}],
                       [{**ok, "note": "a" * 2001}], [{**ok, "note": None}], [{**ok, "note": "a\x00"}],
                       [ok] * (picture_tours.STEPS_MAX + 1)):
             with self.subTest(draft=str(draft)[:80]):

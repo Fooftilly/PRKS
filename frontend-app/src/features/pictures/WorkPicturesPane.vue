@@ -90,7 +90,7 @@ function open(id: string): void {
 }
 function turnTo(id: string): void {
   if (closed || id === current.value) return
-  wanted = null
+  dropView()
   current.value = id
   matrix.value = null
   stood = at.value
@@ -224,6 +224,12 @@ const panel = ref(written.value)
 const panelId = newDomId()
 /** The part that a picture shows as soon as it stands in the pane. */
 let wanted: { readonly on: string; readonly box: Box; readonly fills: boolean } | null = null
+/** Counts the parts of a page that were asked for, so that an older one never comes after a newer one. */
+let viewsAsked = 0
+function dropView(): void {
+  wanted = null
+  viewsAsked += 1
+}
 /** Where the library found the words. */
 const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
@@ -271,14 +277,16 @@ function placed(next: Matrix): void {
   if (!wanted) return
   const { on, box, fills } = wanted
   wanted = null
+  const mine = viewsAsked
   // The viewer is still at work on the picture that it opened.
   requestAnimationFrame(() => {
-    if (current.value !== on) return
+    if (current.value !== on || mine !== viewsAsked) return
     if (fills) view.value?.fill(box, true)
     else view.value?.show(box)
   })
 }
 function showBox(box: Box): void {
+  dropView()
   if (matrix.value) view.value?.show(box)
   else wanted = { on: current.value, box, fills: false }
 }
@@ -341,6 +349,7 @@ function showStep({ steps }: PictureTour, at: number): void {
   foundBox.value = null
   const [left, top, right, bottom] = box as [number, number, number, number]
   const part = { left, top, right, bottom }
+  dropView()
   if (matrix.value) view.value?.fill(part)
   else wanted = { on: current.value, box: part, fills: true }
 }
@@ -355,7 +364,7 @@ const run = ref(0)
 function startTour(tour: PictureTour): void {
   if (!tour.steps.length) {
     endTour()
-    wanted = null
+    dropView()
     tours.opened.value = tour.id
     panel.value = true
     return
@@ -387,6 +396,7 @@ function endTour(): void {
   const now = tours.running.value
   if (!now) return
   tours.running.value = null
+  dropView()
   if (hidPanel) panel.value = true
   hidPanel = false
 }

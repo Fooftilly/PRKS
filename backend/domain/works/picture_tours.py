@@ -10,7 +10,6 @@ its text; a new step needs a page that the source has.
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -93,7 +92,7 @@ def _step(value: object) -> dict[str, Any]:
     if not isinstance(asset_id, str):
         raise Invalid("A step names its page with asset_id.")
     if not isinstance(box, list) or len(box) != 4 or any(
-            isinstance(one, bool) or not isinstance(one, (int, float)) or not math.isfinite(one) or not 0 <= one <= 1 for one in box):
+            isinstance(one, bool) or not isinstance(one, (int, float)) or not 0 <= one <= 1 for one in box):
         raise Invalid("box must be four numbers from 0 to 1.")
     left, top, right, bottom = (round(float(one), _DIGITS) for one in box)
     if left >= right or top >= bottom:

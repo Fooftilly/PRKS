@@ -206,6 +206,7 @@
     "discard": "The changes to the tour will be discarded.",
     "changed": "Somebody changed this tour meanwhile. Check it and save again.",
     "renamed": "Somebody named this tour “{{title}}” meanwhile. Save again to use your name.",
+    "stepUnclear": "Somebody changed the steps of this tour meanwhile. Nothing was deleted. Check the steps again.",
     "stepGone": "Somebody changed or deleted this step meanwhile. Save adds yours at the end of the tour.",
     "gone": "Somebody deleted this tour meanwhile. Copy your text if you need it.",
     "notSaved": "PRKS could not save the tour. Check the connection and try again.",
