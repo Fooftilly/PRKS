@@ -61,7 +61,7 @@ jobs:
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: python -m unittest -v tests.test_cross_browser_smoke
 
-      - name: Install pinned Playwright Firefox and WebKit (pilot only)
+      - name: Install pinned Playwright Firefox and WebKit
         run: python -m playwright install --with-deps firefox webkit
 
       - name: Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines

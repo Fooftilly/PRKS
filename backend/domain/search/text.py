@@ -156,11 +156,12 @@ SELECT content_sha256 FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 FOR SHARE
 """
+# The "." keeps a word that one part breaks with "-" apart from the next part.
 _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
   (library_id, asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc, phrases)
 VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(pages)s, %(text)s,
-        prks.asset_search_doc(%(text)s),
+        prks.asset_search_doc(array_to_string(%(parts)s::text[], E'\n.\n')),
         (SELECT string_agg(prks.asset_search_phrases(part), E'\n') FROM unnest(%(parts)s::text[]) AS part))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,

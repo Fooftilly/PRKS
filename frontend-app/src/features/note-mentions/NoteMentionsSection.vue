@@ -8,13 +8,14 @@ import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { noteName } from '../notes/view'
 import { writtenHref, type NotePlace } from './jump'
 import { onNoteMentionsChanged, readNoteMentions, type MentionedType } from './records'
 import { snippetParts } from './snippet'
 
 /**
- * "Mentioned in notes" on the page of a file or a person: the Research Notes
- * of other files that link to it. Nothing links to it: no section.
+ * "Mentioned in notes" on the page of a file, a person or a free Note: the
+ * notes that link to it. Nothing links to it: no section.
  */
 const props = defineProps<{
   type: MentionedType
@@ -66,21 +67,25 @@ async function showAll() {
 }
 watch(() => props.id, () => { all.value = false })
 
-const href = computed(() => `#/${props.type === 'work' ? 'works' : 'people'}/${encodeURIComponent(props.id)}`)
+const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
+const href = computed(() => `#/${PAGES[props.type]}/${encodeURIComponent(props.id)}`)
 // The query keeps its last rows after a failed read, and they can be out of date.
-const mentions = computed(() => (query.isError.value ? [] : query.data.value?.mentions ?? []))
+const mentions = computed(() => (query.isError.value || !query.data.value ? [] : [
+  ...query.data.value.notes.map((row) => ({ ...row, id: row.note_id, page: 'notes', title: noteName(row) })),
+  ...query.data.value.mentions.map((row) => ({ ...row, id: row.work_id, page: 'works', title: row.title || row.work_id })),
+]))
 const notes = computed(() => (all.value ? mentions.value : mentions.value.slice(0, FIRST)).map((note) => {
   const seen = new Map<string, number>()
   return {
-    id: note.work_id,
-    title: note.title || note.work_id,
-    href: `#/works/${encodeURIComponent(note.work_id)}`,
+    id: note.id,
+    title: note.title,
+    href: `#/${note.page}/${encodeURIComponent(note.id)}`,
     places: note.occurrences.map((row) => {
       const parts = snippetParts(row, props.name)
       const link = writtenHref(parts?.marker ?? '', href.value)
       const nth = seen.get(link) ?? 0
       seen.set(link, nth + 1)
-      const place: NotePlace | null = parts && { workId: note.work_id, marker: parts.marker, start: row.start, href: link, nth }
+      const place: NotePlace | null = parts && { ownerId: note.id, marker: parts.marker, start: row.start, href: link, nth }
       return { start: row.start, parts, place: place ? JSON.stringify(place) : undefined }
     }),
   }

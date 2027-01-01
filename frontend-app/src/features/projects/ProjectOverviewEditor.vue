@@ -5,6 +5,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksField from '../../components/PrksField.vue'
+import HighlightInsert from '../highlights/HighlightInsert.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { PROJECT_STATES, type ProjectDetail, type ProjectState } from '../../api/projects'
@@ -213,6 +214,7 @@ async function save(): Promise<void> {
             :aria-labelledby="labelledBy"
             :aria-describedby="describedBy"
           ></textarea>
+          <HighlightInsert :text="draft.purpose" :name="t('projects.detail.purpose')" plain :disabled="busy" />
         </PrksField>
         <ProjectSavedElsewhere
           v-model="editor.keepSaved.purpose"
@@ -241,6 +243,7 @@ async function save(): Promise<void> {
             :aria-labelledby="labelledBy"
             :aria-describedby="describedBy"
           ></textarea>
+          <HighlightInsert :text="draft.scope" :name="t('projects.detail.scope')" plain :disabled="busy" />
         </PrksField>
         <ProjectSavedElsewhere
           v-model="editor.keepSaved.scope"
@@ -268,6 +271,7 @@ async function save(): Promise<void> {
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       ></textarea>
+      <HighlightInsert :text="draft.description" :name="t('projects.detail.description')" plain :disabled="busy" />
     </PrksField>
     <ProjectSavedElsewhere
       v-model="editor.keepSaved.description"

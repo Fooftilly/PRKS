@@ -13,7 +13,7 @@ export const readUnasked = (sound: WorkSound): boolean =>
   !sound.recording.left_out && sound.recording.duration_ms === null && sound.recording.byte_size <= MOST_UNASKED
 
 /** The length as the player of this browser knows it. */
-function lengthOf(url: string, signal: AbortSignal): Promise<number> {
+export function lengthOf(url: string, signal: AbortSignal): Promise<number> {
   return new Promise((resolve) => {
     const audio = new Audio()
     const end = () => {

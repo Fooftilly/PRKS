@@ -26,6 +26,7 @@
   <SelectionBar />
   <BulkSheet />
   <ChangeMessage />
+  <LookUpCards />
   <LinkCard />
   <DropFiles />
   <FolderDragLabel />
@@ -57,6 +58,7 @@ import WorkMenu from './features/work-menu/WorkMenu.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
 import FolderDragLabel from './features/folder-drag/FolderDragLabel.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
+import LookUpCards from './features/look-up/LookUpCards.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 
 const settingsHostReady = ref(

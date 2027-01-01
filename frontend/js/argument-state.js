@@ -28,10 +28,11 @@
             ? require('./python-text.js') : null);
 
     const rowRules = root.prksArgumentSourceRow
-        ? { source: root.prksArgumentSourceRow, target: root.prksArgumentTargetRow }
+        ? { source: root.prksArgumentSourceRow, target: root.prksArgumentTargetRow,
+            withoutPassages: root.prksArgumentSourcesWithoutPassages }
         : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
-            ? (store => ({ source: store.prksArgumentSourceRow, target: store.prksArgumentTargetRow }))(
-                require('./local-store.js'))
+            ? (store => ({ source: store.prksArgumentSourceRow, target: store.prksArgumentTargetRow,
+                withoutPassages: store.prksArgumentSourcesWithoutPassages }))(require('./local-store.js'))
             : null);
 
     const FIELDS = root.PRKS_LOCAL_ARGUMENT_FIELDS ||
@@ -197,11 +198,13 @@
     function effectiveArgumentDetail(argument, operations) {
         if (!argument || typeof argument !== 'object') return argument;
         const out = applyFields(argument, pendingFieldValues(operations, argument.id));
-        const sources = pendingSources(operations, argument.id);
+        const pending = pendingSources(operations, argument.id);
+        const listed = pending ? hydrateSources(pending, argument.sources) : argument.sources;
+        const sources = withoutDeletedPassages(listed, operations);
         const targets = pendingTargets(operations, argument.id);
-        if (!sources && !targets) return out;
+        if (sources === argument.sources && !targets) return out;
         const next = out === argument ? Object.assign({}, argument) : out;
-        if (sources) next.sources = hydrateSources(sources, argument.sources);
+        next.sources = sources;
         if (targets) next.targets = hydrateTargets(targets, argument.targets);
         return next;
     }
@@ -240,15 +243,26 @@
      * itself carries, because inventing a title would be inventing a fact.
      */
     function hydrateSources(rows, known) {
-        const byId = new Map((Array.isArray(known) ? known : [])
-            .map(row => [row && row.work_id, row]));
+        const listed = (Array.isArray(known) ? known : []).filter(Boolean);
+        const works = new Map(listed.map(row => [row.work_id, row]));
+        const quoted = new Map(listed.filter(row => row.passage_id).map(row => [row.passage_id, row.passage]));
         return rows.map(function (row) {
-            const base = byId.get(row.work_id);
-            return Object.assign({}, base || {}, {
+            return Object.assign({}, works.get(row.work_id), {
                 work_id: row.work_id,
                 pages: row.pages == null ? '' : String(row.pages),
+                passage_id: row.passage_id || null,
+                passage: quoted.get(row.passage_id) || null,
             });
         });
+    }
+
+    /** A citation of a Passage this device deletes keeps its Work and its pages, as on the server. */
+    function withoutDeletedPassages(sources, operations) {
+        const deleted = new Set((operations || []).filter(op => op && op.operation === 'DELETE_PASSAGE' &&
+            deletionAwaitsServer(op)).map(op => op.entity_id));
+        return deleted.size && Array.isArray(sources) &&
+            sources.some(row => row && deleted.has(row.passage_id))
+            ? rowRules.withoutPassages(sources, id => deleted.has(id)) : sources;
     }
 
     function hydrateTargets(rows, known) {
@@ -405,7 +419,8 @@
         const a = canonicalSourceRows(left);
         const b = canonicalSourceRows(right);
         return a.length === b.length && a.every(function (row, index) {
-            return row.work_id === b[index].work_id && row.pages === b[index].pages;
+            return row.work_id === b[index].work_id && row.pages === b[index].pages &&
+                row.passage_id === b[index].passage_id;
         });
     }
 
@@ -421,9 +436,8 @@
     /** Dirty only when draft differs from effective list editor showed. */
     function dirtyArgumentSources(argumentId, draft, base, operations) {
         if (!base || !Array.isArray(draft)) return false;
-        const pending = pendingSources(operations, argumentId);
-        const shown = pending || (base.sources || []);
-        return !sameSourceRows(draft, shown);
+        const shown = pendingSources(operations, argumentId) || base.sources || [];
+        return !sameSourceRows(draft, withoutDeletedPassages(shown, operations));
     }
 
     /** Position and Argument targets remain one ordered aggregate here. */
@@ -856,10 +870,13 @@
             units.push({ field, measured, expected: rowStamp(row) });
         }
         for (const unit of LIST_UNITS) {
-            if (unit.same(form[unit.name], shown[unit.name])) continue;
+            // A Passage that this device deletes no longer shows, and proves nothing against a list without it.
+            const same = unit.name !== 'sources' ? unit.same : (a, b) => unit.same(
+                withoutDeletedPassages(a, operations), withoutDeletedPassages(b, operations));
+            if (same(form[unit.name], shown[unit.name])) continue;
             const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
             const pick = candidates => provenBase(shown[unit.name], row, row && row.payload[unit.name],
-                candidates, pair => pair[unit.name], unit.same, !!row && rowOpened(session, unit.name, row));
+                candidates, pair => pair[unit.name], same, !!row && rowOpened(session, unit.name, row));
             let measured = pick([base[unit.name]]);
             if (!measured) {
                 const read = await now();
@@ -886,6 +903,35 @@
         session.rows[key] = row && row.op_id ? row.op_id : null;
     }
 
+    /** Adds a source after the ones that show now. False when the list already quotes that Passage. */
+    async function addArgumentSource(argumentId, source) {
+        const operations = await sync().store.listOperations();
+        /* Read first: the read of the current base replaces the pair that an unsent list may rest on. */
+        const held = await heldSources(argumentId);
+        const base = await acknowledgedArgumentBase(argumentId, operations) || held;
+        if (!base || !base.sources) {
+            throw Object.assign(new Error('The sources of this Argument are not known here.'), { code: 'sources_unknown' });
+        }
+        const row = newestUnsettled(operations, 'SET_ARGUMENT_SOURCES', argumentId, () => true);
+        /* An unsent list stays on the revision it was made from: on a newer one
+         * it would replace, without a conflict, sources that nobody saw here. */
+        const from = row ? [base.sources, held && held.sources]
+            .find(pair => pair && pair.revision === row.base_revision) : base.sources;
+        if (!from) throw changedElsewhere();
+        const shown = withoutDeletedPassages(row ? row.payload.sources : from.sources, operations);
+        if (source.passage_id && shown.some(held => held.passage_id === source.passage_id)) return false;
+        await setArgumentSourcesDurably(argumentId, canonicalSourceRows(shown.concat(source)), from, rowStamp(row));
+        return true;
+    }
+
+    /* The page of an Argument leaves this device when any Argument changes.
+     * The list last read with its revision still proves an addition. */
+    async function heldSources(argumentId) {
+        const pairs = await cachedEditBase(argumentId);
+        const pair = pairs && pairs.lists.sources;
+        return pair ? { sources: { sources: pair.rows, revision: pair.revision } } : null;
+    }
+
     async function commitArgumentEditorDraft(argumentId, draft, session) {
         const unavailable = function () {
             const error = new Error(
@@ -897,6 +943,7 @@
         const form = editorForm(draft);
         const operations = root.prksSync && root.prksSync.store
             ? await root.prksSync.store.listOperations() : [];
+        form.sources = withoutDeletedPassages(form.sources, operations);
         const units = await measuredUnits(argumentId, form, session, operations);
         /* With no base at Edit, an unproved unit is one this device cannot
          * place, not one known to have changed elsewhere. */
@@ -933,7 +980,8 @@
      * this family understands, and is treated as a transport failure so the
      * operation stays retryable rather than being silently consumed. */
     const CITATION_REFUSALS = ['WORK_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED',
-                               'ARGUMENT_SOURCE_VERSION_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_MISMATCH'];
+                               'ARGUMENT_SOURCE_VERSION_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_MISMATCH',
+                               'ARGUMENT_SOURCE_PASSAGE_NOT_FOUND'];
     const CREATE_REFUSALS = CITATION_REFUSALS.concat(['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND',
                                                       'INVALID_VERDICT', 'ARGUMENT_CYCLE']);
     const SOURCES_REFUSALS = CITATION_REFUSALS.concat(['ENTITY_NOT_FOUND']);
@@ -1090,6 +1138,7 @@
         prksDeleteArgumentDurably: deleteArgumentDurably,
         prksPrepareArgumentEdit: prepareArgumentEdit,
         prksCommitArgumentEditorDraft: commitArgumentEditorDraft,
+        prksAddArgumentSource: addArgumentSource,
         prksArgumentCreateSyncHandler: createHandler,
         prksArgumentFieldSyncHandler: fieldHandler,
         prksArgumentSourcesSyncHandler: sourcesHandler,

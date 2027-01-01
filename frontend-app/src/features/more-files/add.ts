@@ -1,7 +1,8 @@
 import { reactive } from 'vue'
 import { OTHER_FILE } from '../../api/file-uploads'
 import { readFiles } from '../../api/more-files'
-import { newUploadKey, processingErrorMessage, uploadProcessingItem } from '../../api/processing-items'
+import { processingErrorMessage, uploadProcessingItem } from '../../api/processing-items'
+import { newRequestId } from '../../api/request-id'
 import { isAbortError } from '../../api/http'
 import { t, type LiveText } from '../../i18n'
 import { fileKind, typeOfKind, type KnownFile } from '../add-source/file-kind'
@@ -78,7 +79,7 @@ function queue(workId: string, files: readonly AddedFile[]): void {
 }
 
 export function addFiles(workId: string, files: readonly File[]): void {
-  const rows = reactive(files.map((file): AddedFile => ({ file, key: newUploadKey(), sent: 0, failure: null }))) as AddedFile[]
+  const rows = reactive(files.map((file): AddedFile => ({ file, key: newRequestId(), sent: 0, failure: null }))) as AddedFile[]
   adding.set(workId, [...addingTo(workId), ...rows])
   queue(workId, rows)
 }

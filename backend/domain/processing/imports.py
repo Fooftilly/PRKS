@@ -19,12 +19,13 @@ import hashlib
 import json
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects.media_files import PICTURES
-from backend.domain.processing import items
+from backend.domain.processing import items, uploads
+from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import StorageBackend
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND item_id =
 """
 _WORK_TITLE_SQL: LiteralString = "SELECT title FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _ITEM_SQL: LiteralString = """
-SELECT original_filename, object_locator, sha256, byte_size, media_format FROM prks.processing_items
+SELECT original_filename, object_locator, sha256, byte_size, media_format, saved_from, created_at FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
@@ -53,7 +54,7 @@ ORDER BY tag_id COLLATE "C"
 _MARK_IMPORTED_SQL: LiteralString = """
 UPDATE prks.processing_items
 SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, object_locator = NULL,
-    pdf_facts = NULL, imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
+    pdf_facts = NULL, saved_from = NULL, imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _IMPORTED_FROM_SQL: LiteralString = """
@@ -120,6 +121,7 @@ class Chosen:
     new_people: Sequence[NewPerson] = ()
     work_id: Optional[str] = None  # the Work that takes the file; None: a new Work
     page_item_ids: Sequence[str] = ()  # the pictures that follow the item's own as further pages
+    saved_from: Optional[SavedFrom] = None  # where the person says the PDF is from (``by_hand``)
 
     def digest(self) -> Optional[str]:
         """What an import records of a form's choice; None without a revision (a queue import)."""
@@ -127,7 +129,9 @@ class Chosen:
             return None
         chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids),
                   [[one.first_name, one.last_name, [[c.position, c.role_type, c.credit_name] for c in one.credits]]
-                   for one in self.new_people], self.work_id, *([list(self.page_item_ids)] if self.page_item_ids else [])]
+                   for one in self.new_people], self.work_id,
+                  None if self.saved_from is None else asdict(self.saved_from),
+                  *([list(self.page_item_ids)] if self.page_item_ids else [])]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -160,10 +164,12 @@ def _file_of(row: dict[str, Any]) -> Any:
     """The item's stored object as a Work's managed file."""
     from backend.domain.works import commands
 
+    saved_from = row["saved_from"]
     return commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
         origin="processing_import", ingest_sha256=str(row["sha256"]), media_format=row["media_format"],
-        name=str(row["original_filename"]))
+        name=str(row["original_filename"]),
+        saved_from=None if saved_from is None else SavedFrom(**saved_from), saved_at=row["created_at"])
 
 
 def _done(scope: LibraryScope, item_id: str, work_id: str, choice: Optional[str]) -> None:
@@ -191,6 +197,16 @@ def _further_pages(scope: LibraryScope, item_id: str, first: dict[str, Any],
     if any(page["media_format"] not in PICTURES for page in (first, *pages)):
         raise ValueError("Only pictures can be the pages of one source.")
     return pages
+
+
+def _same_pages(scope: LibraryScope, item_id: str, work_id: str, page_item_ids: Sequence[str]) -> None:
+    """A repeated import has changed nothing only when its further pages are in the Work too."""
+    for page_id in sorted(page_item_ids):
+        page = items.lock_for_status(scope, page_id)
+        if page is None:
+            raise items.Refused(items.NOT_FOUND)
+        if page["status"] != items.IMPORTED or str(page["imported_work_id"]) != work_id:
+            raise items.Refused(items.ITEM_IMPORTED, items.item(scope, item_id))
 
 
 def _add_pages(scope: LibraryScope, storage: StorageBackend, work_id: str, ids: NewIds,
@@ -276,6 +292,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     Further items are the next pages of a source of pictures: all of them
     are imported as the one Work, or none.
 
+    Only a PDF can be the PDF of an outside source: ``PROCESSING_NOT_A_PDF``.
+
     Lock order: the item ``FOR UPDATE``, the items of further pages by id, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
     and the filing's own orders. Refused with ``NOT_FOUND``,
@@ -304,6 +322,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         work_id = str(locked["imported_work_id"])
         if chosen.work_id not in (None, work_id):
             raise items.Refused(items.ITEM_IMPORTED, items.item(scope, item_id))
+        _same_pages(scope, item_id, work_id, chosen.page_item_ids)
         (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
         return Imported(item_id, work_id, str(work["title"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
@@ -311,6 +330,10 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
     further = _further_pages(scope, item_id, dict(row), chosen.page_item_ids)
+    if chosen.saved_from is not None and row["media_format"] is not None:
+        raise items.Refused(uploads.NOT_A_PDF, items.item(scope, item_id))
+    if row["saved_from"] is None and chosen.saved_from is not None:
+        row = {**row, "saved_from": asdict(chosen.saved_from)}
     if chosen.work_id is not None:
         given = _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
         _add_pages(scope, storage, chosen.work_id, ids, further)

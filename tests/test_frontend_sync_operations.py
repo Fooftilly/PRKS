@@ -15,10 +15,12 @@ FRONTEND = ROOT / "frontend" / "js"
 SYNCED_RECORDS = {
     "arguments", "concepts", "folders", "passages", "person-groups", "persons", "playlists", "positions", "projects",
     "roles", "tags"}
-# The sign-out check, the refused-changes notice, new Passages and the PDF catch-up count or list the queue itself.
+# The sign-out check, the refused-changes notice, new Passages, the pins of records that are not sent
+# yet and the PDF catch-up count or list the queue itself.
 QUEUE_READERS = [
     "frontend-app/src/api/account.ts",
     "frontend-app/src/features/passages/records.ts",
+    "frontend-app/src/features/pins/pins.ts",
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]

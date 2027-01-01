@@ -18,6 +18,8 @@ runs:
           echo "node=$(python scripts/build_frontend.py --node-version)"
           echo "paths<<PRKS_FRONTEND_OUTPUTS"
           python scripts/build_frontend.py --outputs
+          # The browser test tests/e2e/test_axe_a11y.py reads it, and the build installs it.
+          echo "frontend-app/node_modules/axe-core/axe.min.js"
           echo "PRKS_FRONTEND_OUTPUTS"
         } >> "$GITHUB_OUTPUT"
 

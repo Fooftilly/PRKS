@@ -73,6 +73,15 @@ _SHOW_POINT = """([index, fx, fy]) => {
     return null;
 }"""
 
+# The engine gets no message, and so gives no answer, until `__release()`.
+_HOLD_ENGINE = """() => {
+    const post = Worker.prototype.postMessage;
+    const held = [];
+    Worker.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
+    window.__held = held;
+    window.__release = () => { Worker.prototype.postMessage = post; held.splice(0).forEach((send) => send()); };
+}"""
+
 # Viewport coordinates of a point of a page, given as parts of the shown page.
 _POINT = """([index, fx, fy]) => {
     const pageEl = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-page[data-prks-page-index="' + index + '"]');
@@ -298,6 +307,56 @@ class PassageViewerTests(unittest.TestCase):
         page.locator(".work-notes-editor-wrap a[data-passage-id]:visible").first.click(modifiers=["ControlOrMeta"])
         page.locator("#prks-workspace-tabs [role='tab']").nth(1).wait_for()
         self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage()"), 2)
+
+    def test_a_saved_passage_becomes_the_source_of_an_argument(self):
+        server, page, context = self.start()
+        page.evaluate("() => prksSync.store.createArgument({ name: 'Zombies' }).then(() => { prksSync.changed(); })")
+        everything_sent = """() => prksSync.store.listOperations()
+            .then(rows => rows.every(r => r.status === 'acknowledged'))"""
+        self.capture(page, keyboard=True)
+        page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        picker = page.locator("#prks-research-picker")
+        picker.get_by_role("searchbox").fill("zomb")
+        picker.locator(".prks-research-picker__default", has_text="Zombies").wait_for()
+        page.keyboard.press("Enter")
+        status = page.locator(".prks-pdf-selection-popup").get_by_role("status")
+        status.get_by_text("Passage is now a source of “Zombies”").wait_for()
+        page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
+        wait_for_async(page, everything_sent, timeout=20000, message="The first source did not reach the server")
+
+        # Without a connection a new Argument takes a Passage that waits too.
+        page.keyboard.press("Escape")
+        context.set_offline(True)
+        self.capture(page)
+        page.get_by_role("button", name="Use in an argument").click()
+        picker.get_by_role("searchbox").fill("Dualism")
+        picker.get_by_role("button", name="Create Argument “Dualism”").click()
+        status.get_by_text("Passage is now a source of “Dualism”").wait_for()
+        page.evaluate("""() => prksSync.store.listOperations().then(rows => {
+            prksNavigate('#/arguments/' + rows.find(r => r.payload.name === 'Dualism').entity_id);
+        })""")
+        source = page.locator('[data-prks-role="argument-source-passage"]')
+        source.get_by_text("Hello").wait_for()
+        context.set_offline(False)
+        wait_for_async(page, everything_sent, timeout=20000, message="The capture and the source did not settle")
+        page.reload()
+        source.get_by_role("button", name="Go to the page of").click()
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=server.ids["work_a"])
+        _wait_pdf_viewer(page)
+
+        # The deletion names the Argument, which keeps the file and its page.
+        page.locator(_ROW).last.get_by_role("button", name="Delete").click()
+        dialog = page.get_by_role("alertdialog")
+        dialog.get_by_text("1 Argument or Stance quotes it").wait_for()
+        dialog.get_by_role("button", name="Delete Passage").click()
+        page.wait_for_function("() => document.querySelectorAll(%r).length === 1" % _ROW)
+        self.settled(page)
+        left = page.evaluate("""() => fetch('/api/arguments').then(r => r.json()).then(rows =>
+            Object.fromEntries(rows.map(a => [a.name, a.sources.map(s => [s.pages, s.passage?.quote ?? null])])))""")
+        self.assertEqual(sorted(len([1 for s in left[name] if s[1]]) for name in ("Dualism", "Zombies")), [0, 1])
+        self.assertEqual([left[name][0][0] for name in ("Dualism", "Zombies")], ["1", "1"])
 
     def test_an_insert_opens_a_closed_column_on_the_note_and_not_on_the_comments(self):
         _server, page, _context = self.start()
@@ -826,6 +885,349 @@ class PassageViewerTests(unittest.TestCase):
         page.locator(_ROW).wait_for()
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_b"])[0]["quote"], words)
+
+    def said(self, page, text):
+        page.locator("[data-prks-role='pdf-sentence-said']", has_text=text).wait_for(state="attached")
+
+    def focus_is(self, page, selector):
+        page.wait_for_function("(selector) => document.activeElement?.matches(selector)", arg=selector)
+
+    def test_the_keyboard_selects_sentences_and_highlights_copies_and_saves_them(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        first, second = (READING_SECOND[:97], READING_SECOND[98:])
+        pages, press = page.locator(".prks-pdf-viewport"), page.keyboard.press
+        frames, menu = page.locator(".prks-pdf-sentence path"), page.locator(".prks-pdf-selection-popup")
+        pages.focus()
+        press("s")
+        self.said(page, READING_FIRST)
+        press("ArrowDown")
+        self.said(page, first)
+        self.assertEqual(frames.count(), 1)
+        press("Shift+ArrowDown")
+        self.said(page, second[:60])
+        self.assertEqual(frames.count(), 2, "each column has its own frame")
+        self.assertEqual(menu.count(), 0)
+        press("ArrowRight")
+        self.said(page, "year,")
+        press("ArrowRight")
+        self.said(page, "until")
+        self.assertEqual(frames.count(), 3, "the selection goes on over the end of the page")
+        press("Control+c")
+        wait_for_async(page, "([text]) => navigator.clipboard.readText().then(now => now === text)",
+                       arg=[READING_SECOND[:READING_SECOND.index("until") + 5]], message="the words were not copied")
+        press("Shift+ArrowUp")
+        self.said(page, second[:60])
+        press("Shift+ArrowUp")
+        self.said(page, first)
+
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        press("Escape")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, first)
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        press("Enter")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, first)
+        press("ArrowDown")
+        self.said(page, second[:60])
+        press("2")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 2")
+        _wait_pdf_materialized(page, server.ids["work_b"])
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
+
+        press("ArrowDown")
+        self.said(page, "until the list was longer")
+        press("ArrowDown")
+        self.said(page, READING_VERSE[0])
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        menu.get_by_role("button", name="Save as Passage", exact=True).focus()
+        press("Enter")
+        menu.get_by_text("Passage saved").wait_for()
+        self.settled(page)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_b"])[0]["quote"], READING_VERSE[0])
+        press("Escape")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, READING_VERSE[0])
+        press("Escape")
+        page.locator("[data-prks-role='pdf-sentence-keys']:empty").wait_for(state="attached")
+        self.assertFalse(page.evaluate("() => !!document.querySelector('.prks-pdf-sentence')"))
+        before = page.evaluate("() => document.querySelector('.prks-pdf-page').getBoundingClientRect().top")
+        press("Home")
+        press("ArrowDown")
+        page.wait_for_function(
+            "(top) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top !== top", arg=before)
+
+    def test_a_digit_right_after_an_arrow_marks_the_next_sentence(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("""() => {
+            for (const key of ['ArrowDown', 'ArrowDown', '2']) {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                    key, code: key === '2' ? 'Digit2' : key, bubbles: true, cancelable: true }));
+            }
+        }""")
+        self.said(page, READING_SECOND[98:158])
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        wait_for_async(page, """async ([id, start]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const [row] = (await read.json()).highlights;
+            return !!row && row.text.startsWith(start);
+        }""", arg=[server.ids["work_b"], READING_SECOND[98:140]], message="another sentence was marked")
+
+    def test_a_digit_right_after_the_start_marks_the_first_sentence(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.evaluate("""() => {
+            for (const [key, code] of [['s', 'KeyS'], ['2', 'Digit2']]) {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+            }
+        }""")
+        self.said(page, READING_FIRST)
+        wait_for_async(page, """async ([id, text]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const rows = (await read.json()).highlights;
+            return rows.length === 1 && rows[0].text.startsWith(text);
+        }""", arg=[server.ids["work_b"], READING_FIRST[:30]], message="the first sentence was not marked")
+
+    def test_the_start_of_a_wide_sentence_stays_in_sight(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom(5)")
+        for key, sentence in (("ArrowDown", READING_SECOND[:97]), ("ArrowDown", READING_SECOND[98:158]), ("ArrowUp", READING_SECOND[:97])):
+            page.keyboard.press(key)
+            self.said(page, sentence)
+            # The frame ends its path at the left end of the first line.
+            page.wait_for_function("""() => {
+                const path = document.querySelector('.prks-pdf-sentence path');
+                const [x, y] = path.getAttribute('d').split('L').at(-1).replace('Z', '').split(' ').map(Number);
+                const start = new DOMPoint(x, y).matrixTransform(path.getScreenCTM());
+                const pages = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+                const still = window.lastStart === start.x + ':' + start.y;
+                window.lastStart = start.x + ':' + start.y;
+                return still && start.x >= pages.left - 3 && start.x < pages.right && start.y >= pages.top - 3 && start.y < pages.bottom;
+            }""", polling=250, timeout=8000)
+
+    def test_copy_right_after_an_arrow_copies_the_next_sentence(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        press = """(keys) => keys.map((key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+            key, code: key === 'c' ? 'KeyC' : key, ctrlKey: key === 'c', bubbles: true, cancelable: true })))"""
+        copied = "([text]) => navigator.clipboard.readText().then((now) => now === text)"
+        page.evaluate(press, ["ArrowDown", "c", "ArrowDown"])
+        self.said(page, READING_SECOND[98:158])
+        wait_for_async(page, copied, arg=[READING_SECOND[:97]], message="another sentence was copied")
+
+    def test_digits_that_are_faster_than_the_storing_mark_their_own_sentences(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        # The second digit comes while PRKS stores the first highlight, and the arrows go on.
+        page.evaluate("""() => {
+            const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                key, code: /[0-9]/.test(key) ? `Digit${key}` : key, bubbles: true, cancelable: true }));
+            press('1');
+            const wait = setInterval(() => {
+                if (document.querySelector('.prks-pdf-toolbar__secondary')) return;
+                clearInterval(wait);
+                ['ArrowDown', '2', 'ArrowDown', '3', 'ArrowDown'].forEach(press);
+            }, 1);
+        }""")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 3")
+        self.said(page, "until the list was longer")
+        wait_for_async(page, """async ([id, texts]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const rows = (await read.json()).highlights;
+            return texts.every(([start, meaning]) => rows.some((row) => row.text.startsWith(start) && row.meaning === meaning));
+        }""", arg=[server.ids["work_b"], [[READING_FIRST[:20], "claim"], [READING_SECOND[:40], "evidence"],
+                                             [READING_SECOND[98:140], "definition"]]],
+                       message="a digit marked another sentence")
+        self.focus_is(page, ".prks-pdf-viewport")
+
+    def test_text_selected_by_hand_stays_when_the_highlight_before_it_is_ready(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate(_HOLD_ENGINE)
+        start, end = page.evaluate(_POINT, [0, 271 / 500, 56 / 400]), page.evaluate(_POINT, [0, 400 / 500, 70 / 400])
+        page.keyboard.press("1")
+        page.wait_for_function("() => window.__held.length > 0")
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(end["x"], end["y"])
+        page.mouse.up()
+        page.evaluate("() => window.__release()")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        page.locator(".prks-pdf-selection-popup").wait_for()
+
+    def test_copy_takes_the_present_sentence_while_an_earlier_one_is_marked(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setMutationEnabled(false)")
+        page.keyboard.press("1")
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[:97])
+        page.evaluate(_HOLD_ENGINE)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setMutationEnabled(true)")
+        page.wait_for_function("() => window.__held.length > 0")
+        page.keyboard.press("Control+c")
+        page.evaluate("() => window.__release()")
+        wait_for_async(page, "([text]) => navigator.clipboard.readText().then((now) => now === text)",
+                       arg=[READING_SECOND[:97]], message="another sentence was copied")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+
+    def test_a_digit_marks_nothing_from_the_moment_editing_is_locked(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        start, end = page.evaluate(_POINT, [0, 271 / 500, 56 / 400]), page.evaluate(_POINT, [0, 400 / 500, 70 / 400])
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(end["x"], end["y"])
+        page.mouse.up()
+        page.locator(".prks-pdf-selection-popup").wait_for()
+        page.evaluate("""() => {
+            const { viewer } = prksGetFocusedTabContext().getResource('pdf');
+            viewer.setMutationEnabled(false);
+            document.querySelector('.prks-pdf-viewport').dispatchEvent(new KeyboardEvent('keydown', {
+                key: '1', code: 'Digit1', bubbles: true, cancelable: true }));
+        }""")
+        # The text answers after the mark would have been made: the engine takes both in order.
+        wait_for_async(page, """() => prksGetFocusedTabContext().getResource('pdf').viewer
+            .readTextUnder(0, [[0, 0, 400, 500]]).then(() => true)""")
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.getAnnotations().length"), 0)
+
+    def test_it_starts_with_the_sentence_in_view(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom(4)")
+        # The second column at the height of the first sentence. No sentence begins there.
+        self.show_point(page, 0, 0.8, 0.16)
+        page.locator(".prks-pdf-viewport").hover()
+        page.mouse.wheel(5000, 0)
+        page.wait_for_function("""() => {
+            const right = (selector) => document.querySelector(selector).getBoundingClientRect().right;
+            return right('.prks-pdf-page') <= right('.prks-pdf-viewport');
+        }""")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_SECOND[98:158])
+
+    def test_a_whole_page_stays_above_the_notes(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom('fit-page')")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        self.sentence_and_keys_are_in_sight(page)
+        height = "() => document.querySelector('.prks-pdf-page').getBoundingClientRect().height"
+        during = page.evaluate(height)
+        page.keyboard.press("Escape")
+        page.wait_for_function("(before) => document.querySelector('.prks-pdf-page').getBoundingClientRect().height > before", arg=during)
+
+    def sentence_and_keys_are_in_sight(self, page):
+        # Twice at the same place: the pages have stopped.
+        page.wait_for_function(
+            """() => {
+                const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+                const still = window.lastFrameTop === box('.prks-pdf-sentence path').top;
+                window.lastFrameTop = box('.prks-pdf-sentence path').top;
+                if (!still) return false;
+                const [frame, keys, notes] = ['.prks-pdf-sentence path', '.prks-pdf-keys', '.work-notes-pane'].map(box);
+                return frame.top > box('.prks-pdf-viewport').top && frame.bottom <= keys.top && keys.bottom <= notes.top;
+            }""", polling=250)
+
+    def test_the_menu_starts_the_selection_by_sentence_without_the_single_key(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.evaluate("() => openModal('shortcuts-modal')")
+        page.locator("#prks-setting-single-key-shortcuts").click()
+        page.keyboard.press("Escape")
+        keys = page.locator("[data-prks-role='pdf-sentence-keys']")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        self.assertEqual(keys.inner_text(), "")
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.assertIn("Esc End", keys.inner_text().replace("\n", " "))
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[:97])
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.focus_is(page, ".prks-pdf-viewport")
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[98:158])
+        self.show_point(page, 0, 0.8, 0.8)
+        at = page.evaluate(_POINT, [0, 0.8, 0.8])
+        page.mouse.click(at["x"], at["y"])
+        page.locator("[data-prks-role='pdf-sentence-keys']:empty").wait_for(state="attached")
+
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        page.locator(".prks-pdf-viewport").focus()
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        self.sentence_and_keys_are_in_sight(page)
+
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for(state="detached")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("Home")
+        page.wait_for_function("""() => {
+            const top = (selector) => document.querySelector(selector).getBoundingClientRect().top;
+            return top('.prks-pdf-page') >= top('.prks-pdf-viewport');
+        }""")
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        # The notes come over the pages while a sentence is selected.
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        self.sentence_and_keys_are_in_sight(page)
+
+    def test_a_page_without_text_says_so_instead_of_a_selection(self):
+        def blank(path):
+            import pymupdf
+
+            with pymupdf.open() as doc:
+                doc.new_page()
+                doc.save(path)
+
+        _server, page, _context = self.start(
+            seed_fn=lambda root: seed_library(root, prepare_related_pdf=blank), title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator("[data-prks-role='pdf-sentence-keys']", has_text="no text to select").wait_for()
+        self.assertEqual(page.locator(".prks-pdf-viewport").get_attribute("role"), "region")
 
     def test_a_highlight_on_a_turned_page_marks_its_words_in_page_space(self):
         import pymupdf

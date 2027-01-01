@@ -5,7 +5,8 @@ import type { NoteEditor } from '../work/note-find'
 
 /** A link in a note that the note shows when its file opens. */
 export interface NotePlace {
-  workId: string
+  /** The file, or the free Note, that holds the link. */
+  ownerId: string
   /** The link as written, and where it stood when the server read the note, in code points. */
   marker: string
   start: number
@@ -23,10 +24,12 @@ const foundPlaces = {
   book: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
 }
 
+const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
+
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
 export function writtenHref(marker: string, href: string): string {
-  const record = /^\[\[\s*(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#[^|\]]*)?\s*[|\]]/.exec(marker)
-  return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
+  const record = /^\[\[\s*(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})(?:#[^|\]]*)?\s*[|\]]/.exec(marker)
+  return record ? `#/${PAGES[record[1] as keyof typeof PAGES]}/${encodeURIComponent(record[2]!)}` : href
 }
 
 const readPlace = (value: string | undefined) => (value ? JSON.parse(value) as unknown : null)
@@ -91,10 +94,10 @@ function showInPreview(workspace: Element, place: NotePlace): void {
   link.scrollIntoView({ block: 'center' })
 }
 
-/** Shows the place that the note of this file was opened for. */
-export function showExpectedNotePlace(workId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
-  const place = notePlaces.take(workId, tabId)
-  const found = foundPlaces.notes.take(workId, tabId)
+/** Shows the place that a note was opened for. */
+export function showExpectedNotePlace(ownerId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
+  const place = notePlaces.take(ownerId, tabId)
+  const found = foundPlaces.notes.take(ownerId, tabId)
   if (!place && !found) return
   workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'))
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {

@@ -14,6 +14,7 @@
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive, ref } from 'vue'
+import { newRequestId } from '../../api/request-id'
 import type { Look } from '../looks/looks'
 import {
   uploadWasRefused,
@@ -22,7 +23,6 @@ import {
   importProcessingItem,
   importProcessingItems,
   listProcessingItems,
-  newUploadKey,
   processingErrorMessage,
   processingRefusal,
   updateProcessingItem,
@@ -138,7 +138,7 @@ const UPLOAD_FAILURE = (): string => t('processing.queue.uploadFailed')
 const SAVE_FAILURE = (): string => t('processing.queue.saveFailed')
 const IMPORT_FAILURE = (): string => t('processing.queue.importFailed')
 const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
-/** The server's per-request import limit (`MAX_BATCH` in backend/api/processing.py). */
+/** The server's per-request import limit (`IMPORT_BATCH_MAX` in backend/api_contract/processing_items.py). */
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
 const READ_ATTEMPTS = 3
@@ -415,7 +415,7 @@ export class ProcessingQueue {
     const batch = ++this.state.uploadBatch
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      const key = newUploadKey()
+      const key = newRequestId()
       this.state.uploads.push({ batch, key, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]

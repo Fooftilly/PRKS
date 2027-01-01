@@ -20,7 +20,11 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   (:func:`~backend.domain.search.text.extract_asset`), and the cursor moves
   past the batch only after those extractions. An unreadable PDF is an
   outcome (status ``failed``); an unavailable extractor or a database error
-  fails the run, which then resumes from the stored cursor.
+  fails the run, which then resumes from the stored cursor. The marks of
+  the Asset that miss their text, or whose read failed, are read too
+  (:mod:`~backend.domain.annotations.marked_text`): a restore brings no jobs.
+  The words of its annotations and Passages are folded again
+  (:mod:`~backend.domain.annotations.search_words`).
 - **research** runs the ``research.reindex_work`` transaction
   (:func:`~backend.domain.research.reindex.reindex_work`) for each Work, one
   transaction per Work, which also stores the cursor. A Work whose reindex
@@ -79,6 +83,7 @@ from typing import Any, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import enter_library
+from backend.domain.annotations import marked_text, search_words
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.notes import index
@@ -143,7 +148,10 @@ _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
        a.kind NOT IN ('managed_file', 'book_file') OR NOT EXISTS (SELECT 1 FROM derived.asset_text t
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
-                     AND """ + search_text.CURRENT_ROW + """) AS extract
+                     AND """ + search_text.CURRENT_ROW + """) AS extract,
+       EXISTS (SELECT 1 FROM prks.annotations n
+               WHERE n.library_id = a.library_id AND n.asset_id = a.id
+                 AND ((""" + marked_text.UNREAD + """) OR n.marked_failed)) AS unread_marks
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
   AND (a.kind IN ('managed_file', 'book_file') OR (a.kind IN ('media_file', 'video_file', 'picture_file') AND (
@@ -155,11 +163,14 @@ WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.cont
 ORDER BY a.id COLLATE "C"
 LIMIT %(batch)s
 """
+# A row of a sound file joins several transcripts, so only the job, which has them apart, writes it.
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
 SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
     updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
+  AND EXISTS (SELECT 1 FROM prks.assets a
+              WHERE a.library_id = %(library_id)s AND a.id = asset_id AND a.kind = 'managed_file')
 """
 _TEXT_ORPHANS: LiteralString = """
 DELETE FROM derived.asset_text t
@@ -223,9 +234,11 @@ class Rebuild:
     """The ``derived.rebuild`` handler of one worker, bound to its data root's storage (for text)."""
 
     def __init__(self, storage: StorageBackend,
-                 extractor: search_text.Extractor = search_text.extract_pdf) -> None:
+                 extractor: search_text.Extractor = search_text.extract_pdf,
+                 marks_reader: marked_text.Reader = marked_text.read_marks) -> None:
         self.storage = storage
         self.extractor = extractor
+        self.marks_reader = marks_reader
 
     def handle(self, run: JobRun) -> None:
         progress = _Progress.of(run.payload)
@@ -281,7 +294,9 @@ class Rebuild:
                     "after": progress.cursor, "batch": BATCH,
                     "version": search_text.EXTRACTOR_VERSION, "max_chars": search_text.MAX_CHARS}).fetchall()]
                 if rows:
-                    scope.execute(_REFOLD, {"asset_ids": [str(row["id"]) for row in rows]})
+                    asset_ids = [str(row["id"]) for row in rows]
+                    scope.execute(_REFOLD, {"asset_ids": asset_ids})
+                    search_words.refresh(scope, asset_ids, again=True)
                 return rows
 
             run.check()
@@ -292,6 +307,9 @@ class Rebuild:
                 if row["extract"]:
                     run.check()
                     search_text.extract_asset(run, self.storage, str(row["id"]), self.extractor)
+                if row["unread_marks"]:
+                    run.check()
+                    marked_text.read_asset(run, self.storage, str(row["id"]), self.marks_reader, again=True)
             last = str(rows[-1]["id"])
 
             def save(scope: LibraryScope, last: str = last) -> None:

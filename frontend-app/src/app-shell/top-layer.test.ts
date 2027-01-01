@@ -74,6 +74,16 @@ describe('the topmost layer of the page', () => {
     expect(names).toEqual(['form', 'INPUT', 'combobox-results is-open', 'prks-doc-type-menu__panel', 'prks-hint-popover', 'right-panel'])
   })
 
+  it('is the highlights of a text field beside the page, but not those of a note', () => {
+    document.body.innerHTML = '<aside id="right-panel"><div id="panel-highlights"><section class="highlights-panel"></section></div></aside>'
+    expect(topLayer()).toBeNull()
+    const list = document.querySelector('section')!
+    list.classList.add('highlights-panel--field')
+    expect(topLayer()).toBe(list)
+    list.parentElement!.hidden = true
+    expect(topLayer()).toBeNull()
+  })
+
   it('is never a disclosure inside a closed drawer', () => {
     small(true)
     document.body.innerHTML = `<div class="app-container--tiled"><aside id="right-panel">

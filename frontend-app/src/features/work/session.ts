@@ -93,7 +93,9 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   }
   const surface = input.surface
   const availability = input.availability
-  const file = surface?.kind === 'video' || surface?.sound ? 'video' : surface?.kind === 'pictures' ? 'pictures' : surface?.kind === 'ebook' ? 'book' : surface?.hasFile ? 'pdf' : 'other'
+  // A web page can be a video of a site that the Owner added: the surface decides when it knows the sites.
+  const file = surface?.kind === 'video' || surface?.sound || (surface?.kind === 'empty' && surface.webPage) ? 'video'
+    : surface?.kind === 'pictures' ? 'pictures' : surface?.kind === 'ebook' ? 'book' : surface?.hasFile ? 'pdf' : 'other'
   const tabId = String(owner.tabId ?? '')
   const linked = availability === 'ready' && surface ? takePlaceOnOpen(workId, tabId, file) : null
   const marked = surface?.kind === 'pictures' ? takeFoundRegion(workId, tabId) : null

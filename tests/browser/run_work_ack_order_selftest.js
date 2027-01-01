@@ -720,6 +720,26 @@ async function cacheEdges() {
         assert.equal(after.value[0].title, 'New', 'the browse row is patched');
         assert.deepEqual(after.readOrder, readAt, 'a patched browse list keeps the order of its read');
     }
+    /* A kept list of highlights holds what their citations say. */
+    {
+        const { cache, offline } = setup();
+        const source = { id: 'W', title: 'Clip', author_text: 'Moss', year: '1990', published_date: '', linked_people: [] };
+        const keep = () => cache.putEntity('highlights', 'library', { total: 0, highlights: [], works: [source, { ...source, id: 'OTHER' }] });
+        await keep();
+        assert(await offline.reconcileWorkField({ work_id: 'W', field: 'year', value: '2001', server_revision: 1 }, createdNow()));
+        assert.deepEqual((await cache.getEntity('highlights', 'library')).value.works.map(work => work.year), ['2001', '1990']);
+        const role = type => ({ code: 'ACKNOWLEDGED', work_id: 'W', person_id: 'P', role_type: type, present: true,
+            changed: true, server_revision: 1, credit_name: '', canonical_name: 'Ada', first_name: 'Ada', last_name: '' });
+        assert(await offline.reconcileWorkRole(role('Translator'), createdNow()));
+        assert(await cache.getEntity('highlights', 'library'), 'no citation names a translator');
+        assert(await offline.reconcileWorkRole(role('Author'), createdNow()));
+        assert.equal(await cache.getEntity('highlights', 'library'), null, 'another author gives another citation');
+        require('../../frontend/js/person-metadata-state.js');
+        await keep();
+        assert(await offline.reconcilePersonField({ person_id: 'P', field: 'last_name', server_revision: 1 },
+            createdNow({ payload: { field: 'last_name', value: 'Moss' } })));
+        assert.equal(await cache.getEntity('highlights', 'library'), null, 'and so does another name of the author');
+    }
     {
         const { cache, offline } = setup();
         const op = createdNow();

@@ -61,6 +61,18 @@ afterEach(() => {
 const offline = () => { answer = () => Promise.reject(new TypeError('offline')) }
 
 describe('what the account opened last', () => {
+  it('shows the list of the server on a page that is not secure', async () => {
+    stop()
+    localStorage.clear()
+    const real = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) })
+    server = { ...server, records: [work('W-1')] }
+    await start()
+    void own().refresh()
+    await settled()
+    expect(ids()).toEqual(['W-1'])
+  })
+
   it('keeps a record made on this device until the server knows it', async () => {
     queue = [{ operation: 'CREATE_PROJECT', entity_id: 'P-1', status: 'pending' }]
     own().opened('project', 'P-1', 'One')

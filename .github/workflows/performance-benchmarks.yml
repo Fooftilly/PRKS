@@ -2,8 +2,9 @@ name: Application benchmarks (advisory)
 
 # Synthetic libraries on a disposable PostgreSQL server. Master CI starts the
 # weekly run on Monday nights; the first one of a month adds the large tier.
-# On a pull request it runs only when the benchmark code changes. Advisory:
-# never a required check (docs/performance-monitoring.md).
+# On a pull request it runs the small tier, and only when the benchmark code or a
+# page that its browser scenarios open changes. Advisory: never a required check
+# (docs/performance-monitoring.md).
 on:
   workflow_dispatch:
     inputs:
@@ -38,6 +39,37 @@ on:
       - "scripts/test-postgres"
       - "scripts/ci/pull_postgres.sh"
       - "tests/test_perf_bench.py"
+      # SCENARIO_SOURCES in scripts/b5_browser_baselines.py.
+      - "frontend/index.html"
+      - "frontend/js/components/research-graph.js"
+      - "frontend/js/components/works-pdf.js"
+      - "frontend/js/components/works.js"
+      - "frontend/js/navigation.js"
+      - "frontend/js/pdf-work-runtime.js"
+      - "frontend/js/request-coordinator.js"
+      - "frontend/js/tab-context.js"
+      - "frontend/js/workspace-tabs.js"
+      - "frontend-app/src/components/PrksWorkCard.vue"
+      - "frontend-app/src/components/PrksWorkList.vue"
+      - "frontend-app/src/features/concepts/ConceptDetailRoute.vue"
+      - "frontend-app/src/features/concepts/ConceptsIndexRoute.vue"
+      - "frontend-app/src/features/folder-detail/FolderDetailRoute.vue"
+      - "frontend-app/src/features/folder-library/FolderLibraryRoute.vue"
+      - "frontend-app/src/features/people/PeopleIndexRoute.vue"
+      - "frontend-app/src/features/people/PersonDetailRoute.vue"
+      - "frontend-app/src/features/progress/ProgressView.vue"
+      - "frontend-app/src/features/recent/RecentRoute.vue"
+      - "frontend-app/src/features/research-graph/ResearchGraphRoute.vue"
+      - "frontend-app/src/features/search/SearchRoute.vue"
+      - "frontend-app/src/features/tags/TagsRoute.vue"
+      - "frontend-app/src/features/work/WorkMainSurface.vue"
+      - "frontend-app/src/features/work/WorkResearchNotes.vue"
+      - "frontend-app/src/features/work/main-surface.ts"
+      - "frontend-app/src/features/work/notes-editor.ts"
+      - "frontend-app/src/features/work/pdf-adapter.ts"
+      - "frontend-app/src/workspace-shell/WorkspacePaneFrame.vue"
+      - "tools/pdf-viewer/src/page-view.tsx"
+      - "tools/pdf-viewer/src/viewer.tsx"
 
 permissions:
   contents: read

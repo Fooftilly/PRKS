@@ -33,7 +33,7 @@ import re
 from typing import TYPE_CHECKING, Any, NoReturn, Optional, Union
 from urllib.parse import unquote
 
-from backend.domain.works.video_sites import SITES
+from backend.domain.works.video_sites import player_origins
 from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label, safe_route
 from backend.runtime.performance import (
@@ -67,8 +67,8 @@ HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # constructable stylesheet. Images are PRKS's own too: a video thumbnail or a
 # note figure on another site is served as a saved copy (/api/remote-images,
 # #1351). The only other sites a page loads are the players of the video
-# sites (backend/domain/works/video_sites.py); a player of a site the Owner
-# added loads in a page of its own, with its own policy.
+# sites and the outside sources (backend/domain/works/video_sites.py); a player
+# of a site the Owner added loads in a page of its own, with its own policy.
 # Nothing else may frame PRKS, and no page URL leaves in Referer.
 CONTENT_SECURITY_POLICY = "; ".join((
     "default-src 'self'",
@@ -80,7 +80,7 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
     # 'self' is for the frame of a site the Owner added (player_sites.frame_page): it alone may be framed.
-    "frame-src 'self' " + " ".join(site.player for site in SITES.values()),
+    "frame-src 'self' " + " ".join(player_origins()),
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

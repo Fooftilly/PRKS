@@ -1561,6 +1561,8 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         },
     };
     const reads = [];
+    const offered = [];
+    globalThis.prksTakeNewerResearchNote = (_ctx, id, base) => { offered.push([id, base.value]); };
     globalThis.prksOfflineReadEntity = async (kind) => {
         reads.push(kind);
         return { value: { work_id: 'W-Q', research_note_revision: 3, private_note_revision: 0 }, source: 'server' };
@@ -1588,13 +1590,66 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         assert.equal(work.text_content, 'C', 'the late ACK of B is superseded by revision 3');
         assert.deepEqual([slot.value, slot.revision, slot.editRevision], ['C', 3, 1]);
         assert.deepEqual(reads, [], 'a superseded ACK needs no corrective read');
+        assert.deepEqual(offered, [['W-Q', 'B']], 'a pane that still shows B takes the newer note');
 
         await globalThis.prksSaveWorkNoteDurably('W-Q', RESEARCH_KIND, 'B and more', slot);
         assert.deepEqual(saved, [['B and more', { value: 'C', revision: 1 }]],
             'the next save conflicts instead of overwriting revision 3');
     } finally {
         delete globalThis.prksSync;
+        delete globalThis.prksTakeNewerResearchNote;
         delete globalThis.prksOfflineReadEntity;
+    }
+}
+
+/* #2926: the answer to B comes when revision 3 is known. A pane that shows B
+ * takes revision 3, also when another tab sent B or revision 3 says B again:
+ * its next edit must not start at the base of B. */
+async function aLateAnswerOffersTheNewerNote() {
+    const cases = [
+        ['own save', 'acknowledged', RESEARCH, 'C', true],
+        ['own Reminders', 'acknowledged', PRIVATE, 'C', true],
+        ["another tab's Reminders", 'relayed', PRIVATE, 'C', true],
+        ['the newer note says the same', 'acknowledged', RESEARCH, 'B', true],
+        ['the newer Reminders say the same', 'relayed', PRIVATE, 'B', true],
+        ['the same text and no base held', 'acknowledged', RESEARCH, 'B', false],
+        ['the queue cannot be read', 'acknowledged', RESEARCH, 'C', false, true],
+    ];
+    for (const [label, sent, operation, newer, taken, unreadable] of cases) {
+        const listeners = [];
+        const op = { op_id: 'late', operation, entity_type: 'work', entity_id: 'W-L',
+            status: 'syncing', base_revision: 1, payload: { text: 'B' }, created_at: new Date(0).toISOString() };
+        globalThis.prksSync = {
+            subscribe(fn) { listeners.push(fn); return () => {}; },
+            changed() {},
+            store: { listOperations: async () => (taken ? [op] : []) },
+        };
+        const offered = [];
+        globalThis.prksTakeNewerResearchNote = (_ctx, _id, base) => { offered.push([RESEARCH, base.value]); };
+        globalThis.prksTakeNewerReminders = (_ctx, _id, base) => { offered.push([PRIVATE, base.value]); };
+        const resources = {};
+        const work = { id: 'W-L', text_content: newer, private_notes: newer, research_note_revision: 3, private_note_revision: 3 };
+        const ctx = {
+            destroyed: false, tabId: 'late-' + label, generation: 1,
+            registerCleanup() {},
+            getEntity: () => work,
+            getResource: key => resources[key],
+            setResource: (key, value) => { resources[key] = value; },
+        };
+        try {
+            await globalThis.prksEnsureWorkNotesBase(ctx, work);
+            globalThis.prksBindWorkNotesSync(ctx);
+            if (unreadable) globalThis.prksSync.store.listOperations = async () => { throw new Error('no queue'); };
+            const answer = { op, operation, acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-L', server_revision: 2 } };
+            listeners.forEach(fn => fn(sent === 'relayed' ? { relayed: answer } : answer));
+            await settle();
+            assert.deepEqual(offered, taken ? [[operation, 'B']] : [], label);
+            assert.deepEqual([work.text_content, work.private_notes], [newer, newer], label + ': the newer note stays');
+        } finally {
+            delete globalThis.prksSync;
+            delete globalThis.prksTakeNewerResearchNote;
+            delete globalThis.prksTakeNewerReminders;
+        }
     }
 }
 
@@ -1854,6 +1909,7 @@ async function main() {
      * private-ACK subscription. */
     await correctiveAckReplacesTheMountedNote();
     await unsettledRowPinsTheEditBaseNotTheAckGuard();
+    await aLateAnswerOffersTheNewerNote();
     await relayedAckMovesOnlyItsOwnersBase();
     await relayedAckDuringSettlementIsKept();
     await aCachedBodyKeepsItsRevision();

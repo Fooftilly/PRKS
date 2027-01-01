@@ -45,6 +45,7 @@ class InstanceScope(Enum):
     OBJECT_LIFECYCLE = "object_lifecycle"  # object references and cleanup claims of every Library
     RETIRED_IDS = "retired_ids"  # a Work id merged away in any Library is never created again
     SYNC_OP_IDS = "sync_op_ids"  # an op_id another Library used answers OP_ID_REUSE
+    DICTIONARIES = "dictionaries"  # whether another Library still uses a dictionary
     BACKUP = "backup"  # backup runs of every Library (archive pruning)
     RESTORE = "restore"  # staging, the R4 replace and restore recovery
 

@@ -3,8 +3,9 @@ import { onBeforeUnmount, onMounted } from 'vue'
 import { t } from '../../i18n'
 import ModalDialog from '../../modal/ModalDialog.vue'
 import ShortcutsList from './ShortcutsList.vue'
-import { onShortcutKey, SHORTCUTS_DIALOG_ID } from './shortcuts'
+import { onShortcutKey, SHORTCUTS_DIALOG_ID, singleKeyShortcuts } from './shortcuts'
 
+window.prksSingleKeyShortcuts = () => singleKeyShortcuts.value
 onMounted(() => document.addEventListener('keydown', onShortcutKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onShortcutKey))
 </script>
