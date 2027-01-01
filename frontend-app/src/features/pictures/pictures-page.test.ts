@@ -598,6 +598,22 @@ describe('marked regions', () => {
     expect(written('/regions/').at(-1)!.body).toMatchObject({ comment: 'Old', revision: 2 })
   })
 
+  it.each(['saved', 'refused'])('keeps the comment and the regions when a backup was restored before the answer of the save: %s', async (kind) => {
+    const pane = await open([page('A', { regions: [region('A', { comment: 'In the backup' })] })])
+    await press(pane, '[data-region-edit]')
+    await pane.get('[data-region-comment]').setValue('Mine')
+    let respond: (response: Response) => void = () => {}
+    answer = ({ method }) => (method === 'PUT' ? new Promise<Response>((resolve) => { respond = resolve }) as never : null)
+    await pane.get('.page-regions__form').trigger('submit')
+    scope.tell('epoch')
+    const pages = [page('A', { regions: [region('A', { comment: 'After the backup', revision: 2 })] })]
+    respond(kind === 'saved' ? json({ pages }) : json({ error: 'The region changed.', code: 'REGION_CHANGED', pages }, 409))
+    await flushPromises()
+    expect((pane.get('[data-region-comment]').element as HTMLTextAreaElement).value).toBe('Mine')
+    expect(pane.get('[role="alert"]').text()).toContain('could not save')
+    expect(pane.text()).not.toContain('After the backup')
+  })
+
   it('does not edit a region when its page is left during the save before it', async () => {
     const pane = await open([page('A', { regions: [region('A'), region('B', { number: 2 })] }), page('B')])
     const edits = pane.findAll('[data-region-edit]')
