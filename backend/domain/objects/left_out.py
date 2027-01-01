@@ -6,7 +6,7 @@ anew, and the code that stores such an object deletes its row.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Protocol
 
@@ -32,7 +32,7 @@ class LeftOut:
 
 
 class Execute(Protocol):
-    def __call__(self, query: LiteralString, params: Mapping[str, Any] | Sequence[Any], /) -> Any: ...
+    def __call__(self, query: LiteralString, params: Mapping[str, Any], /) -> Any: ...
 
 
 def _names(keys: Iterable[StorageKey]) -> list[str]:
@@ -41,8 +41,9 @@ def _names(keys: Iterable[StorageKey]) -> list[str]:
 
 def recorded(execute: Execute, library_id: str, keys: Optional[Iterable[StorageKey]] = None) -> dict[StorageKey, LeftOut]:
     """All rows of the Library, or those of ``keys``. ``execute`` answers rows as tuples."""
+    params = {"library_id": library_id, "names": None if keys is None else _names(keys)}
     return {StorageKey(NAMESPACE_ASSET_OBJECTS, name): LeftOut(int(size), sha256)
-            for name, size, sha256 in execute(_READ, {"library_id": library_id, "names": None if keys is None else _names(keys)}).fetchall()}
+            for name, size, sha256 in execute(_READ, params).fetchall()}
 
 
 def add(execute: Execute, library_id: str, files: Mapping[StorageKey, LeftOut]) -> None:
