@@ -60,6 +60,22 @@ export async function mayBecomeMain(tabId: string, assetId: string): Promise<boo
   return true
 }
 
+/** The tabs and the files that wait while a file becomes the main one. */
+const waiting = reactive(new Set<string>())
+
+/** The panes that `mayBecomeMain` asked take no edits meanwhile: the answer closes them. */
+export async function becomesMain<T>(tabId: string, assetId: string, run: () => Promise<T>): Promise<T> {
+  waiting.add(tabId).add(assetId)
+  try {
+    return await run()
+  } finally {
+    waiting.delete(tabId)
+    waiting.delete(assetId)
+  }
+}
+
+export const waits = (tabId: string, assetId: string): boolean => waiting.has(tabId) || waiting.has(assetId)
+
 export function openFile(tabId: string, workId: string, assetId: string): void {
   const shown = open.get(tabId)
   if (shown?.workId === workId && shown.assetId === assetId) return
