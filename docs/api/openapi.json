@@ -18033,11 +18033,32 @@
               "type": "string"
             },
             "description": "``note``: only free Notes."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The first 200 of them, the one changed last first, and how many there are.",
+            "description": "A part of them, the one changed last first, and how many there are.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18047,7 +18068,7 @@
             }
           },
           "400": {
-            "description": "The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind (INVALID_FILTER).",
+            "description": "The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind or a number out of its range (INVALID_FILTER).",
             "content": {
               "application/json": {
                 "schema": {

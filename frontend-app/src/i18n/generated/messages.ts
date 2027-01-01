@@ -3066,10 +3066,10 @@ export interface MessageParams {
   'search.noResults': never
   'search.noTaggedFiles': never
   'search.notes.file': never
-  'search.notes.first': { shown: string | number; total: string | number }
   'search.notes.free': never
   'search.notes.loadFailed': never
   'search.notes.more': never
+  'search.notes.moreFailed': never
   'search.notes.none': never
   'search.notes.unavailable': never
   'search.nothingTagged': never

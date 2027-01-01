@@ -28,9 +28,12 @@ function isFoundNotes(value: unknown): value is FoundNotes {
     Number.isSafeInteger(found.total) && found.total! >= found.notes.length
 }
 
-/** The free Notes and the notes of files that a search with bangs finds. `any`: it is a search in all fields. */
-export async function fetchFoundNotes(search: string, any: boolean, signal: AbortSignal): Promise<FoundNotes> {
-  const answer = await prksApiRequest('/api/search/notes', { query: { q: search, ...(any ? { any: '1' } : {}) }, signal })
+/** The most notes that one answer holds. */
+export const MAX_FOUND_NOTES = 200
+
+/** A part of the free Notes and the notes of files that a search with bangs finds. `any`: it is a search in all fields. */
+export async function fetchFoundNotes(search: string, any: boolean, part: { limit: number; offset: number }, signal: AbortSignal): Promise<FoundNotes> {
+  const answer = await prksApiRequest('/api/search/notes', { query: { q: search, ...(any ? { any: '1' } : {}), limit: String(part.limit), offset: String(part.offset) }, signal })
   if (!isFoundNotes(answer)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
   return answer
 }

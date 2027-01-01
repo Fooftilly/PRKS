@@ -2113,7 +2113,7 @@
         const errorOwner = {};
         Promise.all([
             fetchSearch(q, null, { any: '1', errorOwner: errorOwner }),
-            searchesNotes(q) && root.fetchFoundFreeNotes ? root.fetchFoundFreeNotes(q, { errorOwner: errorOwner }) : [],
+            searchesNotes(q) && root.fetchFoundFreeNotes ? root.fetchFoundFreeNotes(q, MAX_NOTES, { errorOwner: errorOwner }) : [],
         ])
             .then(function ([data, notes]) {
                 if (gen !== state.queryGen) return;

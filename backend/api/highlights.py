@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from backend.api_contract.annotations import HighlightList
 from backend.api_contract.boundary import dump_response
 from backend.api_contract.operation import Operation, Param, error, ok
@@ -11,17 +9,6 @@ from backend.web.http import Request, Response, json_response
 from backend.web.routing import Cost, route
 
 _SCOPES = ("work_id", "folder_id", "project_id")
-_MAX_NUMBER_DIGITS = 9
-
-
-def _whole(req: Request, name: str, missing: int, least: int, most: Optional[int] = None) -> int:
-    raw = req.query_value(name)
-    if not raw:
-        return missing
-    number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= _MAX_NUMBER_DIGITS else -1
-    if number < least or (most is not None and number > most):
-        raise ValueError(f"{name} is not valid.")
-    return number
 
 
 def highlight_list(req: Request) -> Response:
@@ -39,9 +26,9 @@ def highlight_list(req: Request) -> Response:
             raise ValueError("A filter is not valid.")
         found = highlights.highlights(
             *req.actor, where=scopes[0] if scopes else None, q=req.query_value("q"),
-            search=req.query_value("search"), any_mode=_whole(req, "any", 0, 0, 1) == 1, meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
-            limit=_whole(req, "limit", highlights.DEFAULT_LIMIT, 1, highlights.MAX_LIMIT),
-            offset=_whole(req, "offset", 0, 0))
+            search=req.query_value("search"), any_mode=req.query_number("any", 0, 0, 1) == 1, meaning=req.query_value("meaning"), passages=req.query_number("passages", 0, 0, 1) == 1,
+            limit=req.query_number("limit", highlights.DEFAULT_LIMIT, 1, highlights.MAX_LIMIT),
+            offset=req.query_number("offset", 0, 0))
     except QueryRefused as refused:
         return json_response(req, 400, {"error": str(refused), "code": refused.code})
     except ValueError as refused:

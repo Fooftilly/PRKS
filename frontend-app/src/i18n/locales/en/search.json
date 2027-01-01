@@ -92,7 +92,7 @@
     "unavailable": "The search in notes needs a connection to PRKS.",
     "loadFailed": "The notes could not be searched.",
     "more": "Show more notes",
-    "first": "These are the first {{shown}} of {{total}} notes. Add a word to find fewer."
+    "moreFailed": "More notes could not be loaded."
   },
   "highlights": {
     "none": "No highlight has these words in its text or its comment.",

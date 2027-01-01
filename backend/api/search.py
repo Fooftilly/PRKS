@@ -60,9 +60,14 @@ def found_notes(req: Request) -> Response:
     if kind not in ("", "note"):
         return json_response(req, 400, {"error": "The kind is not valid.", "code": "INVALID_FILTER"})
     try:
-        data = found_notes.found_notes(*req.actor, req.query_value("q"), req.query_value("any") in _ANY_ON, free=kind == "note")
+        data = found_notes.found_notes(
+            *req.actor, req.query_value("q"), req.query_value("any") in _ANY_ON, free=kind == "note",
+            limit=req.query_number("limit", found_notes.DEFAULT_LIMIT, 1, found_notes.MAX_LIMIT),
+            offset=req.query_number("offset", 0, 0))
     except queries.QueryRefused as refused:
         return json_response(req, 400, {"error": str(refused), "code": refused.code})
+    except ValueError as refused:
+        return json_response(req, 400, {"error": str(refused), "code": "INVALID_FILTER"})
     return json_response(req, 200, dump_response(FoundNotes, data))
 
 
@@ -98,13 +103,15 @@ ROUTES = (
                                   "filters. Ignored with ``tag``: the Tag filter wins.")))),
     route("GET", "/api/search/notes", found_notes, cost=Cost.SEARCH, contract=Operation(
         "searchNotes", "Search the free Notes and the notes of files", "notes",
-        {200: ok(FoundNotes, "The first 200 of them, the one changed last first, and how many there are."),
+        {200: ok(FoundNotes, "A part of them, the one changed last first, and how many there are."),
          400: error("The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown "
-                    "kind (INVALID_FILTER).")},
+                    "kind or a number out of its range (INVALID_FILTER).")},
         params=(_filter("q", "The text of a search with its bangs, as for ``/api/search``. The notes hold the words of "
                              "``!n``, else those of the text. The other parts limit the files, and leave the free "
                              "Notes out."), _filter("any", "The mode of the search, as for ``/api/search``."),
-                _filter("kind", "``note``: only free Notes.")))),
+                _filter("kind", "``note``: only free Notes."),
+                Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 200, "default": 50}),
+                Param("offset", schema={"type": "integer", "minimum": 0, "default": 0})))),
     route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, outcome=Outcome.UNPROTECTED, contract=Operation(
         "queuePdfTextRebuild", "Queue the rebuild of the PDF text index", "works",
         {200: ok(TextRebuildQueued, "Queued, or one already was; the counters are zero.")},

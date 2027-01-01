@@ -108,20 +108,18 @@ class FoundNotesTests(SearchFieldsTestCase):
         self.check({"!n gap": [free, other, file], "!n gap !a nagel": [file], "gap !a nagel": [file], "shores !n gap": [free, file],
                     "!a nagel": [], "!h gap !n gap": []})
 
-    def test_the_answer_ends_after_a_number_and_says_how_many_there_are(self) -> None:
+    def test_a_part_says_how_many_there_are(self) -> None:
         ids = [self.note(f"Note {number}", "gap") for number in range(3)]
-        whole, found_notes.LIMIT = found_notes.LIMIT, 2
-        self.addCleanup(setattr, found_notes, "LIMIT", whole)
-        found = self.read("gap")
-        self.assertEqual(([row["id"] for row in found["notes"]], found["total"]), ([ids[2], ids[1]], 3))
+        for offset, wanted in ((0, [ids[2], ids[1]]), (2, [ids[0]]), (3, [])):
+            with self.subTest(offset=offset):
+                found = found_notes.found_notes(self.db, self.ctx, "gap", limit=2, offset=offset)
+                self.assertEqual(([row["id"] for row in found["notes"]], found["total"]), (wanted, 3))
 
     def test_free_notes_alone_are_not_hidden_by_newer_file_notes(self) -> None:
         free = self.note("Old", "gap")
         self.file("New", "gap")
         self.file("Newer", "gap")
-        whole, found_notes.LIMIT = found_notes.LIMIT, 1
-        self.addCleanup(setattr, found_notes, "LIMIT", whole)
-        found = found_notes.found_notes(self.db, self.ctx, "!n gap", free=True)
+        found = found_notes.found_notes(self.db, self.ctx, "!n gap", free=True, limit=1)
         self.assertEqual(([row["id"] for row in found["notes"]], found["total"]), ([free], 1))
 
     def test_another_library_has_none_of_them(self) -> None:
@@ -165,6 +163,9 @@ class HighlightBangTests(HighlightTestCase):
 
     def test_q_and_search_are_not_mixed(self) -> None:
         self.refused(400, "INVALID_FILTER", "GET", "/api/highlights?q=a&search=b")
+        for query in ("limit=0", "limit=201", "limit=x", "offset=-1", "kind=x"):
+            with self.subTest(query=query):
+                self.refused(400, "INVALID_FILTER", "GET", f"/api/search/notes?q=a&{query}")
 
     def test_another_library_has_none_of_them(self) -> None:
         work = self.work("Bats", mark(contents="Nagel"))

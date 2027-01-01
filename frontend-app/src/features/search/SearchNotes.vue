@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { fetchFoundNotes, type FoundNotes } from '../../api/found-notes'
+import { fetchFoundNotes, MAX_FOUND_NOTES, type FoundNote, type FoundNotes } from '../../api/found-notes'
 import { isAbortError, noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
 import { useConnected } from '../../components/use-connected'
-import { formatters, t } from '../../i18n'
+import { t } from '../../i18n'
 import { noteName } from '../notes/view'
 import { textToFindIn } from './bangs'
 import { textsToFind, type FoundPlace } from './found-place'
@@ -23,14 +23,19 @@ const STEP = 50
 const root = ref<HTMLElement | null>(null)
 const phase = ref<'loading' | 'ready' | 'unavailable' | 'failed'>('loading')
 const found = shallowRef<FoundNotes>({ notes: [], total: 0 })
-const drawn = ref(STEP)
+const more = ref<'' | 'busy' | 'failed'>('')
 let reading: AbortController | null = null
+
+const keyOf = (note: FoundNote): string => `${note.kind}-${note.id}`
 
 async function read(): Promise<void> {
   reading?.abort()
   const mine = (reading = new AbortController())
+  more.value = ''
+  // A list that is read again keeps its length.
+  const limit = Math.min(MAX_FOUND_NOTES, Math.max(1, Math.ceil(found.value.notes.length / STEP)) * STEP)
   try {
-    const answer = await fetchFoundNotes(props.search, props.any, mine.signal)
+    const answer = await fetchFoundNotes(props.search, props.any, { limit, offset: 0 }, mine.signal)
     if (reading !== mine) return
     found.value = answer
     count.value = answer.total
@@ -48,7 +53,7 @@ watch([() => props.search, () => props.any, () => props.generation], ([search, a
   if (search !== searchBefore || any !== anyBefore) {
     phase.value = 'loading'
     count.value = null
-    drawn.value = STEP
+    found.value = { notes: [], total: 0 }
   }
   void read()
 }, { immediate: true })
@@ -62,11 +67,11 @@ onBeforeUnmount(() => {
 })
 
 const words = computed(() => textToFindIn(props.search, 'notes'))
-const rows = computed(() => found.value.notes.slice(0, drawn.value).map((row) => {
+const rows = computed(() => found.value.notes.map((row) => {
   const free = row.kind === 'note'
   const text = window.prksPlainNoteText?.(row.text || row.excerpt) ?? (row.text || row.excerpt)
   return {
-    key: `${row.kind}-${row.id}`,
+    key: keyOf(row),
     href: `#/${free ? 'notes' : 'works'}/${encodeURIComponent(row.id)}`,
     icon: free ? 'notebook-pen' : 'file-text',
     kind: t(free ? 'search.notes.free' : 'search.notes.file'),
@@ -78,7 +83,25 @@ const rows = computed(() => found.value.notes.slice(0, drawn.value).map((row) =>
 
 async function onMore(): Promise<void> {
   const next = rows.value.length
-  drawn.value += STEP
+  const mine = reading
+  if (!mine || more.value === 'busy') return
+  more.value = 'busy'
+  try {
+    const part = await fetchFoundNotes(props.search, props.any, { limit: STEP, offset: next }, mine.signal)
+    if (reading !== mine) return
+    const known = new Set(found.value.notes.map(keyOf))
+    const added = part.notes.filter((note) => !known.has(keyOf(note)))
+    const notes = [...found.value.notes, ...added]
+    // Notes that moved between two reads can leave a part without a new one: it was the last.
+    found.value = { notes, total: added.length ? part.total : notes.length }
+    count.value = part.total
+    more.value = ''
+  } catch (error) {
+    if (reading !== mine || isAbortError(error)) return
+    if (!(error instanceof PrksApiError)) noteFinalPrksTransportFailure(error)
+    more.value = 'failed'
+    return
+  }
   await nextTick()
   root.value?.querySelectorAll<HTMLElement>('.search-note__open')[next]?.focus()
 }
@@ -105,8 +128,10 @@ async function onMore(): Promise<void> {
           </a>
         </li>
       </ul>
-      <PrksButton v-if="found.notes.length > rows.length" size="sm" data-search-notes-more @click="onMore">{{ t('search.notes.more') }}</PrksButton>
-      <PrksInlineMessage v-else-if="found.total > rows.length">{{ t('search.notes.first', { shown: formatters().number(rows.length), total: formatters().number(found.total) }) }}</PrksInlineMessage>
+      <div v-if="found.total > rows.length">
+        <PrksButton size="sm" :busy="more === 'busy'" :busy-label="t('common.status.loading')" data-search-notes-more @click="onMore">{{ t('search.notes.more') }}</PrksButton>
+        <PrksInlineMessage v-if="more === 'failed'" tone="error" status>{{ t('search.notes.moreFailed') }}</PrksInlineMessage>
+      </div>
     </template>
   </section>
 </template>

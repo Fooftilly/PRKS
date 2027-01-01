@@ -485,11 +485,11 @@ async function prksSearchRefusal(res) {
         default: return null;
     }
 }
-/** The free Notes that a search with bangs finds. */
-async function fetchFoundFreeNotes(query, options = {}) {
+/** The first `limit` free Notes that a search with bangs finds. */
+async function fetchFoundFreeNotes(query, limit, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
     try {
-        const res = await prksRequest('/api/search/notes?' + new URLSearchParams({ q: query, kind: 'note' }), { signal: prksApiSignal(options) });
+        const res = await prksRequest('/api/search/notes?' + new URLSearchParams({ q: query, kind: 'note', limit: String(limit) }), { signal: prksApiSignal(options) });
         const data = await prksParseJsonResponse(res, null, 'search', errorOwner);
         return Array.isArray(data?.notes) ? data.notes : [];
     } catch (e) {

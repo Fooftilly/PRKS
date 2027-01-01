@@ -23311,6 +23311,8 @@ export interface operations {
                 any?: string;
                 /** @description ``note``: only free Notes. */
                 kind?: string;
+                limit?: number;
+                offset?: number;
                 /** @description The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out. */
                 q?: string;
             };
@@ -23320,7 +23322,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The first 200 of them, the one changed last first, and how many there are. */
+            /** @description A part of them, the one changed last first, and how many there are. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -23329,7 +23331,7 @@ export interface operations {
                     "application/json": components["schemas"]["FoundNotes"];
                 };
             };
-            /** @description The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind (INVALID_FILTER). */
+            /** @description The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind or a number out of its range (INVALID_FILTER). */
             400: {
                 headers: {
                     [name: string]: unknown;

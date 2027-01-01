@@ -44,7 +44,7 @@ it('names a note by the start of its text, and opens Find also without a line to
   expect(wrapper.get('li').attributes('data-prks-found')).toBeDefined()
   await wrapper.setProps({ any: false })
   await flushPromises()
-  expect(request.mock.calls[1]![1].query).toEqual({ q: '!n "sand moves"' })
+  expect(request.mock.calls[1]![1].query).toEqual({ q: '!n "sand moves"', limit: '50', offset: '0' })
   delete window.prksNoteName
 })
 
@@ -69,13 +69,50 @@ it('reads the same search again after a repaint, and keeps the rows until then',
   expect(request).toHaveBeenCalledTimes(3)
 })
 
-it('draws the rows in steps and says when the server has more', async () => {
-  request.mockResolvedValue({ total: 90, notes: Array.from({ length: 60 }, (_, at) => note(`N-${at}`)) })
+const some = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => note(`N-${from + at}`))
+const asked = () => request.mock.calls.map(([, { query }]) => [Number(query.limit), Number(query.offset)])
+
+it('reads the next part on request, and as many again after a change', async () => {
+  request.mockResolvedValueOnce({ total: 80, notes: some(0, 50) })
   const wrapper = await open()
+  const more = wrapper.get('[data-search-notes-more]')
+  request.mockRejectedValueOnce(new PrksApiError('No', 500, ''))
+  await more.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('More notes could not be loaded')
   expect(wrapper.findAll('li')).toHaveLength(50)
+  // One note came to the top between the two reads.
+  request.mockResolvedValueOnce({ total: 81, notes: some(49, 80) })
+  await more.trigger('click')
+  await flushPromises()
+  expect(wrapper.findAll('li')).toHaveLength(80)
+  expect(count).toHaveBeenLastCalledWith(81)
+  request.mockResolvedValueOnce({ total: 81, notes: [note('N-79')] })
+  await more.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-search-notes-more]').exists()).toBe(false)
+  request.mockResolvedValueOnce({ total: 81, notes: some(0, 81) })
+  await wrapper.setProps({ generation: 2 })
+  await flushPromises()
+  expect(wrapper.findAll('li')).toHaveLength(81)
+  request.mockResolvedValueOnce({ total: 0, notes: [] })
+  await wrapper.setProps({ search: '!n mud' })
+  await flushPromises()
+  expect(asked()).toEqual([[50, 0], [50, 50], [50, 50], [50, 80], [100, 0], [50, 0]])
+})
+
+it('drops a part that comes after another search', async () => {
+  request.mockResolvedValueOnce({ total: 80, notes: some(0, 50) })
+  const wrapper = await open()
+  let answer: (part: unknown) => void = () => {}
+  request.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
   await wrapper.get('[data-search-notes-more]').trigger('click')
-  expect(wrapper.findAll('li')).toHaveLength(60)
-  expect(wrapper.text()).toContain('the first 60 of 90 notes')
+  request.mockResolvedValueOnce({ total: 1, notes: [note('N-99')] })
+  await wrapper.setProps({ search: '!n mud' })
+  answer({ total: 80, notes: some(50, 80) })
+  await flushPromises()
+  expect(wrapper.findAll('li')).toHaveLength(1)
+  expect(count).toHaveBeenLastCalledWith(1)
 })
 
 it('tells no connection and a refusal apart, and has no count then', async () => {
