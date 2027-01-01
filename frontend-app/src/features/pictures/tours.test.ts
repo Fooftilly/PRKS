@@ -267,6 +267,35 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One', 'Two'])
   })
 
+  it('leaves the equal step of somebody else alone when the server refused the own one', async () => {
+    const pane = await open([tour([step('A', 'One')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-add]')
+    answer = ({ body }) => {
+      kept = { tours: [tour([step('A', 'Theirs'), body.steps[1]!], { revision: 2 })], changes: 2 }
+      return json({ error: 'The tour changed.', code: 'TOUR_CHANGED', ...kept }, 409)
+    }
+    await fill(pane, 'Two')
+    answer = () => null
+    await fill(pane, 'Mine')
+    expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['Theirs', 'Two', 'Mine'])
+  })
+
+  it('tells that a move failed while the form of another tour is closed', async () => {
+    const other = `PT-${'B'.repeat(32)}`
+    const pane = await open([tour([step('A', 'One')]), tour([step('A', 'One'), step('B', 'Two')], { id: other })])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="0"] [data-step-edit]')
+    await pane.get('[data-tour-title]').setValue('Draft')
+    await press(pane, `[data-tour="${other}"]`)
+    answer = () => { throw new TypeError('offline') }
+    await press(pane, '[data-step-at="0"] [data-step-later]')
+    expect(alert(pane)).toBe('PRKS could not save the tour. Check the connection and try again.')
+    await press(pane, `[data-tour="${ID}"]`)
+    expect((pane.get('[data-tour-title]').element as HTMLInputElement).value).toBe('Draft')
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('never takes an equal step for the one of the form', async () => {
     const [one, two] = [step('A', 'One'), step('B', 'Two')]
     const pane = await open([tour([one, two, one])])
