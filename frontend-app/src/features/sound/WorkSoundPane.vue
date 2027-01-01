@@ -79,7 +79,7 @@ onBeforeUnmount(() => end.abort())
       <p v-if="permission" class="work-sound__permission" data-sound-permission>
         <PrksIcon name="quote" size="nav" /><span><strong>{{ t('fieldLabel.work.quotePermission') }}</strong> {{ permission }}</span>
       </p>
-      <SoundShape :bars="recording.bars" :length="length" :time="time" :marks="recording.marks" @seek="go" @toggle="playOrPause" />
+      <SoundShape v-if="!recording.left_out" :bars="recording.bars" :length="length" :time="time" :marks="recording.marks" @seek="go" @toggle="playOrPause" />
       <PrksInlineMessage v-if="recording.left_out" tone="warning" data-sound-left-out>{{ t('sound.leftOut') }}</PrksInlineMessage>
       <p v-else-if="reading" class="meta-row" role="status">{{ t('sound.reading') }}</p>
       <p v-else-if="!recording.bars && !readOnly" class="meta-row work-sound__draw" data-prks-edit>
