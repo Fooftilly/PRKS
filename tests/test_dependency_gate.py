@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 _PROJECT = Path(__file__).resolve().parents[1]
@@ -44,6 +45,8 @@ from scripts.dependency_gate import (
     validate_inventory,
     validate_npm_island,
     validate_runtime_lock,
+    validate_runtime_wheels,
+    wheel_fits,
     parse_runtime_lock,
     validate_vue_production,
     validate_vue_source,
@@ -1634,6 +1637,63 @@ _LOCKED_DOCKERFILE = (
     "RUN pip install --no-cache-dir --isolated \\\n"
     "    --only-binary=:all: --require-hashes -r requirements-lock.txt\n"
 )
+
+
+class RuntimeWheelTests(unittest.TestCase):
+    """A locked package must have a file for amd64 and arm64 (#2849)."""
+
+    X86 = "demo-1.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+    ARM = "demo-1.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"
+
+    def _issues(self, published, *, marker="", locked=None):
+        shas = {f"{number:064x}": name for number, name in enumerate(published, 1)}
+        hashes = " ".join(f"--hash=sha256:{sha}" for sha, name in shas.items() if locked is None or name in locked)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Dockerfile").write_text("FROM python:3.14-slim\n", encoding="utf-8")
+            (root / "requirements-lock.txt").write_text(f"demo==1.0{marker} {hashes}\n", encoding="utf-8")
+            return validate_runtime_wheels(root, files=lambda name, version: shas).issues
+
+    def test_a_file_for_each_processor_or_for_any_passes(self):
+        for published in ([self.X86, self.ARM], ["demo-1.0-py3-none-any.whl"], ["demo-1.0-py2.py3-none-any.whl"],
+                          ["demo-1.0-cp39-abi3-manylinux_2_28_x86_64.whl",
+                           "demo-1.0-cp39-abi3-manylinux_2_28_aarch64.whl"]):
+            with self.subTest(published=published):
+                self.assertEqual(self._issues(published), [])
+
+    def test_a_package_without_a_file_for_one_processor_is_named(self):
+        for published, processor in (([self.X86], "arm64"), ([self.ARM, "demo-1.0.tar.gz"], "amd64"),
+                                     ([self.X86, "demo-1.0-cp314-cp314-musllinux_1_2_aarch64.whl"], "arm64"),
+                                     ([self.X86, "demo-1.0-cp314-cp314-macosx_11_0_arm64.whl"], "arm64"),
+                                     ([self.X86, "demo-1.0-cp313-cp313-manylinux_2_28_aarch64.whl"], "arm64")):
+            with self.subTest(published=published):
+                issues = self._issues(published)
+                self.assertEqual([issue.code for issue in issues], ["runtime_wheel_missing"])
+                self.assertIn(f"demo==1.0 has no wheel for Python 3.14 on Linux {processor},", issues[0].message)
+
+    def test_a_published_file_that_the_lock_does_not_hold_does_not_count(self):
+        self.assertEqual([issue.code for issue in self._issues([self.X86, self.ARM], locked=[self.X86])],
+                         ["runtime_wheel_missing"])
+
+    def test_a_package_for_another_system_is_left_out(self):
+        windows = ["demo-1.0-cp314-cp314-win_amd64.whl"]
+        self.assertEqual(self._issues(windows, marker=" ; sys_platform == 'win32'"), [])
+        self.assertNotEqual(self._issues(windows, marker=" ; implementation_name != 'PyPy'"), [])
+
+    def test_a_free_threaded_or_newer_stable_file_does_not_fit(self):
+        for filename in ("demo-1.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
+                         "demo-1.0-cp315-abi3-manylinux_2_28_x86_64.whl"):
+            with self.subTest(filename=filename):
+                self.assertFalse(wheel_fits(filename, (3, 14), "x86_64"))
+
+    def test_no_answer_from_pypi_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Dockerfile").write_text("FROM python:3.14-slim\n", encoding="utf-8")
+            (root / "requirements-lock.txt").write_text(f"demo==1.0 --hash=sha256:{'0' * 64}\n", encoding="utf-8")
+            files = mock.Mock(side_effect=OSError("no network"))
+            self.assertEqual([issue.code for issue in validate_runtime_wheels(root, files=files).issues],
+                             ["runtime_wheels_unknown"])
 
 
 class RuntimeLockTests(unittest.TestCase):
