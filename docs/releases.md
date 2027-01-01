@@ -80,7 +80,7 @@ gh attestation verify prks-<version>.tar.gz --repo Fooftilly/PRKS
 
 ## Make a release (maintainer)
 
-The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once for each processor, each on a machine of its kind, and publishes those same bytes. It never rebuilds after the tests. When one processor fails, nothing is published.
+The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once for each processor, each on a machine of its kind, and publishes those same bytes. The jobs that build, test and combine the images are in `.github/workflows/image.yml`, which the nightly image uses too. It never rebuilds after the tests. When one processor fails, nothing is published.
 
 1. Merge a pull request that sets `PRKS_VERSION` in `backend/version.py` and adds a `## <version>` section to `CHANGELOG.md`. Use `X.Y.Z`, or `X.Y.ZrcN` for a release candidate, which is published as a prerelease.
 2. Run the workflow on `master` with `sha` set to master's head and the same `version`. Every job uses the commit the run started on; `sha` MUST name that commit. Leave `publish` unset for a dry run.
@@ -104,3 +104,16 @@ One-time setup before the first publish:
   - **Wait timer**: off. **Allow administrators to bypass configured protection rules**: off, so every publish has an approval record.
   - No environment secrets or variables. The publish job uses only the workflow token.
 - After the first push, make the `prks` package on GitHub Container Registry public.
+
+## Nightly images
+
+[Nightly Images](wiki/Nightly-Images.md) is the page for users. `.github/workflows/nightly.yml` is the last job of `master-ci.yml`. It runs only when that night's checks passed.
+
+1. A job without write rights decides (`scripts/release/nightly.py plan`). It reads the newest run of each gate on exactly this commit, and the versions of the package. It refuses a commit that a gate did not pass. It builds nothing when this commit has a nightly image.
+2. `image.yml` builds, tests and combines both images, as for a release. It makes no archives and no notes. The build writes the version `X.Y.Z.dev<date>+<commit>` into `backend/version.py`, and the tests compare the version of the image with it.
+3. The publish job attests the list and both images. It pushes the list under `nightly-<date>-<commit>` and compares its digest. Then it moves `nightly` to it. It refuses each tag of another form, so it cannot write the tag of a release. No person approves this: an image gets here only from `master` and only after all gates.
+4. It deletes the nightly lists older than 14 days and the images that only they name. The list with the tag `nightly` stays at any age. A version with a tag of another form, and each version that it names, stays.
+
+The CI statistics site has `nightly.json`. The `site` job of `ci-stats.yml` writes it each morning from the package.
+
+Run the workflow by hand on `master` with `publish` unset to see what a night would publish and delete. It then builds and tests, and changes nothing. A pull request that changes the workflow builds and tests too.
