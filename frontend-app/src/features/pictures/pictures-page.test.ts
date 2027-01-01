@@ -468,6 +468,18 @@ describe('marked regions', () => {
     again.mockRestore()
   })
 
+  it.each([['DELETE_WORK', 'work'], ['DELETE_PERSON', 'person'], ['DELETE_CONCEPT', 'concept'], ['DELETE_PROJECT', 'project']] as const)('leaves out the links to a deleted record: %s', async (operation, kind) => {
+    let tell = (_event: unknown) => {}
+    registerMapPlaces({ prksSync: { subscribe: (listener: typeof tell) => { tell = listener; return () => {} } } } as unknown as Window)
+    const links = ['1', '2'].map((id) => ({ kind, id, title: `Record ${id}` }))
+    const pane = await open([page('A', { regions: [region('A', { links })] })])
+    expect(pane.text()).toContain('Record 1')
+    tell({ relayed: { acknowledged: {}, operation, op: { entity_id: '1' } } })
+    await flushPromises()
+    expect(pane.text()).not.toContain('Record 1')
+    expect(pane.text()).toContain('Record 2')
+  })
+
   it('sends the old comment again when a save got no answer, because PRKS may have the new one', async () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
     const comment = () => pane.get('[data-region-comment]').element as HTMLTextAreaElement
