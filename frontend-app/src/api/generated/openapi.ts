@@ -28887,6 +28887,15 @@ export interface operations {
                     "image/webp": string;
                 };
             };
+            /** @description The cover is a page that stays at a library, and has no small copy yet: the address that fetches it. */
+            307: {
+                headers: {
+                    /** @description `/api/assets/{asset_id}/iiif-picture/small?turn=…` */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such Work, no stored PDF or pictures, or the page cannot be rendered. */

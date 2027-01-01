@@ -26774,6 +26774,18 @@
               }
             }
           },
+          "307": {
+            "description": "The cover is a page that stays at a library, and has no small copy yet: the address that fetches it.",
+            "headers": {
+              "Location": {
+                "description": "`/api/assets/{asset_id}/iiif-picture/small?turn=\u2026`",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
           },
