@@ -1,7 +1,6 @@
 /** Colors over the text of open books, without a change of the text itself. The browser has one list of them for the whole page. */
 import { HIGHLIGHT_COLORS } from '../work/highlight-meanings'
 
-export type Ink = 'highlight' | 'comment' | 'passage' | 'found' | 'chosen'
 export interface Painted {
   readonly name: string
   readonly range: Range

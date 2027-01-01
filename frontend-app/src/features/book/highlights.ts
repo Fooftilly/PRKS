@@ -158,4 +158,3 @@ export function useHighlights(workId: string, assetId: string) {
   }
 }
 
-export type Highlights = ReturnType<typeof useHighlights>
