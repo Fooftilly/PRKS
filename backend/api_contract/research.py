@@ -192,7 +192,7 @@ class SourceAuthor(BaseModel):
     id: str
     first_name: Optional[str]
     last_name: Optional[str]
-    role_type: Literal["Author"]
+    role_type: Literal["Author", "Interviewee"]
     credit_name: Optional[str]
     order_index: int
 

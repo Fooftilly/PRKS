@@ -5,6 +5,7 @@
  * parsers still check response shape. This module does not own caching or
  * write sequencing: the queue page does.
  */
+import { isSoundType } from '../features/sound/formats'
 import type { SavedFrom } from './sources'
 import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type { components } from './generated/openapi'
@@ -170,7 +171,7 @@ export interface ProcessingItemUploaded {
 }
 
 /**
- * Upload one PDF. `key` is the upload's idempotency key: send the same key
+ * Upload one PDF, or one sound file under its own content type. `key` is the upload's idempotency key: send the same key
  * again to retry, and the queue answers with the item it already holds.
  */
 export async function uploadProcessingItem(
@@ -178,7 +179,7 @@ export async function uploadProcessingItem(
   key: string,
   options: { folderId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
-  const body = file.type === 'application/pdf' ? file : new Blob([file], { type: 'application/pdf' })
+  const body = file.type === 'application/pdf' || isSoundType(file.type) ? file : new Blob([file], { type: 'application/pdf' })
   const payload = record(await prksApiRequest(PROCESSING_ITEMS_PATH, {
     method: 'POST',
     body,
@@ -341,6 +342,10 @@ export async function importProcessingItems(ids: readonly string[]): Promise<Pro
 }
 
 /** The same-origin URL of a ready item's uploaded PDF. */
+export function processingItemSoundUrl(id: string): string {
+  return `/api/processing-items/${encodeURIComponent(id)}/sound`
+}
+
 export function processingItemPdfUrl(id: string): string {
   return itemPath(id, '/pdf')
 }

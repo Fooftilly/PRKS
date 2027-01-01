@@ -195,6 +195,7 @@ const PRKS_BIBTEX_EXPORT_FIELD_DEFS = [
     ['introduction', 'Introduction'],
     ['foreword', 'Foreword'],
     ['afterword', 'Afterword'],
+    ['interviewer', 'Interviewer'],
     ['year', 'Year'],
     ['publisher', 'Publisher'],
     ['location', 'Location'],

@@ -33,7 +33,8 @@
     const FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
-        'citation_style', 'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until']);
+        'citation_style', 'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
+        'quote_permission']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
      * styles PRKS ships. A Work's `citation_style` is one of them, '' for
@@ -97,7 +98,7 @@
         source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
         language: 'fieldLabel.work.language',
         copy_kind: 'fieldLabel.work.copyKind', copy_place: 'fieldLabel.work.copyPlace',
-        borrowed_until: 'fieldLabel.work.borrowedUntil',
+        borrowed_until: 'fieldLabel.work.borrowedUntil', quote_permission: 'fieldLabel.work.quotePermission',
     });
     /* Field names in the reader's language, read when shown. */
     const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
@@ -252,6 +253,7 @@
     const isPage = page => Number.isInteger(page) && page >= 1 && page <= MAX_THUMB_PAGE;
     const CODECS = {
         copy_place: { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() },
+        quote_permission: { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() },
         /* The editor has always trimmed this before sending it to the ordinary
          * PATCH, so the durable path must trim identically -- otherwise moving
          * the field to local-first would silently start storing the leading

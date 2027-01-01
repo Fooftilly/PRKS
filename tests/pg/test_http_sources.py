@@ -101,8 +101,8 @@ class TakeTests(SourceTestCase):
             body = outbound.Download(mock.Mock(read=read), len(data), "test")
             return mock.patch.object(outbound, "download", return_value=mock.MagicMock(__enter__=lambda _self: body))
 
-        ends = mock.Mock(side_effect=[data[:20], b""])
-        stalls = mock.Mock(side_effect=[data[:9], TimeoutError()])
+        ends = mock.Mock(side_effect=[data[:5], data[5:20], b""])
+        stalls = mock.Mock(side_effect=[data[:5], TimeoutError()])
         with invented():
             for read in (ends, stalls):
                 with self.subTest(read=read), broken(read):
@@ -185,6 +185,13 @@ class SaveTests(SourceTestCase):
             self.ok(self.import_item(item, work_id=work_id, saved_from={**ABC, "rights": "Public\ndomain"}))
         self.assertEqual(self.saved_from(work_id), {"source": "vault", "id": "abc.12", "url": "https://vault.example/id/abc.12",
                                                     "version": "", "rights": "Public domain"})
+
+    def test_a_recording_is_not_the_pdf_of_a_source(self) -> None:
+        item = self.ok(self.raw_upload(b"ID3\x04" + bytes(64), filename="talk.mp3", content_type="audio/mpeg"), 201)["item"]
+        for chosen in ({"work_id": self.work()}, {}):
+            with invented():
+                self.refused(self.import_item(item, saved_from=ABC, **chosen), 409, "PROCESSING_NOT_A_PDF")
+        self.ok(self.import_item(item), 201)
 
     def test_a_person_cannot_rename_the_source_of_a_downloaded_pdf(self) -> None:
         item = self.taken("k1")

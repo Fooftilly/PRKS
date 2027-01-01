@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.reading_places import ReadingPlace
+from backend.api_contract.recordings import Recording
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 _FORBID = ConfigDict(extra="forbid")
@@ -46,7 +47,7 @@ class _WorkCard(BaseModel):
     status: str
     doc_type: Optional[str]
     file_path: str = Field(description="``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.")
-    source_kind: Optional[Literal["pdf", "video"]]
+    source_kind: Optional[Literal["pdf", "video", "audio"]]
     source_url: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]
@@ -113,8 +114,8 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf", "copy_place"]
-    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.")
+                   "notes", "pdf", "transcript", "copy_place"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
 
@@ -231,7 +232,7 @@ class WorkDetail(BaseModel):
     file_size_bytes: Optional[int]
     pdf_without_text: bool = Field(description=(
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
-    source_kind: Optional[Literal["pdf", "video"]]
+    source_kind: Optional[Literal["pdf", "video", "audio"]]
     source_url: Optional[str]
     saved_from: Optional[SavedFrom]
     source_mime: Optional[str]
@@ -259,6 +260,7 @@ class WorkDetail(BaseModel):
     copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
     copy_place: str = Field(description="Where the paper copy is; empty when not said.")
     borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
+    quote_permission: str = Field(description="What the people recorded allow; empty when not said.")
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -269,7 +271,8 @@ class WorkDetail(BaseModel):
     manifestation_count: int
     asset_count: int
     reading_place: Optional[ReadingPlace] = Field(
-        description="Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF.")
+        description="Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file.")
+    recording: Optional[Recording] = Field(description="The sound file of the Work, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]
@@ -315,6 +318,7 @@ class WorkMetadataFields(BaseModel):
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
     publisher: MetadataFieldValue
+    quote_permission: MetadataFieldValue
     status: MetadataFieldValue
     thumb_page: MetadataFieldValue
     volume: MetadataFieldValue
@@ -337,7 +341,7 @@ class WorkSourceState(BaseModel):
 
     work_id: str
     revision: int
-    source_kind: Literal["pdf", "video", ""] = Field(description="Empty: the Work has no Asset.")
+    source_kind: Literal["pdf", "video", "audio", ""] = Field(description="Empty: the Work has no Asset.")
     provider: str = Field(description="Empty unless a video.")
     provider_id: str = Field(description="Empty unless a video.")
     source_url: str = Field(description="Empty when unset.")
@@ -452,6 +456,7 @@ class WorkPatch(BaseModel):
     copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
     copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
     borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
+    quote_permission: str = omittable("What the people recorded allow: at most 300 characters.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 
@@ -553,7 +558,7 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "quote_permission", "paper", "note:research",
                           "note:private"]
 
 
@@ -807,6 +812,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    quote_permission: MergeSides
     paper: MergePaper
     declined_duplicates: int
     imported_items: int

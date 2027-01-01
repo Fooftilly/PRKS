@@ -1,5 +1,6 @@
 import { getProcessingItem, type ProcessingItemPdf } from '../../../api/processing-items'
 import { dropPdfUpload, startPdfUpload, type PdfUploadKeys } from '../../../api/works-create'
+import { isSoundType } from '../../sound/formats'
 
 /** How long to wait before each question whether the server has read the PDF. */
 const READ_DELAYS_MS = [300, 700, 1000, 2000, 4000, 8000, 15000]
@@ -37,7 +38,8 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void, uploaded: (i
         .then((id) => {
           if (!id || stop.signal.aborted) return undefined
           uploaded(id)
-          return read(id, stop.signal)
+          // Nothing reads a sound file.
+          return isSoundType(file.type) ? undefined : read(id, stop.signal)
         })
         .catch(() => undefined)
     },

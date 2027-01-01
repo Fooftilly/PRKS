@@ -206,6 +206,7 @@
             copy_kind: p.copy_kind || '',
             copy_place: p.copy_place || '',
             borrowed_until: p.borrowed_until || '',
+            quote_permission: '',
             linked_authors: [],
             primary_author: null,
             primary_editor: null,

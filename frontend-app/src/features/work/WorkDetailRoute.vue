@@ -1,16 +1,23 @@
 <script setup lang="ts">
+import { provide } from 'vue'
 import { t } from '../../i18n'
 import PrksPageState from '../../components/PrksPageState.vue'
+import { detailEditOwnerKey, type EditOwner } from '../detail-edit-leave'
 import WorkMainSurface from './WorkMainSurface.vue'
 import type { SourcePlace } from '../places/place'
 import type { WorkMainSurfaceModel } from './main-surface'
 
-defineProps<{
+const props = defineProps<{
+  /** The pane that shows the Work. An editor in it asks before the pane drops its text. */
+  owner?: EditOwner
   availability: 'ready' | 'not-found'
   surface: WorkMainSurfaceModel | null
-  /** The place that a followed link names, for a video. */
+  /** The place that a followed link names, for a video or a recording. */
   place?: SourcePlace | null
+  /** The texts that the search found in the transcript of a recording. */
+  found?: readonly string[] | null
 }>()
+if (props.owner) provide(detailEditOwnerKey, props.owner)
 </script>
 
 <template>
@@ -30,8 +37,12 @@ defineProps<{
     :kind="surface.kind"
     :has-file="surface.hasFile"
     :video="surface.video"
+    :sound="surface.sound"
+    :dated="surface.dated"
+    :permission="surface.permission"
     :paper="surface.paper"
     :web-page="surface.webPage"
     :place="place"
+    :found="found"
   />
 </template>

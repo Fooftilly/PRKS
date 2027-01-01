@@ -80,8 +80,8 @@ export function bangOf(kind: BangKind): Bang {
   return BANGS.find((bang) => bang.kind === kind)!
 }
 
-/** What the search looked for in the notes or in the PDF of a file: the clauses for that place, else the text. */
-export function textToFindIn(written: string, place: 'notes' | 'pdf'): string {
+/** What the search looked for in one place of a file: the clauses for that place, else the text. */
+export function textToFindIn(written: string, place: 'notes' | 'pdf' | 'transcript'): string {
   const { text, clauses } = parseBangs(written)
   return clauses.filter(({ kind }) => kind === place).map(({ value }) => value).join(' ') || text
 }
@@ -141,7 +141,8 @@ const TYPES: Readonly<Record<string, readonly string[]>> = {
   incollection: ['incollection', 'in collection'], inproceedings: ['inproceedings', 'in proceedings', 'conference paper'],
   proceedings: ['proceedings'], manual: ['manual'], mastersthesis: ['mastersthesis', "master's thesis", 'masters thesis', 'thesis'],
   phdthesis: ['phdthesis', 'phd thesis', 'thesis', 'dissertation'], techreport: ['techreport', 'technical report', 'report'],
-  unpublished: ['unpublished'], misc: ['misc'], online: ['online'], video: ['video'],
+  unpublished: ['unpublished'], misc: ['misc'], online: ['online'], audio: ['audio', 'recording'], interview: ['interview'],
+  video: ['video'], sound: ['sound', 'recording', 'audio'],
 }
 
 /** The statuses or types that `value` names, as the server reads it. */

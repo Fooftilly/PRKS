@@ -668,6 +668,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
 | Pinned places | `pin_lists` L | One row per member (#2388): the records at the top of the sidebar, in their order. A change names one record and has a key, so one that comes twice counts once. A record that is gone is left out, a merge moves the pin to the record that stays, and it is in a backup |
+| Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
@@ -1128,6 +1129,11 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   nothing, and an extraction that locks first commits its row before the
   delete or replace removes it. So a stale extraction never leaves a row
   behind.
+  The text of a sound file is the text of its transcripts (`prks.transcripts`),
+  in the same table under the hash of the sound file. Every change of a
+  transcript queues `text.extract`, which locks the Asset row
+  `FOR NO KEY UPDATE` and reads the transcripts again, so the last job writes
+  what the last change kept. `matches` names it `transcript`, not `pdf`.
 - The text under a highlight (`annotations.marked_text`, #2332) is content of
   the annotation, in backups too: once the PDF is replaced nothing can read it
   again. The `annotations.read_text` job reads it at the stored rectangles and
@@ -2197,7 +2203,8 @@ rows.
 
 **Object types.** Before R1 writes any object, every archive object must be
 the type its key declares, as PRKS writes it: an `asset-objects` name ends in
-`.pdf` and its bytes start with `%PDF-`; a `portraits` or `remote-images`
+`.pdf` and its bytes start with `%PDF-`, or it ends in the name of a sound
+format and its bytes start as that format does (`media_files.py`); a `portraits` or `remote-images`
 name ends in `.webp` or `.jpg` and its bytes start with that format's
 signature. One mismatch refuses the restore (`object_type`). The check reads
 only each object's first bytes; the bytes are never decoded here, and a
@@ -2627,7 +2634,8 @@ the `processing-items` operations of `docs/api/openapi.json`.
    deleted marker as `PROCESSING_ITEM_DELETED`. A replay never recreates
    an item the user removed or imported.
 3. Otherwise stream the body into a fresh key through `put_new` with a
-   bounded buffer: the first bytes must be `%PDF-`, the body must match
+   bounded buffer: the first bytes must be `%PDF-`, or those of the sound
+   format that `Content-Type` names (`media_files.py`), the body must match
    `Content-Length` and stay under the upload cap, and the backend hashes
    and syncs it before publishing (§11.2). Nothing is linearized.
 4. One Library command adopts the key (§11.2) and inserts the item and its

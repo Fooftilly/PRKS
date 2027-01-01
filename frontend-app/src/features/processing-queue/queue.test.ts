@@ -196,7 +196,7 @@ describe('Processing queue', () => {
     expect(upload.mock.calls.map(call => call[3])).toEqual(['F-1', 'F-1', 'F-1'])
     expect(update).not.toHaveBeenCalled()
     expect(queue.state.uploads.map(one => one.message())).toEqual([
-      'Added to the queue.', 'Already in the queue.', 'The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.',
+      'Added to the queue.', 'Already in the queue.', 'The file is in the queue, but PRKS could not fill in the folder. Choose it below.',
     ])
   })
 

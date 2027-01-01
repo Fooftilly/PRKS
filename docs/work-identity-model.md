@@ -195,10 +195,13 @@ new Asset is created, and nothing new appears to the user (D3). A new Asset
 exists only when the user brings in another file or source: another scan, a
 file from elsewhere, a re-captured snapshot.
 
-`asset.kind ∈ { managed_file, external_stream }`:
+`asset.kind ∈ { managed_file, media_file, external_stream }`:
 
 - `managed_file`: bytes stored by PRKS under managed storage (PDFs today,
   web snapshots and attachments later). The UI calls it a **File**.
+- `media_file`: a sound file stored the same way (#2370). It is a kind of its
+  own, so that code for the pages of a PDF never takes one. `media_format`
+  names its format.
 - `external_stream`: identified by a provider and a provider ID (YouTube).
   This is where today's `SET_WORK_SOURCE` aggregate moves. The UI calls it a
   **Source** or stream (D1).
@@ -652,6 +655,7 @@ this edition**. The default scope for each current role type:
 | Editor | **Manifestation** (D6) | Usually edition-specific: a critical edition's editor, or a volume editor of one printing. **Ambiguous for anthologies**, where the editor is the creator of the compiled work. Each row's scope can be overridden, so such an Editor moves to Work scope. |
 | Translator | **Manifestation** | Identifies one translation. |
 | Introduction / Foreword / Afterword | **Manifestation** | They belong to one edition's apparatus. |
+| Interviewee / Interviewer | **Work** | They made the conversation itself, whoever prints it. With no Author, the Interviewees are cited in the Author's place. |
 | Reviewer | **Work** (D6) | The role's current product meaning in PRKS is not documented well enough to assign every existing Reviewer to one publication Version. A user may explicitly create or move a Reviewer role to Manifestation scope when that is what the relationship means. |
 | Mentioned | **Work** | "Person discussed in this work" is a research relationship. See §7.4 about its asset-derived origin. |
 
@@ -911,7 +915,7 @@ the Asset side of that seam.
 | `manifestation_id` | Owner. Moving an Asset to another Manifestation is an explicit operation. |
 | `work_id` | A denormalized copy of the Manifestation's Work, kept equal by the composite FK and by cascade (§4.1). It exists so annotations can prove their owner. |
 | `origin_work_id` | The legacy Work whose row this Asset was backfilled or mirrored from. It is immutable, and it maps legacy Work-keyed operations (§11.2, §14.2). NULL for Assets created by new commands. |
-| `kind` | `managed_file` \| `external_stream` (D8: no `external_link`). |
+| `kind` | `managed_file` \| `media_file` \| `external_stream` (D8: no `external_link`). |
 | `role` | `document` \| `snapshot` \| `readable_text` \| `attachment` \| `other`. It describes what the content is for the user. PRKS's own materialized export is **not** a role (D3, §9.4). |
 | `storage_locator` | For `managed_file`: the managed **basename** of the **working bytes**, the bytes PRKS serves and may rewrite (linearization, annotation materialization). **Never an absolute path**, the same reasoning as `pending_pdf_cleanup`. The Work projection serves it as `/api/assets/<AS-id>/content?v=<hash>` (#1427); the basename never leaves the backend. |
 | `source_locator` | Optional managed basename of the **pristine source bytes**, exactly as ingested and never rewritten. NULL when no original is preserved, which is true of every legacy Asset. |

@@ -10,6 +10,7 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
+import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
@@ -80,6 +81,8 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       title: described.title,
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
+      dated: String(work.published_date || work.year || ''),
+      permission: String(work.quote_permission || ''),
       paper: paperCopyLine(work),
       webPage: safeHttpUrl(String(work.source_url ?? '').trim()),
     },
@@ -88,14 +91,17 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
 
 const shells = new WeakMap<object, WorkMainSurfaceModel>()
 
+function withWaitingEdits(ctx: WorkDetailMountOwner, work: Record<string, unknown>): Record<string, unknown> {
+  const edits = ctx.getResource?.('workTagEditor') as { workId: string; operations: unknown[] } | null | undefined
+  const tags = edits?.workId === String(work.id ?? '') ? classic('prksEffectiveWorkTags')?.(work, edits.operations) : work.tags
+  return { ...((classic('prksEffectiveWorkSync')?.(work) || work) as Record<string, unknown>), tags }
+}
+
 /** The header of an open Work page follows `work`, with the edits this device still has to send. */
 export function refreshWorkHeader(ctx: WorkDetailMountOwner, work: Record<string, unknown>): void {
   const shell = shells.get(ctx)
   if (!shell || shell.workId !== String(work.id ?? '') || !ctx.isCurrent?.(Number(shell.generation))) return
-  const edits = ctx.getResource?.('workTagEditor') as { workId: string; operations: unknown[] } | null | undefined
-  const tags = edits?.workId === shell.workId ? classic('prksEffectiveWorkTags')?.(work, edits.operations) : work.tags
-  const effective = { ...((classic('prksEffectiveWorkSync')?.(work) || work) as Record<string, unknown>), tags }
-  Object.assign(shell, headerOf(effective, shell.kind).fields)
+  Object.assign(shell, headerOf(withWaitingEdits(ctx, work), shell.kind).fields)
 }
 
 function presentWork(
@@ -180,7 +186,7 @@ export async function mountWorkDetail(
   }
   if (!isCurrent()) return false
 
-  const { described, fields } = headerOf(current, inferredKind)
+  const { described, fields } = headerOf(withWaitingEdits(ctx, current), inferredKind)
   if (typeof ctx.setEntity === 'function') ctx.setEntity('work', current)
   const shell: WorkMainSurfaceModel = shallowReactive({
     workId: described.workId,
@@ -190,6 +196,7 @@ export async function mountWorkDetail(
     showHeader: described.showHeader,
     ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
+    sound: described.kind === 'audio' ? soundOfWork(current) : null,
   })
   shells.set(ctx, shell)
 
@@ -197,7 +204,7 @@ export async function mountWorkDetail(
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind === 'audio' || playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

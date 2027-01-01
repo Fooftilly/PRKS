@@ -35,20 +35,21 @@ acknowledged. A conflict exists only when the server's state and the desired
 state actually differ across a revision the device did not see.
 """
 import json
-from typing import Any
+from collections.abc import Iterable, Mapping
+from typing import Any, TypeVar
 
 SCOPE_TYPE = "work-person-role"
 
 # The role vocabulary, shared with the client.
 #
 # `POST /api/roles` accepted any non-empty string, while the link picker has
-# only ever offered these eight. A durable operation cannot be that loose: an
+# only ever offered these. A durable operation cannot be that loose: an
 # envelope is replayed exactly, so a typo'd role would be stored forever and
 # would match no filter, no icon and no BibTeX mapping. Formalized here rather
 # than normalized -- silently turning an unknown role into "Author" would
 # assert a relationship the user never described.
 ROLE_TYPES = ("Author", "Editor", "Reviewer", "Mentioned", "Translator",
-              "Introduction", "Foreword", "Afterword")
+              "Introduction", "Foreword", "Afterword", "Interviewee", "Interviewer")
 ROLE_TYPE_SET = frozenset(ROLE_TYPES)
 
 # People-navigation / Processing / bibliographic picker subset. `Mentioned` is
@@ -66,6 +67,15 @@ PEOPLE_ROLE_TYPE_SET = frozenset(PEOPLE_ROLE_TYPES)
 MAX_CREDIT_NAME_BYTES = 500
 # `roles.order_index` is a PostgreSQL integer, and the next link takes the one after the highest.
 MAX_ORDER_INDEX = 1_000_000
+
+_Credit = TypeVar("_Credit", bound=Mapping[str, Any])
+
+
+def creators(credits: Iterable[_Credit]) -> list[_Credit]:
+    """Whom a Work is cited under: its Authors, else the people interviewed."""
+    rows = list(credits)
+    return ([row for row in rows if row["role_type"] == "Author"]
+            or [row for row in rows if row["role_type"] == "Interviewee"])
 
 
 def scope_key(work_id, person_id, role_type):

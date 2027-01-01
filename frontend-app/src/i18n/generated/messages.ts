@@ -48,6 +48,7 @@ export interface MessageParams {
   'addSource.choose': never
   'addSource.chosen.paper': never
   'addSource.chosen.reference': never
+  'addSource.chosen.sound': never
   'addSource.chosen.video': { site: string | number }
   'addSource.drag.any': never
   'addSource.drag.file': { count: number }
@@ -104,6 +105,7 @@ export interface MessageParams {
   'addSource.item.why.notPublic': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
+  'addSource.kind.sound': never
   'addSource.kind.video': never
   'addSource.leave.confirm': never
   'addSource.leave.message': never
@@ -120,6 +122,7 @@ export interface MessageParams {
   'addSource.refused.document': { format: string | number }
   'addSource.refused.ebook': { format: string | number }
   'addSource.refused.empty': never
+  'addSource.refused.itemSound': never
   'addSource.refused.picture': { format: string | number }
   'addSource.refused.text': { format: string | number }
   'addSource.refused.unknown': never
@@ -364,6 +367,7 @@ export interface MessageParams {
   'citations.formatting': never
   'citations.heading': never
   'citations.importedStyle': never
+  'citations.inText': never
   'citations.offline': never
   'citations.short.apa': never
   'citations.short.chicagoAuthorDate': never
@@ -438,6 +442,8 @@ export interface MessageParams {
   'common.role.author': never
   'common.role.editor': never
   'common.role.foreword': never
+  'common.role.interviewee': never
+  'common.role.interviewer': never
   'common.role.introduction': never
   'common.role.linked': never
   'common.role.mentioned': never
@@ -508,6 +514,7 @@ export interface MessageParams {
   'components.workCard.openPreview': { title: string | number }
   'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
+  'components.workCard.sound': never
   'components.workCard.untitled': never
   'components.workPreview.enlarge': never
   'components.workPreview.enlargeNamed': { name: string | number }
@@ -1164,6 +1171,7 @@ export interface MessageParams {
   'fieldLabel.work.pages': never
   'fieldLabel.work.publishedDate': never
   'fieldLabel.work.publisher': never
+  'fieldLabel.work.quotePermission': never
   'fieldLabel.work.sourceUrl': never
   'fieldLabel.work.status': never
   'fieldLabel.work.thumbPage': never
@@ -1794,6 +1802,8 @@ export interface MessageParams {
   'palette.command.peopleEditors': never
   'palette.command.peopleForeword': never
   'palette.command.peopleGroups': never
+  'palette.command.peopleInterviewee': never
+  'palette.command.peopleInterviewer': never
   'palette.command.peopleIntroduction': never
   'palette.command.peopleReviewers': never
   'palette.command.peopleTranslators': never
@@ -2365,7 +2375,7 @@ export interface MessageParams {
   'places.none': never
   'places.page': { page: string | number }
   'places.shortPdf': { count: number }
-  'places.shortVideo': { length: string | number }
+  'places.shortTime': { length: string | number }
   'places.siteStart': { place: string | number; site: string | number }
   'places.siteStartTitle': { place: string | number }
   'places.siteTime': { site: string | number }
@@ -2494,6 +2504,7 @@ export interface MessageParams {
   'processing.card.saved': never
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
+  'processing.card.soundTab': never
   'processing.card.titleFallback': { title: string | number }
   'processing.card.titleTaken': { text: string | number }
   'processing.card.type': never
@@ -2993,6 +3004,7 @@ export interface MessageParams {
   'search.match.subtitle': never
   'search.match.summary': never
   'search.match.tag': never
+  'search.match.transcript': never
   'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
@@ -3767,6 +3779,8 @@ export interface MessageParams {
   'shell.nav.roleShortcut.author': never
   'shell.nav.roleShortcut.editor': never
   'shell.nav.roleShortcut.foreword': never
+  'shell.nav.roleShortcut.interviewee': never
+  'shell.nav.roleShortcut.interviewer': never
   'shell.nav.roleShortcut.introduction': never
   'shell.nav.roleShortcut.reviewer': never
   'shell.nav.roleShortcut.translator': never
@@ -4025,6 +4039,79 @@ export interface MessageParams {
   'signIn.useCode': never
   'signIn.usePasskey': never
   'signIn.useRecoveryCode': never
+  'sound.addMark': never
+  'sound.allQuiet': never
+  'sound.back': never
+  'sound.backShort': never
+  'sound.badTime': { length: string | number }
+  'sound.cannotRead': never
+  'sound.deleteMark': { name: string | number; time: string | number }
+  'sound.discardMark': never
+  'sound.download': never
+  'sound.draw': never
+  'sound.editMark': { name: string | number; time: string | number }
+  'sound.forward': never
+  'sound.forwardShort': never
+  'sound.insertTime': { time: string | number }
+  'sound.loudest': { span: string | number }
+  'sound.markChanged': never
+  'sound.markDeleted': { name: string | number; time: string | number }
+  'sound.markGone': never
+  'sound.markGoneTyped': never
+  'sound.markNotDeleted': never
+  'sound.markNotSaved': never
+  'sound.marks': never
+  'sound.name': never
+  'sound.noMarks': never
+  'sound.noQuiet': never
+  'sound.notSaved': { time: string | number }
+  'sound.nowPlaying': never
+  'sound.offline': never
+  'sound.offlineText': never
+  'sound.pause': never
+  'sound.play': never
+  'sound.playFrom': { name: string | number; time: string | number }
+  'sound.position': never
+  'sound.positionText': { length: string | number; time: string | number }
+  'sound.quiet': { spans: string | number }
+  'sound.rate': { rate: string | number }
+  'sound.reading': never
+  'sound.span': { from: string | number; to: string | number }
+  'sound.speed': never
+  'sound.stop': never
+  'sound.time': never
+  'sound.transcript.add': never
+  'sound.transcript.addAnother': never
+  'sound.transcript.addApart': never
+  'sound.transcript.badLetters': never
+  'sound.transcript.changed': never
+  'sound.transcript.choose': never
+  'sound.transcript.count': { count: number }
+  'sound.transcript.delete': never
+  'sound.transcript.deleted': { name: string | number }
+  'sound.transcript.discard': never
+  'sound.transcript.discardFile': never
+  'sound.transcript.empty': never
+  'sound.transcript.find': never
+  'sound.transcript.gone': never
+  'sound.transcript.loading': never
+  'sound.transcript.noHit': never
+  'sound.transcript.none': never
+  'sound.transcript.notAllRead': never
+  'sound.transcript.notDeleted': never
+  'sound.transcript.notRead': never
+  'sound.transcript.notSaved': never
+  'sound.transcript.playFrom': { time: string | number }
+  'sound.transcript.replace': never
+  'sound.transcript.saving': never
+  'sound.transcript.title': never
+  'sound.transcript.tooLong': never
+  'sound.transcript.waits': { name: string | number }
+  'sound.transcript.wrongKind': never
+  'sound.unnamed': never
+  'sound.unplayable': never
+  'sound.unplayableText': { format: string | number }
+  'sound.useTime': { time: string | number }
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never
@@ -4374,11 +4461,13 @@ export interface MessageParams {
   'tags.vocabulary.pendingElsewhere': never
   'types.bibtexType': { type: string | number }
   'types.docType.article': never
+  'types.docType.audio': never
   'types.docType.book': never
   'types.docType.booklet': never
   'types.docType.inbook': never
   'types.docType.incollection': never
   'types.docType.inproceedings': never
+  'types.docType.interview': never
   'types.docType.manual': never
   'types.docType.mastersthesis': never
   'types.docType.misc': never
@@ -4554,13 +4643,18 @@ export interface MessageParams {
   'work.meta.mySummary': never
   'work.meta.mySummaryHelp': never
   'work.meta.pages': never
+  'work.meta.program': never
   'work.meta.progress': never
   'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
+  'work.meta.quotePermissionHelp': never
+  'work.meta.quotePermissionPlaceholder': never
   'work.meta.readerHelp': never
   'work.meta.readerSource': never
   'work.meta.readerUrl': never
+  'work.meta.recordedDate': never
+  'work.meta.recordedPlace': never
   'work.meta.save': never
   'work.meta.saveReaderSource': never
   'work.meta.saveSource': never

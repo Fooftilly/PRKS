@@ -55,8 +55,13 @@ const POST_PORT_FOCUS = {
     },
 };
 
-// The Search parameters added after the port. The oracle leaves them out.
+const POST_PORT_ROLES = ['Interviewee', 'Interviewer'];
+
+// The People roles and the Search parameters added after the port. The oracle does not know them.
 function withPostPortParams(want) {
+    if (want && want.name === 'people-role' && POST_PORT_ROLES.includes(want.params.role)) {
+        return Object.assign({}, want, { params: { ...want.params, knownRole: true } });
+    }
     if (!want || want.name !== 'search') return want;
     const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);
     const usp = new URLSearchParams(query);
@@ -179,7 +184,7 @@ record('post-port routes registered', Array.from(POST_PORT_ROUTES).every(functio
 record('navigation registry alias', nav.PRKS_ROUTE_META === model.ROUTE_META);
 record('home hash', nav.PRKS_HOME_HASH === oracle.PRKS_HOME_HASH);
 record('progress statuses', sameRecord(nav.PRKS_PROGRESS_STATUS_VALUES, oracle.PRKS_PROGRESS_STATUS_VALUES));
-record('people roles', sameRecord(nav.PRKS_PEOPLE_ROLES, oracle.PRKS_PEOPLE_ROLES));
+record('people roles', sameRecord([...nav.PRKS_PEOPLE_ROLES], [...oracle.PRKS_PEOPLE_ROLES, ...POST_PORT_ROLES]));
 
 [['concept', 'a1'], ['work', '1.2-x'], ['person', 'a b'], ['bad', 'x'], ['work', ''], ['', 'a'], [null, null]]
     .forEach(function (pair) {

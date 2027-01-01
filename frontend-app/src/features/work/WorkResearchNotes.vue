@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
     @keydown.capture="paneKey"
     @paste.capture="paste"
     @click="openOutline"
-    @prks-insert-place="placeMenu?.open()"
+    @prks-insert-place="placeMenu?.open($event.detail)"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >

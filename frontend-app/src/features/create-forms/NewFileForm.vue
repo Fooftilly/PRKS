@@ -215,7 +215,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -248,7 +248,7 @@ function readDraft(): NewFileDraft {
   const ofItem = keep.value === 'pdf' ? sourcePdf.value : keep.value === 'file' ? itemFile.value : null
   return {
     kind: state.kind.value,
-    pdf: item ? ofItem : state.kind.value === 'pdf' ? state.pdf.value : null,
+    pdf: item ? ofItem : state.pdf.value,
     savedFrom: item && keep.value === 'file' ? savedFrom(item) : null,
     pdfMissing: !!item && keep.value === 'file' && !itemFile.value,
     player: item && keep.value === 'player' ? { url: itemAddress(), picture: item.picture_url } : null,

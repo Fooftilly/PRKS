@@ -116,7 +116,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         saved_view_commands.create(lib.database, current_context(), "Culture", {"mode": "all", "q": "culture", "tag": "", "author": "",
                                           "publisher": "", "copy_kind": "", "copy_place": ""}, test_key("POST /api/saved-views"))
         work_commands.update_metadata(lib.database, current_context(), first,
-                                      {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"})
+                                      {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20",
+                                       "quote_permission": "Only without the name"})
         settings_commands.patch(lib.database, current_context(), {"annotation_author": "Ada"})
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))
@@ -175,6 +176,20 @@ class EveryTableRoundTripTests(RestoreTestCase):
                      " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
                      (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
                       '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
+        # A recording, measured, with a mark and a transcript.
+        sound = b"ID3\x04" + b"\0" * 60
+        talk = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
+                                 filename="talk.mp3", body=io.BytesIO(sound), content_length=len(sound),
+                                 max_bytes=1024, media_format="mp3").item
+        recorded = processing.import_one(self.db, self.actor.context, self.objects, talk["id"]).work_id
+        self.sql("INSERT INTO prks.recordings (library_id, asset_id, duration_ms, bars) "
+                 "SELECT library_id, id, 3012000, '\\x000cff' FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.time_marks (library_id, id, asset_id, at_ms, name, revision) "
+                 "SELECT library_id, %s, id, 754000, 'The question', 2 FROM prks.assets WHERE work_id = %s",
+                 ("MK-" + "1" * 32, recorded))
+        self.sql("INSERT INTO prks.transcripts (library_id, id, asset_id, name, cues, revision) "
+                 "SELECT library_id, %s, id, 'talk.sr.vtt', '[{\"at_ms\": 5, \"end_ms\": null, \"text\": \"Đorđe\"}]', 3 "
+                 "FROM prks.assets WHERE work_id = %s", ("TR-" + "1" * 32, recorded))
         # A citation that quotes a Passage.
         self.sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, pages, passage_id)"
                  " VALUES (%s, %s, 1, %s, 'iv', %s)", (self.actor.library_id, base, first, "PS-" + "1" * 32))
@@ -186,7 +201,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         processing.edit(self.db, self.actor.context, item["id"], 0, {
             "title": "Queued", "roles": [{"person_id": ada, "role_type": "Author"}], "tags": [{"id": tag}]})
         self.ledger_row(self.actor, first)
-        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project, "note": note}
+        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project, "note": note,
+                "recorded": recorded}
 
     def columns(self, table: str) -> list[str]:
         schema, name = table.split(".")

@@ -40,6 +40,29 @@ class PaperCopyTests(EntryTestCase):
             self.assertEqual(field_lines(self.entry(work), "library"), [], work)
 
 
+class InterviewTests(unittest.TestCase):
+    CREDITS = [{"role_type": role, "first_name": first, "last_name": last, "credit_name": ""}
+               for role, first, last in (("Interviewer", "Jana", "Novak"), ("Interviewer", "Ivo", "R & D"),
+                                         ("Interviewee", "Marija", "Horvat"))]
+
+    def test_an_interview_names_both_sides_in_fields_that_biblatex_knows(self) -> None:
+        work = {"title": "The port", "year": "2024", "doc_type": "interview"}
+        text = format_bibtex(work, self.CREDITS, {}, video=False)
+        assert_one_bibtex_entry(self, text)
+        self.assertEqual(text, "@misc{Horvat2024,\n  title = {The port},\n  type = {Interview},\n"
+                               "  titleaddon = {Interview by Jana Novak and Ivo R \\& D},\n"
+                               "  author = {Horvat, Marija},\n  year = {2024},\n}")
+        for day, year, line in (("2024-05-03", "2024", ["  date = {2024-05-03},"]), ("2024-05-03", "", ["  date = {2024-05-03},"]),
+                                ("2024-05-03", "2023", []), ("2024-05", "2024", []), ("2024-02-31", "2024", [])):
+            dated = format_bibtex({**work, "year": year, "published_date": day}, self.CREDITS, {}, video=False)
+            self.assertEqual(field_lines(dated, "date"), line, (day, year))
+        self.assertNotIn("titleaddon", format_bibtex(work, self.CREDITS, {"interviewer": False}, video=False))
+        for credit, reads in (("Smith, Jr., John", "John Smith Jr."), ("John Smith", "John Smith"), ("A, B, C, D", "A, B, C, D")):
+            text = format_bibtex(work, [{**self.CREDITS[0], "credit_name": credit}], {}, video=False)
+            self.assertEqual(field_lines(text, "titleaddon"), [f"  titleaddon = {{Interview by {reads}}},"])
+        self.assertTrue(format_bibtex({**work, "doc_type": "audio"}, [], {}, video=False).startswith("@audio{"))
+
+
 class DoiTests(EntryTestCase):
     def test_a_valid_doi_is_written_unchanged(self) -> None:
         for stored, doi in (
@@ -195,7 +218,7 @@ class TypeFieldTests(EntryTestCase):
             with self.subTest(doc_type=doc_type):
                 text = self.entry({"doc_type": doc_type, "journal": "C & {D}", "publisher": "50% P_1"})
                 written = {name: value for name, value in re.findall(r"^  (\w+) = \{(.*)\},$", text, re.MULTILINE)
-                           if name not in ("title", "year")}
+                           if name not in ("title", "year", "type")}
                 self.assertEqual(written, {self.CONTAINER.get(doc_type, "journal"): r"C \& \{D\}",
                                            self.ISSUER.get(doc_type, "publisher"): r"50\% P\_1"})
 

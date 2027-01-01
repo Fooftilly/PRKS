@@ -11,8 +11,8 @@ import { SOURCE_REFUSALS, sourceFailure, SourcePdf, type SavedFrom } from '../..
 import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'video' | 'source' | 'reference' | 'paper'
+/** `sound`: a sound file of this device. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'video' | 'source' | 'reference' | 'paper'
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'itemFile' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -41,7 +41,7 @@ export interface DraftRole extends RoleLink {
 
 export interface NewFileDraft {
   kind: SourceKind | null
-  /** The PDF to keep: a file from this device, or one the server downloads. */
+  /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
   /** Where a PDF that somebody downloaded from an outside source comes from. */
   savedFrom: SavedFrom | null
@@ -137,7 +137,7 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (!draft.kind || (draft.kind === 'pdf' && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
@@ -291,7 +291,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   deps.setStatus('')
 
-  const pdf = draft.kind === 'pdf' || draft.kind === 'source' ? draft.pdf : null
+  const pdf = draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'source' ? draft.pdf : null
   if (!pdf) {
     const shared = {
       status: draft.status,

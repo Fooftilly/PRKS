@@ -14,6 +14,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import { t } from '../../i18n'
 import { fetchCslItems } from '../../api/citations'
 import { isAbortError } from '../../api/http'
+import { acknowledgedOperation } from '../arguments/work-arguments'
 import type { CitationEntry } from './engine'
 import { copyRichText } from './export'
 import { formatInCurrentStyle } from './format'
@@ -72,6 +73,16 @@ async function load(): Promise<void> {
   }
 }
 
+/** PRKS cites the saved record, and the shown one does not change again when a waiting edit is saved. */
+const changesCitation = (operation: string) => operation.startsWith('SET_WORK_') || operation.includes('PERSON')
+const stopFollowing = window.prksSync?.subscribe?.((event) => {
+  if (!changesCitation(String(acknowledgedOperation(event) ?? ''))) return
+  loaded = ''
+  resetFeedback()
+  controller?.abort()
+  void load()
+})
+
 function onToggle(): void {
   if (disclosure?.open) void load()
 }
@@ -115,6 +126,7 @@ watch(key, () => {
 })
 
 onBeforeUnmount(() => {
+  stopFollowing?.()
   disclosure?.removeEventListener('toggle', onToggle)
   controller?.abort()
   resetFeedback()
@@ -151,5 +163,6 @@ onBeforeUnmount(() => {
       <span v-else-if="state === 'error'" class="meta-row--muted-italic">{{ t('citations.failed') }}</span>
       <span v-else class="meta-row--muted-italic">{{ t('citations.formatting') }}</span>
     </p>
+    <p v-if="state === 'ready' && entry?.inText" class="meta-row meta-row--muted-italic" data-prks-role="work-citation-in-text">{{ t('citations.inText') }}</p>
   </div>
 </template>

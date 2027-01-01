@@ -153,6 +153,13 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: a reading place names a page of one file and follows the Asset.
     Relationship("reading_places", "reading_places_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#730", peer=False),
+    # Nothing to do: the length, the sound shape, the marks and the transcripts belong to one file and follow the Asset.
+    Relationship("recordings", "recordings_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2370", peer=False),
+    Relationship("time_marks", "time_marks_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2370", peer=False),
+    Relationship("transcripts", "transcripts_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2370", peer=False),
     # Nothing to do: a Passage quotes one file and follows the Asset.
     Relationship("passages", "passages_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#50", peer=False),
@@ -299,6 +306,7 @@ class MergePlan:
     # (citation.py), so it never disappears with the source: the source's
     # value is kept when the target has none ("" when absent).
     author_text: Side
+    quote_permission: Side
     # (place, return date) of each paper copy; None for a Work that has none.
     paper: Side
     # Both sides' own words, joined when they differ: nothing the user wrote goes with the source.
@@ -327,6 +335,9 @@ class MergePlan:
             named.append("status")
         if self.author_text.differs and self.author_text.source and self.author_text.target:
             named.append("author_text")
+        # What one person allowed must not go away unseen.
+        if self.quote_permission.differs and self.quote_permission.source and self.quote_permission.target:
+            named.append("quote_permission")
         if self.paper.differs and _has_details(self.paper.source) and _has_details(self.paper.target):
             named.append("paper")
         return tuple(named)
@@ -344,7 +355,8 @@ _ISOLATION: LiteralString = "SELECT current_setting('transaction_isolation') AS 
 # Every Work-owned column but hide_pdf_link_annotations and citation_style,
 # preferences on which the target wins without a choice (§10.4).
 _LOCK_PAIR: LiteralString = """
-SELECT id, title, abstract, my_summary, status, author_text, copy_kind, copy_place, borrowed_until, last_opened_at
+SELECT id, title, abstract, my_summary, status, author_text, copy_kind, copy_place, borrowed_until, quote_permission,
+       last_opened_at
 FROM prks.works
 WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
 ORDER BY id COLLATE "C"
@@ -504,6 +516,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
                for kind, by_work in notes.items()},
         status=Side(source["status"], target["status"]),
         author_text=Side(source["author_text"] or "", target["author_text"] or ""),
+        quote_permission=Side(source["quote_permission"], target["quote_permission"]),
         paper=Side(_paper_copy(source), _paper_copy(target)),
         summary=_joined_summary(str(source["my_summary"]), str(target["my_summary"])),
         last_opened_at=max(opened) if opened else None,
@@ -552,6 +565,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "notes": {kind: [side.source, side.target] for kind, side in sorted(plan.notes.items())},
         "status": [plan.status.source, plan.status.target],
         "author_text": [plan.author_text.source, plan.author_text.target],
+        "quote_permission": [plan.quote_permission.source, plan.quote_permission.target],
         "paper": [plan.paper.source, plan.paper.target],
         "summary": plan.summary,
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
@@ -650,6 +664,7 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
         "notes": {kind: note(side) for kind, side in sorted(plan.notes.items())},
         "status": {"source": plan.status.source, "target": plan.status.target},
         "author_text": {"source": plan.author_text.source, "target": plan.author_text.target},
+        "quote_permission": {"source": plan.quote_permission.source, "target": plan.quote_permission.target},
         "paper": {"source": paper(plan.paper.source), "target": paper(plan.paper.target)},
         "declined_duplicates": len(plan.duplicate_decisions),
         "imported_items": len(plan.imported_items),
@@ -679,6 +694,7 @@ class Outcome:
     notes: dict[str, str]
     status: str
     author_text: str
+    quote_permission: str
     paper: Optional[tuple[str, str]]
 
 
@@ -723,7 +739,7 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
                    if choices.get(version_choice(mid, name), "source") == "source")
     return Outcome(frozen=frozen, folder_id=pick("folder", plan.folder), playlist_id=pick("playlist", plan.playlist),
                    notes=notes, status=status, author_text=pick("author_text", plan.author_text),
-                   paper=paper)
+                   quote_permission=pick("quote_permission", plan.quote_permission), paper=paper)
 
 
 def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
@@ -876,6 +892,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         raise RuntimeError("the merge target vanished under its lock")
     metadata.set_synced_field(scope, row, "status", outcome.status)
     metadata.set_synced_field(scope, row, "author_text", outcome.author_text)
+    metadata.set_synced_field(scope, row, "quote_permission", outcome.quote_permission)
     if outcome.paper is not None:
         place, until = outcome.paper
         for name, value in (("copy_kind", "paper"), ("copy_place", place), ("borrowed_until", until)):

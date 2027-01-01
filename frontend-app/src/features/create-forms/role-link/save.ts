@@ -19,6 +19,8 @@ export const LINK_ROLES = [
   'Introduction',
   'Foreword',
   'Afterword',
+  'Interviewee',
+  'Interviewer',
 ] as const
 
 export interface RoleLinkInput {

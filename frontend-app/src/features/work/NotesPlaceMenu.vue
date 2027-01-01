@@ -12,11 +12,13 @@ const props = defineProps<{ currentEditor: () => NoteEditor | null }>()
 const menu = ref<HTMLElement | null>(null)
 const places = ref<OpenPlace[]>([])
 
-/** One place goes in at once. Several, or none, open the menu. */
-async function open(): Promise<void> {
+/** One place goes in at once, and so does the one of the file `asked`. Several, or none, open the menu. */
+async function open(asked?: string | null): Promise<void> {
   const tabId = window.prksContextFromElement?.(menu.value)?.tabId
   if (!tabId) return
   places.value = openPlaces(tabId)
+  const place = asked && places.value.find((row) => row.workId === asked && row.place)
+  if (place) return insert(place)
   if (places.value.length === 1 && places.value[0]!.place) return insert(places.value[0]!)
   await nextTick()
   menu.value?.showPopover()

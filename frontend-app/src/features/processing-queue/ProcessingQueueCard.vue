@@ -10,12 +10,14 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPdfNotice from '../../components/PrksPdfNotice.vue'
 import type { LookupField } from '../../api/metadata-lookup'
-import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
+import { processingItemPdfUrl, processingItemSoundUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
 import AlikeNotice from '../alike/AlikeNotice.vue'
 import { useAlikeCheck } from '../alike/check'
 import type { AlikeWork } from '../../api/works-alike'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
+import { formatName } from '../sound/formats'
+import { previewPlays } from '../sound/player'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
 
 const props = defineProps<{
@@ -102,7 +104,7 @@ async function openPreview(): Promise<void> {
 }
 
 watch(previewing, (on) => {
-  if (on) void openPreview()
+  if (on && !props.item.media_format) void openPreview()
   else closePreview()
 }, { immediate: true })
 onBeforeUnmount(closePreview)
@@ -234,6 +236,7 @@ const facts = computed(() => {
   const pages = props.item.pdf?.page_count
   return joinFacts([
     size.value,
+    props.item.media_format ? formatName(props.item.media_format) : '',
     pages ? t('processing.card.pages', { count: pages }) : '',
     t('processing.card.uploaded', { date: uploaded.value }),
   ])
@@ -305,7 +308,7 @@ watch(draft, () => {
         type="button" class="prks-tab" role="tab" :data-processing-tab="name"
         :aria-selected="tab === name ? 'true' : 'false'" :aria-controls="`${domId}-${name}`"
         :tabindex="tab === name ? 0 : -1" @click="emit('update:tab', name)"
-      >{{ name === 'pdf' ? t('processing.card.pdfTab') : t('processing.card.detailsTab') }}</button>
+      >{{ name === 'details' ? t('processing.card.detailsTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
     </div>
     <div class="prks-processing-card__body">
       <form
@@ -363,7 +366,7 @@ watch(draft, () => {
         </div>
       </form>
       <div class="prks-processing-card__foot">
-        <PrksPdfNotice :source="seen ? processingItemPdfUrl(item.id) : null" />
+        <PrksPdfNotice :source="seen && !item.media_format ? processingItemPdfUrl(item.id) : null" />
         <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
         <div class="prks-processing-card__actions">
           <PrksButton data-prks-edit variant="primary" :disabled="busy"
@@ -392,7 +395,8 @@ watch(draft, () => {
       >
         <p class="meta-row" :class="{ 'prks-sr-only': beside || !taken() }" role="status" data-processing-taken>{{ taken() }}</p>
         <PrksInlineMessage v-if="previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
-        <div ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
+        <audio v-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
+        <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
       </div>
     </div>
   </article>
@@ -548,4 +552,5 @@ watch(draft, () => {
   border-block: 0;
   border-inline-end: 0;
 }
+.prks-processing-card__sound { display: block; width: 100%; }
 </style>

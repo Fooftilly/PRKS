@@ -41,6 +41,66 @@ afterEach(() => {
 })
 
 describe('WorkCitation', () => {
+  it('says when the style cites the work only in the text', async () => {
+    formatCitations.mockResolvedValueOnce({ html: '', text: '', entries: [
+      { html: '(Horvat)', text: '(Horvat)', runs: [{ text: '(Horvat)', italic: false }], inText: true } as never,
+    ] })
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    expect(wrapper.get('[data-prks-role="work-citation-in-text"]').text()).toContain('only in the text')
+    await wrapper.setProps({ revision: 'r2' })
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="work-citation-in-text"]').exists()).toBe(false)
+  })
+
+  it('cites again when PRKS has saved an edit that was still on its way', async () => {
+    let tell: (event: unknown) => void = () => {}
+    const stop = vi.fn()
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return stop } })
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    tell({ acknowledged: {}, operation: 'ADD_FOLDER_ITEM' })
+    await flushPromises()
+    expect(formatCitations).toHaveBeenCalledTimes(1)
+    tell({ relayed: { acknowledged: {}, operation: 'SET_WORK_METADATA_FIELD' } })
+    await flushPromises()
+    expect(formatCitations).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    expect(stop).toHaveBeenCalled()
+  })
+
+  it('drops the copied mark and an older read when PRKS has saved an edit', async () => {
+    let tell: (event: unknown) => void = () => {}
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return vi.fn() } })
+    document.body.innerHTML = '<details open><div id="citation"></div></details>'
+    const details = document.querySelector('details')!
+    const wrapper = mount(WorkCitation, { attachTo: '#citation', props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('button').text()).toBe('Copied')
+    const saved = { acknowledged: {}, operation: 'SET_WORK_METADATA_FIELD' }
+    tell(saved)
+    await flushPromises()
+    expect(wrapper.get('button').text()).toBe('Copy citation')
+
+    let answer: (value: unknown) => void = () => {}
+    formatCitations.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }) as never)
+    tell(saved)
+    await flushPromises()
+    details.open = false
+    tell(saved)
+    answer({ html: 'Old', text: 'Old', entries: [{ html: 'Old', text: 'Old', runs: [{ text: 'Old', italic: false }] }] })
+    await flushPromises()
+    const before = formatCitations.mock.calls.length
+    details.open = true
+    details.dispatchEvent(new Event('toggle'))
+    await flushPromises()
+    expect(formatCitations.mock.calls.length).toBeGreaterThan(before)
+    expect(wrapper.text()).not.toContain('Old')
+    wrapper.unmount()
+  })
+
   it('offers a direct retry instead of copying a stale citation after a failed refresh', async () => {
     const wrapper = mount(WorkCitation, { attachTo: document.body, props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()

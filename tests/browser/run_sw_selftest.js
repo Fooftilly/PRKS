@@ -186,8 +186,8 @@ async function run() {
     assertEq('range open-ended', sw.byteRangeAnswer('bytes=100-', 1000), { status: 206, start: 100, end: 999 });
     assertEq('range suffix', sw.byteRangeAnswer('bytes=-500', 1000), { status: 206, start: 500, end: 999 });
     assertEq('range end clamped to total', sw.byteRangeAnswer('bytes=900-999999', 1000), { status: 206, start: 900, end: 999 });
-    assertEq('range whole file is 200', sw.byteRangeAnswer('bytes=0-', 1000), whole(1000));
-    assertEq('range suffix past start is 200', sw.byteRangeAnswer('bytes=-5000', 1000), whole(1000));
+    assertEq('range of the whole file is 206', sw.byteRangeAnswer('bytes=0-', 1000), { status: 206, start: 0, end: 999 });
+    assertEq('range suffix past start is the whole file', sw.byteRangeAnswer('bytes=-5000', 1000), { status: 206, start: 0, end: 999 });
     assertEq('range other unit ignored', sw.byteRangeAnswer('items=0-99', 1000), whole(1000));
     assertEq('range garbage ignored', sw.byteRangeAnswer('bytes=abc', 1000), whole(1000));
     assertEq('range empty spec ignored', sw.byteRangeAnswer('bytes=-', 1000), whole(1000));

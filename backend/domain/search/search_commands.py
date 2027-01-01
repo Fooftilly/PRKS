@@ -26,7 +26,7 @@ from backend.domain.works.paper import PAPER
 if TYPE_CHECKING:
     from backend.domain.search.bangs import Clause
 
-PDF_TEXT_LIMIT = 2000
+FILE_TEXT_LIMIT = 2000
 
 
 def summaries(scope: LibraryScope, work_ids: List[str], *, with_folder: bool = True) -> List[dict]:
@@ -123,14 +123,14 @@ def any_rows(scope: LibraryScope, term: str) -> List[dict]:
 
 
 def files_with(scope: LibraryScope, term: str) -> Optional[int]:
-    """How many Works a search of all fields and the PDF text finds; ``None`` for a term the search refuses."""
+    """How many Works a search of all fields and the text of files finds; ``None`` for a term the search refuses."""
     from backend.domain.search import queries, text
 
     try:
         queries.split_query(term)
     except queries.QueryRefused:
         return None
-    return len({*_any_ids(scope, term)[0], *map(str, text.pdf_text_work_ids(scope, term, PDF_TEXT_LIMIT))})
+    return len({*_any_ids(scope, term)[0], *text.file_text_matches(scope, term, FILE_TEXT_LIMIT)})
 
 
 def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
@@ -182,7 +182,7 @@ def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters
 
 def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool,
            among: Optional[set[str]] = None) -> List[dict]:
-    """The Works of a search. The PDF matches are cut to a number after ``among`` and the filters, not before."""
+    """The Works of a search. The matches in files are cut to a number after ``among`` and the filters, not before."""
     from backend.domain.search import text
 
     if not (tag or any_mode):
@@ -199,10 +199,10 @@ def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bo
     if among is not None:
         allowed = among if allowed is None else allowed & among
     existing = {str(row["id"]) for row in rows}
-    extra = [wid for wid in text.pdf_text_work_ids(scope, q, None if allowed is not None else PDF_TEXT_LIMIT)
-             if wid not in existing and (allowed is None or wid in allowed)][:PDF_TEXT_LIMIT]
+    fields = text.file_text_matches(scope, q, None if allowed is not None else FILE_TEXT_LIMIT)
+    extra = [wid for wid in fields if wid not in existing and (allowed is None or wid in allowed)][:FILE_TEXT_LIMIT]
     in_text = summaries(scope, extra)
-    return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
+    return rows + [{**row, "matches": [{"field": fields[row["id"]], "text": None, "alias": None}]} for row in in_text]
 
 
 def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", filters: Filters = Filters(),
@@ -213,7 +213,7 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
     ``any_mode`` ORs one term (``q``, else the author, else the publisher)
     across the keyword, author, publisher and place matches, only on paper
     where the filters say so, and adds the
-    Works whose PDF text matches ``q`` (after the filters); without it, ``q``
+    Works whose PDF or transcript matches ``q`` (after the filters); without it, ``q``
     is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides
     the title and the credits.

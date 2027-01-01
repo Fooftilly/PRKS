@@ -254,6 +254,9 @@ _ROWS: tuple[_Copy, ...] = (
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
     _Copy("prks.reading_places", _WORK_ASSET, {}),
+    _Copy("prks.recordings", _WORK_ASSET, {"changed_at": "clock_timestamp()"}),
+    _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
+    _Copy("prks.transcripts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
@@ -446,7 +449,7 @@ class _Rows:
         revisions.advance_many(self._scope, changed)
 
     def derive(self, plan: missing.Plan) -> None:
-        """Search rows and notes now; the links of Research Notes, PDF text, text of highlights and page labels by their jobs."""
+        """Search rows and notes now; the links of Research Notes, the text of files, text of highlights and page labels by their jobs."""
         search_refresh.refresh_work_search(
             self._scope, [str(row["work_id"]) for row in self._scope.execute(_SEARCH_ROWS).fetchall()])
         for work_id in sorted(plan.added[missing.WORK]):
@@ -459,6 +462,8 @@ class _Rows:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 marked_text.queue_unread(self._scope, str(asset["id"]))
+            elif asset["kind"] == "media_file":
+                search_text.transcripts_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))
 

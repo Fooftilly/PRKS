@@ -84,6 +84,29 @@ class AlikeWorkTests(AlikeTestCase):
             "id": work, "title": _TITLE, "author": "David Chalmers", "year": "1995",
             "folder": {"id": folder, "title": "The hard problem"}, "match": "same"}])
 
+    def test_the_person_interviewed_counts_until_an_author_is_linked(self) -> None:
+        work = self.work(year="1995")
+        def link(name: str, role: str) -> None:
+            role_commands.add(self.db, self.ctx, people_fixtures.add_person(self.db, self.ctx, "Ana", name), work, role)
+        def found(author: str) -> list[str]:
+            return [one["author"] for one in alike.read(self.db, self.ctx, alike.Probe(title=_TITLE, author=author))]
+        link("Horvat", "Interviewee")
+        link("Novak", "Interviewer")
+        self.assertEqual((found("Horvat"), found("Novak")), (["Ana Horvat"], []))
+        link("Zec", "Author")
+        self.assertEqual((found("Horvat"), found("Zec")), ([], ["Ana Zec"]))
+
+    def test_a_person_interviewed_in_another_library_is_never_matched(self) -> None:
+        other = self.other_actor().context
+        for ctx in (self.ctx, other):
+            work = self.work(ctx=ctx)
+            role_commands.add(self.db, ctx, people_fixtures.add_person(self.db, ctx, "Ana", "Horvat" if ctx is other else "Kos"),
+                              work, "Interviewee")
+        self.without_row_security()
+        probe = alike.Probe(title=_TITLE, author="Horvat")
+        self.assertEqual([one["author"] for one in alike.read(self.db, other, probe)], ["Ana Horvat"])
+        self.assertEqual(alike.read(self.db, self.ctx, probe), [])
+
     def test_parts_of_one_work_are_not_alike(self) -> None:
         self.work("A History of Philosophy, Part 1", author_text="Copleston", year="1946")
         self.assertEqual(self.find(title="A History of Philosophy, Part 2", author="Copleston", year="1946"), [])

@@ -276,7 +276,7 @@ class LocalPathCapable(Protocol):
     def local_path(self, key: StorageKey) -> AbstractContextManager[str]: ...
 
 
-def mint_name(namespace: str, hint: str) -> str:
+def mint_name(namespace: str, hint: str, ending: str = ".pdf") -> str:
     """A fresh key name for ``namespace`` (today's ``mint_managed_pdf_filename`` rules).
 
     Only ``asset-objects`` names are minted here; each cached portrait gets a
@@ -285,7 +285,7 @@ def mint_name(namespace: str, hint: str) -> str:
     if namespace == NAMESPACE_ASSET_OBJECTS:
         from backend.pdf.managed_pdf_names import mint_managed_pdf_filename
 
-        return validate_key_name(mint_managed_pdf_filename(hint))
+        return validate_key_name(mint_managed_pdf_filename(hint, ending))
     if namespace in NAMESPACES:
         raise InvalidStorageKey("names in this namespace are not minted")
     raise InvalidStorageKey("unknown storage namespace")

@@ -13,7 +13,8 @@ const PAGE = /^page=([1-9]\d{0,5})$/
 const TIME = /^t=([\d:.]{1,16})(?:,([\d:.]{1,16}))?$/
 const CLOCK = /^(?:(?:(\d{1,3}):)?([0-5]?\d):)?(\d{1,6}(?:\.\d{1,3})?)$/
 
-function seconds(text: string): number | null {
+/** The seconds of a written time such as 12:34, or null. */
+export function seconds(text: string): number | null {
   const [, hours, minutes, rest] = CLOCK.exec(text) ?? []
   if (rest === undefined || (minutes !== undefined && Number(rest) >= 60)) return null
   return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(rest)

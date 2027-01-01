@@ -6030,9 +6030,10 @@
 
             /**
              * What a Work-role change stales beyond the Work itself. Every role
-             * reaches People and Person Groups; an Author also reaches cached
-             * Argument source authors. A Work card's credit line is
-             * linked_authors -> author_text -> primary_editor, so an Author or
+             * reaches People and Person Groups; an Author or an Interviewee, who is
+             * cited where no Author is linked, also reaches cached Argument
+             * source authors. A Work card's credit line is
+             * linked_authors -> author_text -> primary_editor, so these and an
              * Editor also reaches Folders and the browse lists: a patched card
              * cannot hold the server's credit order.
              * @param {unknown} roleType
@@ -6041,8 +6042,9 @@
                 markPersonGroupsChanged();
                 markPeopleChanged();
                 const role = String(roleType || '').trim();
-                if (role === 'Author') markArgumentsChanged();
-                if (role === 'Author' || role === 'Editor') {
+                const cited = role === 'Author' || role === 'Interviewee';
+                if (cited) markArgumentsChanged();
+                if (cited || role === 'Editor') {
                     markFoldersChanged();
                     markWorksBrowseChanged();
                     markRecentChanged();

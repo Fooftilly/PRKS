@@ -138,6 +138,7 @@ REGISTERED_VENDOR_RUNTIME_FILES = (
     "idb/idb.min.js",
     "barcode-detector/barcode-detector.js",
     "barcode-detector/zxing_reader.wasm",
+    "mediabunny/mediabunny.min.js",
     "katex/katex.min.js",
     "katex/katex.min.css",
     "citeproc/citeproc.js",
@@ -481,6 +482,7 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
         ("citeproc", "citeproc", ["citeproc.js"], "sha256"),
         ("idb", "idb", ["idb.min.js"], "sha256"),
         ("barcode-detector", "barcode-detector", ["barcode-detector.js", "zxing_reader.wasm"], None),
+        ("mediabunny", "mediabunny", ["mediabunny.min.js"], "sha256"),
         ("katex", "katex", ["katex.min.js", "katex.min.css"], None),
         (
             "swagger-ui-dist",
@@ -666,6 +668,7 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
         ["barcode-detector/barcode-detector.js", "barcode-detector/zxing_reader.wasm"],
         "npm:tools/frontend-vendor",
     )
+    add("mediabunny", fv["mediabunny"], ["mediabunny/mediabunny.min.js"], "npm:tools/frontend-vendor")
     katex_fonts = sorted((root / "frontend" / "vendor" / "katex" / "fonts").glob("*.woff2"))
     add(
         "katex",

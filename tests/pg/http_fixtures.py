@@ -325,7 +325,8 @@ class HttpAuthTestCase(IdentityTestCase):
             ]
         )
 
-    def upload_pdf(self, data: bytes, name: str = "paper.pdf") -> dict[str, Any]:
+    def upload_pdf(self, data: bytes, name: str = "paper.pdf", content_type: str = "application/pdf",
+                   status: int = 201) -> dict[str, Any]:
         """``POST /api/processing-items`` as ``self.cookies``: ``data`` into Files for Processing; the new item."""
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
@@ -335,7 +336,7 @@ class HttpAuthTestCase(IdentityTestCase):
                 conn.putheader(header, value)
             conn.putheader("Idempotency-Key", uuid.uuid4().hex)
             conn.putheader("PRKS-Filename", quote(name))
-            conn.putheader("Content-Type", "application/pdf")
+            conn.putheader("Content-Type", content_type)
             conn.putheader("Content-Length", str(len(data)))
             conn.endheaders(data)
             res = conn.getresponse()
@@ -344,15 +345,15 @@ class HttpAuthTestCase(IdentityTestCase):
             conn.close()
         if self._contract_check is not None:
             self._contract_check.check_private_sent("POST", "/api/processing-items", answer.status, answer.headers)
-        self.assertEqual(answer.status, 201, answer.raw[:2000])
-        return answer.body["item"]
+        self.assertEqual(answer.status, status, answer.raw[:2000])
+        return answer.body["item"] if status == 201 else answer.body
 
     def create_pdf_work(self, title: str, text: str, name: str = "paper.pdf", *, data: Optional[bytes] = None,
-                        **draft: Any) -> dict[str, Any]:
+                        content_type: str = "application/pdf", **draft: Any) -> dict[str, Any]:
         """A Work with a PDF, as New File creates it: uploaded, its draft written, imported. ``{"id": ...}``."""
         from tests.pg.test_search_text import pdf_bytes
 
-        item = self.upload_pdf(pdf_bytes(text) if data is None else data, name)
+        item = self.upload_pdf(pdf_bytes(text) if data is None else data, name, content_type)
         for method, path, body in (
                 ("PATCH", f"/api/processing-items/{item['id']}", {"revision": item["revision"], "title": title, **draft}),
                 ("POST", f"/api/processing-items/{item['id']}/import", {})):

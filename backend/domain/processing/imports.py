@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.processing import items
+from backend.domain.processing import items, uploads
 from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import StorageBackend
 
@@ -37,7 +37,7 @@ FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND item_id =
 """
 _WORK_TITLE_SQL: LiteralString = "SELECT title FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _ITEM_SQL: LiteralString = """
-SELECT original_filename, object_locator, sha256, byte_size, saved_from, created_at FROM prks.processing_items
+SELECT original_filename, object_locator, sha256, byte_size, media_format, saved_from, created_at FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
@@ -163,13 +163,13 @@ def _file_of(row: dict[str, Any]) -> Any:
     saved_from = row["saved_from"]
     return commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
-        origin="processing_import", ingest_sha256=str(row["sha256"]),
+        origin="processing_import", ingest_sha256=str(row["sha256"]), media_format=row["media_format"],
         saved_from=None if saved_from is None else SavedFrom(**saved_from), saved_at=row["created_at"])
 
 
 def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
                   work_id: str, choice: Optional[str]) -> Imported:
-    """Make the item's file the PDF of a Work that has none; the Work's details stay, the draft's are dropped."""
+    """Make the item's file the file of a Work that has none; the Work's details stay, the draft's are dropped."""
     from backend.domain.works import commands
 
     refused = commands.add_file(scope, work_id, ids.asset_id, _file_of(row), storage)
@@ -216,6 +216,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     ``WORK_HAS_FILE`` when it has a file or a video, and with
     ``PROCESSING_ITEM_IMPORTED`` for an item that went to another Work.
 
+    A sound is never the PDF of an outside source: ``PROCESSING_NOT_A_PDF``.
+
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
     and the filing's own orders. Refused with ``NOT_FOUND``,
@@ -250,6 +252,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    if chosen.saved_from is not None and row["media_format"] is not None:
+        raise items.Refused(uploads.NOT_A_PDF, items.item(scope, item_id))
     if row["saved_from"] is None and chosen.saved_from is not None:
         row = {**row, "saved_from": asdict(chosen.saved_from)}
     if chosen.work_id is not None:

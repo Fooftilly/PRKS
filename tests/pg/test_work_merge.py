@@ -175,6 +175,18 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((detail["status"], detail["author_text"], detail["text_content"]),
                          ("Not Started", "Target, B.", "T note"))
 
+    def test_what_two_people_allowed_is_a_choice_and_one_answer_is_kept(self) -> None:
+        for own, choices, kept in (("", {}, "Ask first"), ("Yes", {"quote_permission": "source"}, "Ask first"),
+                                   ("Yes", {"quote_permission": "target"}, "Yes")):
+            with self.subTest(own=own, choices=choices):
+                source, target = self.work("S"), self.work("T")
+                work_commands.update_metadata(self.db, self.ctx, source, {"quote_permission": "Ask first"})
+                work_commands.update_metadata(self.db, self.ctx, target, {"quote_permission": own})
+                if choices:
+                    self.assertEqual(self.merge_refused(source, target, choices={})[1]["choices"], ["quote_permission"])
+                self.merge(source, target, choices)
+                self.assertEqual(require(work_commands.detail(self.db, self.ctx, target))["quote_permission"], kept)
+
     def test_a_paper_copy_with_details_is_kept_and_two_different_ones_need_a_choice(self) -> None:
         shelf = {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"}
         own = {"copy_kind": "paper", "copy_place": "Office", "borrowed_until": ""}

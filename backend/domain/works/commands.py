@@ -59,11 +59,12 @@ VALUES (%(library_id)s, %(manifestation_id)s, %(work_id)s, %(doc_type)s, %(year)
 _INSERT_ASSET: LiteralString = """
 INSERT INTO prks.assets (library_id, id, manifestation_id, work_id, kind, storage_locator,
                          source_locator, provider, provider_id, url, media_type, byte_size,
-                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, supersedes_asset_id,
+                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, media_format, supersedes_asset_id,
                          origin_source, origin_ref, origin_url, origin_version, origin_rights, captured_at)
 VALUES (%(library_id)s, %(asset_id)s, %(manifestation_id)s, %(work_id)s, %(kind)s, %(storage_locator)s,
         %(source_locator)s, %(provider)s, %(provider_id)s, %(url)s, %(media_type)s, %(byte_size)s,
-        %(ingest_sha256)s, %(sha256)s, %(origin)s, %(thumb_page)s, %(thumb_url)s, %(supersedes)s,
+        %(ingest_sha256)s, %(sha256)s, %(origin)s, %(thumb_page)s, %(thumb_url)s, %(media_format)s,
+        %(supersedes)s,
         %(origin_source)s, %(origin_ref)s, %(origin_url)s, %(origin_version)s, %(origin_rights)s, %(captured_at)s)
 """
 _INSERT_NOTE: LiteralString = """
@@ -90,6 +91,8 @@ class ManagedFile:
     source: Optional[lifecycle.StoredObject] = None
     # SHA-256 of the bytes as received; the working file's own when nothing rewrote them.
     ingest_sha256: Optional[str] = None
+    # None: a PDF. Else a format of ``objects.media_files``.
+    media_format: Optional[str] = None
     #: The outside source it was taken from, and when.
     saved_from: Optional[registry.SavedFrom] = None
     saved_at: Optional[datetime] = None
@@ -212,7 +215,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
     source = asset.source
     values: dict[str, object] = {
         **ids, **registry.NOT_SAVED_FROM, "captured_at": None, "supersedes": supersedes, "media_type": asset.media_type, "thumb_page": asset.thumb_page,
-        "thumb_url": asset.thumb_url,
+        "thumb_url": asset.thumb_url, "media_format": None,
     }
     if isinstance(source, ManagedFile):
         if objects is None:
@@ -227,7 +230,8 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
         # Per-object locks in key order, as every multi-key writer takes them.
         for obj in sorted(stored, key=lambda found: str(found.key)):
             lifecycle.adopt(scope, objects, obj)
-        values.update(kind="managed_file", storage_locator=source.storage_locator,
+        values.update(kind="managed_file" if source.media_format is None else "media_file",
+                      media_format=source.media_format, storage_locator=source.storage_locator,
                       source_locator=source.source.key.name if source.source is not None else None,
                       provider=None, provider_id=None, url=None, byte_size=source.byte_size,
                       sha256=source.sha256, ingest_sha256=source.ingest_sha256 or source.sha256,
@@ -239,7 +243,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
                       provider=source.provider, provider_id=source.provider_id, url=source.url,
                       byte_size=None, sha256=None, ingest_sha256=None, origin=None)
     scope.execute(_INSERT_ASSET, values)
-    if isinstance(source, ManagedFile):
+    if isinstance(source, ManagedFile) and source.media_format is None:
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
 
 
@@ -268,7 +272,7 @@ def refuse_file(row: Optional[dict[str, Any]], saved_from: Optional[registry.Sav
 
 def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile,
              objects: StorageBackend) -> Optional[str]:
-    """Give a Work without a file its PDF; a refusal code when it changed nothing.
+    """Give a Work without a file its PDF or sound file; a refusal code when it changed nothing.
 
     ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
     source already: a file that another session added is never replaced here.
@@ -431,7 +435,7 @@ def delete_work(scope: LibraryScope, work_id: str) -> Optional[DeletedWork]:
     row = scope.execute(_PRIMARY_ASSET, {"work_id": work_id}).fetchone()
     if row is None:
         return None
-    locator = row["storage_locator"] if row["asset_kind"] == "managed_file" else None
+    locator = row["storage_locator"]
     stored = [str(found["name"]) for found in scope.execute(_WORK_LOCATORS, {"work_id": work_id}).fetchall()]
     asset_ids = [str(found["id"]) for found in scope.execute(_WORK_ASSETS, {"work_id": work_id}).fetchall()]
     # Filing is construction (no `work-folder` or `work-playlist` row need

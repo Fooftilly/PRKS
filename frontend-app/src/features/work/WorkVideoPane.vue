@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import { hasTime, saySiteHasNoStart, sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
 import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
@@ -99,12 +99,10 @@ const frame = ref<HTMLIFrameElement | null>(null)
 let live: VideoPlayer | null = null
 /** The time that the frame opens with. A later one goes to the player that is there. */
 let asked: TimePlace | undefined
-/** The end of a span is a whole second, so it can be after the last part of one. */
-const has = (length: number, place: TimePlace) => place.from < length && (place.to ?? 0) <= Math.ceil(length)
 function checkLength(length: number): void {
-  if (!asked || has(length, asked)) return
+  if (!asked || hasTime(length, asked)) return
   live?.seek(0)
-  sayVideoShorter(asked, length)
+  sayTimeTooLate(asked, length)
   asked = undefined
 }
 /** A link to a time is a Play for that video. */
@@ -136,7 +134,7 @@ watch(pane, (element) => {
       if (!live) return playAt(place)
       asked = place
       const length = live.length()
-      if (length && !has(length, place)) checkLength(length)
+      if (length && !hasTime(length, place)) checkLength(length)
       else live.seek(place.from)
     },
   })

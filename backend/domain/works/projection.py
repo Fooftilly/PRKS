@@ -16,7 +16,8 @@ same rules:
   (``/api/assets/<asset id>/content?v=<sha256 head>``, #1427), else ``""``.
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
-  else ``None``.
+  ``"audio"`` for a sound file, else ``None``. A sound file has no
+  ``file_path``, which only names a PDF: the detail's ``recording`` has it.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two
   annotation revisions: the primary Asset's, or ``None``/``0`` without one.
 - ``text_content`` and ``private_notes``: the Work's notes (``""`` and
@@ -51,6 +52,7 @@ from __future__ import annotations
 from typing import Any, LiteralString, Mapping, Optional
 
 from backend.domain.objects.content_url import asset_content_url
+from backend.domain.people import role_rules
 
 # The key lists of the Work JSON the clients read (SQLite's representation).
 WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
@@ -79,7 +81,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "language", "copy_kind", "copy_place", "borrowed_until",
+    "hide_pdf_link_annotations", "citation_style", "language", "copy_kind", "copy_place", "borrowed_until", "quote_permission",
     "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
@@ -110,7 +112,7 @@ SELECT
   w.status,
   w.author_text,
   w.hide_pdf_link_annotations,
-  w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until,
+  w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until, w.quote_permission,
   to_char(w.last_opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') AS last_opened_at,
   to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
   to_char(w.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
@@ -127,6 +129,7 @@ SELECT
   a.byte_size,
   a.url AS asset_url,
   a.media_type,
+  a.media_format,
   a.provider,
   a.provider_id,
   a.thumb_page,
@@ -204,6 +207,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
     kind = row["asset_kind"]
     managed = kind == "managed_file"
     stream = kind == "external_stream"
+    media_format = row["media_format"]
     title = row["manifestation_title"]
     abstract = row["manifestation_abstract"]
     research = row["research_note"]
@@ -217,8 +221,8 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "text_content": research if research is not None else "",
         "private_notes": row["private_note"],
         "file_path": asset_content_url(row["primary_asset_id"], row["content_sha256"]) if managed else "",
-        "file_size_bytes": int(row["byte_size"]) if managed and row["byte_size"] is not None else None,
-        "source_kind": "video" if stream else "pdf" if managed else None,
+        "file_size_bytes": int(row["byte_size"]) if row["byte_size"] is not None else None,
+        "source_kind": "video" if stream else "pdf" if managed else "audio" if media_format is not None else None,
         "source_url": row["asset_url"] if stream else row["manifestation_url"],
         "source_mime": _asset_value(row, "media_type", None),
         "provider": _asset_value(row, "provider", None),
@@ -240,6 +244,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "copy_kind": row["copy_kind"],
         "copy_place": row["copy_place"],
         "borrowed_until": row["borrowed_until"],
+        "quote_permission": row["quote_permission"],
         "last_opened_at": row["last_opened_at"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -247,6 +252,10 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "primary_asset_id": row["primary_asset_id"],
         # The storage key, for the routes that read the bytes; no Work shape picks it.
         "storage_locator": row["storage_locator"] if managed else None,
+        # For ``recordings.of_work``.
+        "media_format": media_format,
+        "content_sha256": row["content_sha256"],
+        "byte_size": row["byte_size"],
         "manifestation_count": int(row["manifestation_count"]),
         "asset_count": int(row["asset_count"]),
         "folder_id": row["folder_id"],
@@ -285,7 +294,7 @@ def _credits(core: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def _person_extras(core: Mapping[str, Any]) -> dict[str, Any]:
     """The summary's people columns, from ``credits(primary M)`` in role order."""
     credits = _credits(core)
-    authors = [display_name(c) for c in credits if c["role_type"] == "Author"]
+    authors = [display_name(c) for c in role_rules.creators(credits)]
     editors = [display_name(c) for c in credits if c["role_type"] == "Editor"]
     return {
         "primary_author": authors[0] if authors else None,

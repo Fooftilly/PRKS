@@ -141,28 +141,34 @@ WHERE s.library_id = %(library_id)s
 
 # -- text ----------------------------------------------------------------------------------
 
-# The managed Assets after the cursor, and whether each lacks this
-# extractor's row for its current bytes.
+# The PDFs and the sound files after the cursor, and whether each is read again: a PDF that lacks this
+# extractor's row for its current bytes, and every sound file with a transcript or a row, because the
+# bytes do not tell that a transcript changed.
 _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
-       NOT EXISTS (SELECT 1 FROM derived.asset_text t
+       a.kind = 'media_file' OR NOT EXISTS (SELECT 1 FROM derived.asset_text t
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
                      AND """ + search_text.CURRENT_ROW + """) AS extract,
        EXISTS (SELECT 1 FROM prks.annotations n
                WHERE n.library_id = a.library_id AND n.asset_id = a.id
                  AND ((""" + marked_text.UNREAD + """) OR n.marked_failed)) AS unread_marks
 FROM prks.assets a
-WHERE a.library_id = %(library_id)s AND a.kind = 'managed_file'
-  AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
+WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
+  AND (a.kind = 'managed_file' OR (a.kind = 'media_file' AND (
+    EXISTS (SELECT 1 FROM prks.transcripts s WHERE s.library_id = a.library_id AND s.asset_id = a.id)
+    OR EXISTS (SELECT 1 FROM derived.asset_text s WHERE s.library_id = a.library_id AND s.asset_id = a.id))))
   AND (%(after)s::text IS NULL OR a.id COLLATE "C" > %(after)s::text)
 ORDER BY a.id COLLATE "C"
 LIMIT %(batch)s
 """
+# A row of a sound file joins several transcripts, so only the job, which has them apart, writes it.
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
 SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
     updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
+  AND EXISTS (SELECT 1 FROM prks.assets a
+              WHERE a.library_id = %(library_id)s AND a.id = asset_id AND a.kind = 'managed_file')
 """
 _TEXT_ORPHANS: LiteralString = """
 DELETE FROM derived.asset_text t

@@ -23,6 +23,7 @@
     "copyKind": "On paper",
     "copyPlace": "Place of the paper copy",
     "borrowedUntil": "Borrowed until",
+    "quotePermission": "May I quote this?",
     "mySummary": "My summary"
   },
   "folder": {

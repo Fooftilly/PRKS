@@ -536,6 +536,7 @@ _BIB_DOC_TYPES = {
     "report": "techreport", "collection": "book", "mvbook": "book", "mvcollection": "book",
     "reference": "book", "mvreference": "book", "bookinbook": "inbook", "suppbook": "inbook",
     "suppcollection": "incollection", "inreference": "incollection", "mvproceedings": "proceedings",
+    "music": "audio",
 }
 _BIB_TEXT_FIELDS = {
     "title": "title", "year": "year", "publisher": "publisher",
@@ -695,12 +696,14 @@ class _BibReader:
                 raise _Failure(f"Expected , or {close} after the {name.group()} field.", pos)
 
 
-def _bib_doc_type(entry_type: str, thesis_type: str) -> str:
+def _bib_doc_type(entry_type: str, written_type: str) -> str:
     kind = entry_type.lower()
     if kind == "thesis":
         # "mathesis" is BibLaTeX's own key for a Master's thesis.
-        written = thesis_type.strip().lower()
+        written = written_type.strip().lower()
         return "mastersthesis" if written == "mathesis" or "master" in written else "phdthesis"
+    if kind == "misc" and written_type.strip().lower() == "interview":
+        return "interview"
     return metadata_rules.normalize_doc_type(_BIB_DOC_TYPES.get(kind, kind))
 
 
@@ -800,7 +803,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
         elif year is None and re.match(r"\d{4}", date):
             used.add("date")
             fields["year"] = date
-    if entry_type.lower() == "thesis" and "type" in seen:
+    if (entry_type.lower() == "thesis" or doc_type == "interview") and "type" in seen:
         used.add("type")
     fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)
@@ -936,6 +939,7 @@ _RIS_DOC_TYPES = {
     "CPAPER": "inproceedings", "THES": "phdthesis", "RPRT": "techreport", "GOVDOC": "techreport",
     "ELEC": "online", "WEB": "online", "BLOG": "online", "UNPB": "unpublished",
     "MANSCPT": "unpublished", "PAMP": "booklet", "STAND": "manual", "COMP": "manual", "GEN": "misc",
+    "SOUND": "audio", "MUSIC": "audio",
 }
 _RIS_JOURNAL_TAGS = ("JF", "JO", "T2", "BT", "JA")
 _RIS_DATE_RE = re.compile(r"^(\d{4})(?:/(\d{0,2})(?:/(\d{0,2})(?:/.*)?)?)?$")

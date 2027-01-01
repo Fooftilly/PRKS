@@ -49,7 +49,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const interview: CslItem = {
+  id: 'W-3',
+  type: 'interview',
+  title: 'The port',
+  author: [{ family: 'Horvat', given: 'Marija' }],
+  interviewer: [{ family: 'Novak', given: 'Jana' }],
+  issued: { 'date-parts': [[2024, 5, 3]] },
+}
+
 describe('formatCitations', () => {
+  it('gives the citation in the text of an interview that the style keeps out of the bibliography', async () => {
+    const { entries, text } = await formatCitations([interview, book], 'apa')
+    expect(entries.map((entry) => [entry.text, entry.inText ?? false])).toEqual([
+      ['Byron, A. (1999). A Book. Press.', false],
+      ['(M. Horvat, personal communication, May 3, 2024)', true],
+    ])
+    expect(text).toContain('Horvat')
+    const listed = (await formatCitations([interview], 'ieee')).entries
+    expect(listed.map((entry) => [entry.text, entry.inText])).toEqual([['[1] M. Horvat, “The port,” May 03, 2024.', undefined]])
+  })
+
   it('formats a bibliography in APA order with italics kept as runs', async () => {
     const bibliography = await formatCitations([article, book], 'apa')
     expect(bibliography.entries.map((entry) => entry.text)).toEqual([

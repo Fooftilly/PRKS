@@ -16,6 +16,8 @@ const PRKS_DOC_TYPES = [
     { value: 'techreport', get label() { return prksI18n.t('types.docType.techreport'); }, color: '#10b981', border: '#047857' },
     { value: 'unpublished', get label() { return prksI18n.t('types.docType.unpublished'); }, color: '#94a3b8', border: '#475569' },
     { value: 'misc', get label() { return prksI18n.t('types.docType.misc'); }, color: '#78716c', border: '#44403c' },
+    { value: 'audio', get label() { return prksI18n.t('types.docType.audio'); }, color: '#ec4899', border: '#9d174d' },
+    { value: 'interview', get label() { return prksI18n.t('types.docType.interview'); }, color: '#f43f5e', border: '#9f1239' },
 ];
 
 const PRKS_DOC_TYPE_BY_VALUE = Object.fromEntries(PRKS_DOC_TYPES.map((d) => [d.value, d]));

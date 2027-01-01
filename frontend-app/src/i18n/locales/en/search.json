@@ -74,7 +74,8 @@
     "abstract": "In the abstract",
     "summary": "In My summary",
     "notes": "In the file notes",
-    "pdf": "In the text of the PDF"
+    "pdf": "In the text of the PDF",
+    "transcript": "In the transcript"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "tabs": {

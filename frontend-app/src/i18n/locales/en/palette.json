@@ -62,6 +62,8 @@
     "peopleIntroduction": "Introduction writers",
     "peopleForeword": "Foreword writers",
     "peopleAfterword": "Afterword writers",
+    "peopleInterviewee": "Interviewees",
+    "peopleInterviewer": "Interviewers",
     "processing": "Files for Processing",
     "workspaces": "Saved workspaces",
     "workspaceNext": "Next saved workspace",

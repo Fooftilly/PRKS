@@ -17,7 +17,9 @@
     "phdthesis": "PhD thesis",
     "techreport": "Technical report",
     "unpublished": "Unpublished",
-    "misc": "Misc"
+    "misc": "Misc",
+    "audio": "Recording",
+    "interview": "Interview"
   },
   "bibtexType": "BibTeX type: @{{type}}",
   "docTypeMenu": "BibLaTeX document type"

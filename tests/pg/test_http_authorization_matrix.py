@@ -106,6 +106,13 @@ ROWS: tuple[Row, ...] = (
     # A row of the caller alone: every member may write it.
     Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
         verify="place_kept"),
+    # The seeded file is a PDF, so an editor is told that no recording is there.
+    Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
+    Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),
+    Row("recordings", READ, "GET", "/api/assets/{asset}/transcripts/TR-" + "0" * 32, allowed=(404,)),
+    Row("recordings", EDIT, "PUT", "/api/assets/{asset}/transcripts/TR-" + "0" * 32,
+        {"name": "talk.srt", "cues": [{"text": "Yes"}], "revision": None}, allowed=(404,)),
+    Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/transcripts/TR-" + "0" * 32 + "?revision=1", allowed=(404,)),
     Row("activity", READ, "GET", "/api/activity"),
     Row("activity", READ, "PUT", "/api/activity",
         {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),

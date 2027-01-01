@@ -84,6 +84,7 @@ export interface WorkPanelDisplay {
   readonly onPaper: boolean
   readonly paperPlace: string
   readonly borrowedUntil: string
+  readonly quotePermission: string
   readonly showOriginalUrl: boolean
   readonly hasBibliographicText: boolean
   readonly people: readonly WorkPanelPerson[]
@@ -140,6 +141,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'copy_kind',
   'copy_place',
   'borrowed_until',
+  'quote_permission',
   'my_summary',
 ] as const
 
@@ -327,6 +329,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     paper.onPaper ||
     thumbPage ||
     language ||
+    text(effective?.quote_permission).trim() ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
@@ -353,6 +356,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceUrl,
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
+    quotePermission: text(effective?.quote_permission).trim(),
     language,
     ...paper,
     showOriginalUrl,
@@ -416,6 +420,9 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
       rows.push(Object.freeze({ field: 'borrowed_until', label: t('fieldLabel.work.borrowedUntil'), value: display.borrowedUntil }))
     }
   }
+  if (display.quotePermission) {
+    rows.push(Object.freeze({ field: 'quote_permission', label: t('fieldLabel.work.quotePermission'), value: display.quotePermission }))
+  }
   // Listed for every source kind. The PDF card still renders the same value as the link.
   const sourceUrl = text(display.sourceUrl).trim()
   if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: t('work.panel.sourceUrl'), value: sourceUrl }))
@@ -453,6 +460,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    quote_permission: display.quotePermission,
     language: display.language,
     copy_kind: display.onPaper ? 'paper' : '',
     copy_place: display.paperPlace,

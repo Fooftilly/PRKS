@@ -496,6 +496,7 @@ class SourceControlBoundaryTests(unittest.TestCase):
             {f"frontend/vendor/{name}" for name in (
                 "dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
                 "barcode-detector",
+                "mediabunny",
                 "cytoscape", "prks-pdf-viewer",
             )},
         )

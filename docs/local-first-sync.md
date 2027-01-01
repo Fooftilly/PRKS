@@ -959,7 +959,7 @@ is one of three possible sources of a Work's CREDIT, and it is the weakest but
 one:
 
 ```
-linked Author(s)  ->  author_text  ->  linked Editor  ->  no credit
+linked Author(s), else Interviewee(s)  ->  author_text  ->  linked Editor  ->  no credit
 ```
 
 When `author_text` names more people than are linked, and every linked Author is
@@ -1221,7 +1221,7 @@ metadata value belongs to exactly one durable group:
 | --- | --- | --- |
 | **Identity** | `title`, `doc_type` | `SET_WORK_METADATA_FIELD` |
 | **Progress** | `status` | `SET_WORK_METADATA_FIELD` |
-| **Bibliographic details** | `year`, `published_date`, `author_text`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`, `pages`, `isbn`, `doi`, `abstract`, `thumb_page`, `source_url` (non-video) | `SET_WORK_METADATA_FIELD` |
+| **Bibliographic details** | `year`, `published_date`, `author_text`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`, `pages`, `isbn`, `doi`, `abstract`, `quote_permission`, `thumb_page`, `source_url` (non-video) | `SET_WORK_METADATA_FIELD` |
 | **Video source** (video Works) | the whole identity | `SET_WORK_SOURCE` |
 
 Each group is its own transaction and reports only its own conflicts, so a DOI

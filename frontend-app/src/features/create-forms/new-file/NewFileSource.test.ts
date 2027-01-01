@@ -161,6 +161,9 @@ describe('an item that only a person may download', () => {
     const { state, wrapper } = await chooseItem('https://vault.example/id/abc.12', () => new Response(JSON.stringify(book)))
     await drop(wrapper, new File(['<html>'], 'page.html'))
     expect([state.itemFile.value, state.kind.value]).toEqual([null, 'source'])
+    await drop(wrapper, new File(['ID3\x04'], 'talk.mp3'))
+    expect([state.itemFile.value, state.kind.value]).toEqual([null, 'source'])
+    expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('Choose the PDF'), expect.anything())
   })
 })
 

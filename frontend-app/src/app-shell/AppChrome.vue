@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { chromeKey, shellChromeFrom, type ShellChromeRoute, type ShellChromeSnapshot } from './chrome'
+import NowPlaying from '../features/sound/NowPlaying.vue'
 import SidebarNav from './SidebarNav.vue'
 import TopRibbon from './TopRibbon.vue'
 import WorkLayoutSwitch from './WorkLayoutSwitch.vue'
@@ -13,6 +14,7 @@ const chrome = ref<ShellChromeSnapshot>(shellChromeFrom(props.snapshot))
 const sidebarReady = ref(false)
 const ribbonReady = ref(false)
 const layoutReady = ref(false)
+const playingReady = ref(false)
 let apply: ((snapshot: ShellChromeSnapshot) => void) | null = null
 
 provide(chromeKey, chrome)
@@ -40,6 +42,7 @@ onMounted(() => {
   sidebarReady.value = document.getElementById('sidebar') != null
   ribbonReady.value = document.getElementById('prks-top-ribbon') != null
   layoutReady.value = document.getElementById('prks-work-layout-host') != null
+  playingReady.value = document.getElementById('prks-now-playing') != null
   apply = (snapshot) => assign(snapshot)
   window.prksVueApplyShellChrome = apply
   if (props.snapshot) assign(props.snapshot)
@@ -62,5 +65,8 @@ onUnmounted(() => {
   </Teleport>
   <Teleport v-if="layoutReady" to="#prks-work-layout-host">
     <WorkLayoutSwitch />
+  </Teleport>
+  <Teleport v-if="playingReady" to="#prks-now-playing">
+    <NowPlaying />
   </Teleport>
 </template>

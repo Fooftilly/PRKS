@@ -300,6 +300,16 @@ describe('projectWorkPanelRead', () => {
       tags: [],
       sourceKind: 'video',
     })
+    const permissionOnly = projectWorkPanelRead({
+      ownerTabId: 'main',
+      ownerGeneration: 1,
+      workId: 'w3',
+      work: { id: 'w3', title: 'Talk' },
+      effectiveWork: { id: 'w3', quote_permission: 'Only without the name' },
+      tags: [],
+      sourceKind: 'audio',
+    })
+    expect(permissionOnly.display.hasBibliographicText).toBe(true)
     expect(urlOnly.display.showOriginalUrl).toBe(false)
     expect(urlOnly.display.hasBibliographicText).toBe(true)
     expect(workPanelBibFields(urlOnly.display)).toEqual([

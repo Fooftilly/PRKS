@@ -27,8 +27,8 @@ def _processing_safe_dest_name(filename: str) -> str:
 _MANAGED_PDF_NAME_MAX_BYTES = 255
 
 
-def mint_managed_pdf_filename(original_name: str) -> str:
-    """Mint a fresh managed PDF basename: ``<unix-seconds>_<8 hex>_<name>.pdf``.
+def mint_managed_pdf_filename(original_name: str, ending: str = ".pdf") -> str:
+    """Mint a fresh managed basename: ``<unix-seconds>_<8 hex>_<name>`` and ``ending``.
 
     The random component is load-bearing, not decoration. A timestamp alone
     collides for two uploads of the same filename within one second, and the
@@ -41,11 +41,13 @@ def mint_managed_pdf_filename(original_name: str) -> str:
     """
     safe = _processing_safe_dest_name(os.path.basename(str(original_name or "")))
     prefix = f"{int(datetime.now().timestamp())}_{uuid.uuid4().hex[:8]}_"
-    return bound_managed_pdf_basename(prefix, safe)
+    if ending != ".pdf":
+        safe = os.path.splitext(safe)[0]
+    return bound_managed_pdf_basename(prefix, safe, ending)
 
 
-def bound_managed_pdf_basename(prefix: str, stem: str) -> str:
-    """Join ``prefix`` and ``stem`` into a ``.pdf`` basename a filesystem holds.
+def bound_managed_pdf_basename(prefix: str, stem: str, ending: str = ".pdf") -> str:
+    """Join ``prefix``, ``stem`` and ``ending`` into a basename a filesystem holds.
 
     Every managed name is bounded here rather than at each caller, because the
     copy-on-write path re-prefixes a name that was already minted: a stem sized
@@ -54,9 +56,9 @@ def bound_managed_pdf_basename(prefix: str, stem: str) -> str:
     composition safe however many times a name is re-minted, including for names
     already stored before this existed.
     """
-    if stem.lower().endswith(".pdf"):
-        stem = stem[: -len(".pdf")]
-    budget = _MANAGED_PDF_NAME_MAX_BYTES - len(prefix.encode("utf-8")) - len(".pdf")
+    if stem.lower().endswith(ending):
+        stem = stem[: -len(ending)]
+    budget = _MANAGED_PDF_NAME_MAX_BYTES - len(prefix.encode("utf-8")) - len(ending)
     # Truncating bytes can split a multi-byte character; drop the partial tail.
     stem = stem.encode("utf-8")[:budget].decode("utf-8", errors="ignore") if budget > 0 else ""
-    return f"{prefix}{stem.strip('._') or 'file'}.pdf"
+    return f"{prefix}{stem.strip('._') or 'file'}{ending}"

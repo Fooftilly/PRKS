@@ -3,17 +3,18 @@
 Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
-- ``POST /api/processing-items``: upload one PDF (raw body, below).
+- ``POST /api/processing-items``: upload one PDF or sound file (raw body, below).
 - ``POST /api/processing-items/from-source``: take one PDF of an outside source.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
 - ``DELETE /api/processing-items/{id}``: remove a ``ready`` item.
-- ``GET``/``HEAD /api/processing-items/{id}/pdf``: the uploaded bytes, with ``Range``.
+- ``GET``/``HEAD /api/processing-items/{id}/pdf`` and ``/sound``: the uploaded bytes, with ``Range``.
 - ``GET /api/processing-items/{id}/thumbnail``: a picture of its first page.
 - ``POST /api/processing-items/{id}/import``: import one item.
 - ``POST /api/processing-items/import`` ``{"item_ids": [...]}``: a result per item.
 
-An upload's body is the PDF itself (``Content-Type: application/pdf``) with
+An upload's body is the file itself (``Content-Type: application/pdf``, or the
+type of a sound format in ``backend.domain.objects.media_files``) with
 ``Content-Length``, a client-minted ``Idempotency-Key`` and the original
 filename, percent-encoded UTF-8, in ``PRKS-Filename``. The route reads its
 own body (``Body.STREAM``), so every answer that leaves the body unread
@@ -40,7 +41,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
 
-from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
+from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE, SOUND_TYPES, range_replies
 from backend.api.sources import retry_header
 from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
@@ -57,11 +58,12 @@ from backend.api_contract.processing_items import (
     ProcessingItemUploaded,
     ProcessingSourceRequest,
 )
+from backend.domain.objects.media_files import FORMATS
 from backend.runtime.log_safety import safe_log_label
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
-    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length, single_header,
+    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, file_head, single_header,
 )
 
 if TYPE_CHECKING:
@@ -87,8 +89,9 @@ _MESSAGES = {
     "PERSON_NOT_FOUND": "A person on this file no longer exists.",
     "TAG_NOT_FOUND": "A tag on this file no longer exists.",
     "WORK_NOT_FOUND": "That file no longer exists.",
-    "WORK_HAS_FILE": "That file has a PDF or a video already.",
+    "WORK_HAS_FILE": "That file has a PDF, a video or a recording already.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
+    "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
@@ -101,6 +104,7 @@ _MESSAGES = {
 }
 _UPLOAD_STATUS = {
     "PROCESSING_NOT_A_PDF": 415,
+    "PROCESSING_NOT_THE_SOUND": 415,
     "PROCESSING_UPLOAD_TOO_LARGE": 413,
     "PROCESSING_UPLOAD_INCOMPLETE": 400,
 }
@@ -185,23 +189,36 @@ def item(req: Request) -> Response:
 
 
 def pdf(req: Request) -> Response:
-    """``GET``/``HEAD`` of a ``ready`` item's object as uploaded; 404 for a marker or no item."""
-    from backend.api.pdfs import pdf_response
+    """``GET``/``HEAD`` of a ``ready`` item's PDF as uploaded; 404 for a sound file, a marker or no item."""
     from backend.domain.processing import commands
-    from backend.storage.objects import ObjectNotFound
 
     library = _library(req)
     found = commands.preview(library.database, req.ctx, _item_id(req))
+    return _stored(req, found and (found[0], found[1], None))
+
+
+def sound(req: Request) -> Response:
+    """``GET``/``HEAD`` of a ``ready`` item's sound file; 404 for a PDF, a marker or no item."""
+    from backend.domain.processing import commands
+
+    library = _library(req)
+    return _stored(req, commands.sound(library.database, req.ctx, _item_id(req)))
+
+
+def _stored(req: Request, found: Optional[tuple[Any, int, Optional[str]]]) -> Response:
+    from backend.api.pdfs import file_response
+    from backend.storage.objects import ObjectNotFound
+
     if found is None:
         return _error(req, 404, "ENTITY_NOT_FOUND")
-    key, size, _sha256 = found
+    key, size, media_format = found
     try:
         # Opened before the headers: an object already removed (the item was
         # deleted or imported and cleaned since the read) is a 404, not a cut stream.
-        stream = _storage(library).open_read(key)
+        stream = _storage(_library(req)).open_read(key)
     except ObjectNotFound:
         return _error(req, 404, "ENTITY_NOT_FOUND")
-    return pdf_response(req, int(size), stream)
+    return file_response(req, int(size), stream, media_format)
 
 
 def thumbnail(req: Request) -> Response:
@@ -233,20 +250,20 @@ def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
 
 
 def upload(req: Request) -> Response:
-    """``POST /api/processing-items``: one PDF into the queue (§11.5 "Upload")."""
+    """``POST /api/processing-items``: one PDF or sound file into the queue (§11.5 "Upload")."""
     from backend.domain.objects import malware_scan
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, items, uploads
 
     library = _library(req)
     try:
-        content_length = pdf_content_length(req)
+        content_length, media_type = file_head(req, ("application/pdf", *FORMATS))
     except PdfHeadRefused as refused:
         if refused.reason == "length_required":
-            return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the PDF with Content-Length.")
+            return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the file with Content-Length.")
         if refused.reason == "invalid_length":
             return _invalid(req, "Invalid Content-Length.")
-        return _error(req, 415, "unsupported_media_type", "Send the PDF as application/pdf.")
+        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file as its own type.")
     upload_key = single_header(req, IDEMPOTENCY_HEADER)
     raw_name = single_header(req, FILENAME_HEADER) or ""
     try:
@@ -260,7 +277,7 @@ def upload(req: Request) -> Response:
             upload_key=upload_key or "", filename=filename,
             body=TimedBody(req.body, content_length),
             content_length=content_length, max_bytes=MAX_PDF_BYTES,
-            folder_id=(single_header(req, FOLDER_HEADER) or "").strip())
+            folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=FORMATS.get(media_type))
     except UploadTimedOut:
         # The body is unread, so this answer closes the connection.
         LOGGER.warning("processing_upload_timed_out")
@@ -435,6 +452,10 @@ _PDF = Operation(
     "getProcessingItemPdf", "A ready item's PDF as uploaded, with Range support", _TAG,
     {**PDF_RANGE_REPLIES, 404: _refusal("No ready item with that id (ENTITY_NOT_FOUND).")},
     params=(RANGE,))
+_SOUND = Operation(
+    "getProcessingItemSound", "A ready item's sound file as uploaded, with Range support", _TAG,
+    {**range_replies(SOUND_TYPES), 404: _refusal("No ready item with a sound file by that id (ENTITY_NOT_FOUND).")},
+    params=(RANGE,))
 
 ROUTES = (
     route("GET", COLLECTION, queue, contract=Operation(
@@ -444,7 +465,7 @@ ROUTES = (
         params=(Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 500, "default": 100}),
                 Param("cursor", description="The previous page's `next_cursor`.")))),
     route("POST", COLLECTION, upload, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
-        "uploadProcessingItem", "Upload one PDF into the queue", _TAG,
+        "uploadProcessingItem", "Upload one PDF or sound file into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
          400: _refusal("A bad Idempotency-Key, filename or Content-Length (VALIDATION_ERROR), or a body "
@@ -456,12 +477,12 @@ ROUTES = (
                        "(PROCESSING_OBJECT_MISSING)."),
          411: _refusal("No Content-Length (PROCESSING_LENGTH_REQUIRED)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
-         415: _refusal("Not sent as application/pdf (unsupported_media_type), or the body does not start "
-                       "with %PDF- (PROCESSING_NOT_A_PDF)."),
+         415: _refusal("Not sent as application/pdf or as a sound (unsupported_media_type), or the body does not start "
+                       "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND)."),
          422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
          503: _refusal("Scanning is required and the file got no clean verdict; no item was registered "
                        "(MALWARE_SCAN_INCOMPLETE).")},
-        request=body(BINARY, media_type=PDF),
+        request=body(BINARY, media_type=PDF, alternatives=tuple((one, BINARY) for one in SOUND_TYPES)),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True,
                       description="Minted by the client per file: 1-128 of `A-Z a-z 0-9 . _ : -`."),
@@ -471,7 +492,7 @@ ROUTES = (
                       description="The Folder the new draft starts with. A Folder this Library does not "
                                   "have is left out, and the item is registered without one."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
-        description="The body is the PDF. A used `Idempotency-Key` answers with its item without reading "
+        description="The body is the file. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
                     "`Connection: close`. Duplicates by content are a warning only.")),
     route("POST", FROM_SOURCE, from_source, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
@@ -519,6 +540,8 @@ ROUTES = (
         params=(Param("revision", description="Remove it only when it is still at this revision."),))),
     route("GET", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF),
     route("HEAD", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF.head()),
+    route("GET", COLLECTION + "/{item_id}/sound", sound, contract=_SOUND),
+    route("HEAD", COLLECTION + "/{item_id}/sound", sound, contract=_SOUND.head()),
     route("GET", COLLECTION + "/{item_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
         "getProcessingItemThumbnail", "A card-sized picture of the first page of a ready item's PDF", _TAG,
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
@@ -538,7 +561,8 @@ ROUTES = (
                        "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that "
                        "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
-                       "(PROCESSING_OBJECT_MISSING).")},
+                       "(PROCESSING_OBJECT_MISSING), or a sound that the request calls the PDF of an outside "
+                       "source (PROCESSING_NOT_A_PDF).")},
         request=body(ProcessingItemImportRequest, "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

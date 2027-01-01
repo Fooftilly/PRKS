@@ -892,6 +892,21 @@
       "dependabot_monitored": true
     },
     {
+      "name": "mediabunny",
+      "scope": "vendor",
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.mediabunny",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
+      "generated_assets": [
+        "frontend/vendor/mediabunny/mediabunny.min.js",
+        "frontend/vendor/mediabunny/VERSION"
+      ],
+      "version_metadata": "frontend/vendor/mediabunny/VERSION",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "#2370 decodes a recording for its sound shape, in the browser. Loaded when a page needs a shape that is not kept yet."
+    },
+    {
       "name": "katex",
       "scope": "vendor",
       "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.katex",

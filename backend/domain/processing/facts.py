@@ -35,7 +35,7 @@ WHERE library_id = %(library_id)s AND id = %(item_id)s AND status = 'ready' AND 
 """
 _ALL_UNREAD_SQL: LiteralString = """
 SELECT id FROM prks.processing_items
-WHERE library_id = %(library_id)s AND status = 'ready' AND pdf_facts IS NULL
+WHERE library_id = %(library_id)s AND status = 'ready' AND pdf_facts IS NULL AND media_format IS NULL
 ORDER BY id COLLATE "C"
 """
 _STORE_SQL: LiteralString = """

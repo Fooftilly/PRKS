@@ -36,6 +36,21 @@ _SHORT_TITLE = 16
 
 Match = Literal["file", "same", "similar"]
 
+# The names of `role_rules.creators`, for the Work `w` and its Manifestation `m`.
+LINKED_CREATORS: LiteralString = """
+LEFT JOIN LATERAL (
+  SELECT coalesce(array_agg(c.name ORDER BY c.order_index, c.seq) FILTER (WHERE c.role_type = 'Author'),
+                  array_agg(c.name ORDER BY c.order_index, c.seq) FILTER (WHERE c.role_type = 'Interviewee')) AS names
+  FROM (
+    SELECT r.role_type, r.order_index, r.seq,
+           coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, ''))) AS name
+    FROM prks.roles r
+    JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
+    WHERE r.library_id = w.library_id AND r.work_id = w.id
+      AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
+  ) c
+) a ON true
+"""
 _WORK: LiteralString = """
 SELECT w.id, coalesce(m.title, w.title) AS title, w.author_text, m.year, m.published_date,
        m.doi, m.isbn, m.doc_type, m.volume, m.issue, a.names AS linked_authors,
@@ -43,15 +58,7 @@ SELECT w.id, coalesce(m.title, w.title) AS title, w.author_text, m.year, m.publi
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
-LEFT JOIN LATERAL (
-  SELECT array_agg(coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, '')))
-                   ORDER BY r.order_index, r.seq) AS names
-  FROM prks.roles r
-  JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
-  WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
-    AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
-) a ON true
-LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
+""" + LINKED_CREATORS + """LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
 LEFT JOIN prks.folders f ON f.library_id = ff.library_id AND f.id = ff.folder_id
 WHERE w.library_id = %(library_id)s
 """

@@ -2,6 +2,7 @@
  * The file of a Work: its first PDF, another one in its place, and a readable copy of a damaged one.
  * A write waits for the writes before it, such as an export of the reader.
  */
+import { isSoundType } from '../features/sound/formats'
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
 import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
@@ -97,8 +98,10 @@ export const saveSourceCopy = (workId: string, pdf: SourcePdf, attempt: CopyAtte
   takeCopy(workId, attempt, () => takeSourcePdf(pdf, attempt.key), pdf.source)
 
 /** Give a Work a PDF that a person downloaded from an outside source. */
-export const saveOwnCopy = (workId: string, file: File, from: SavedFrom, attempt: CopyAttempt): Promise<void> =>
-  takeCopy(workId, attempt, () => uploadProcessingItem(file, attempt.key), from.source, from)
+export async function saveOwnCopy(workId: string, file: File, from: SavedFrom, attempt: CopyAttempt): Promise<void> {
+  if (isSoundType(file.type)) throw new CopyRefused(() => t('addSource.refused.itemSound'))
+  return takeCopy(workId, attempt, () => uploadProcessingItem(file, attempt.key), from.source, from)
+}
 
 /** Show a readable copy of the damaged PDF at the content URL `present`. Answers how many pages the copy holds. */
 export async function repairWorkPdf(workId: string, present: string): Promise<number> {

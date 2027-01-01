@@ -152,14 +152,14 @@ describe('a link to a place', () => {
     expect(alert).not.toHaveBeenCalled()
     followPlaceLink(link('#/works/W-1', 't=900'), 'tab-1')
     expect(commands().slice(2)).toEqual([['seekTo', 0, true], ['playVideo']])
-    expect(alert).toHaveBeenCalledExactlyOnceWith('The video is 13:20 long. It starts from the beginning.', '15:00 is not in this file')
+    expect(alert).toHaveBeenCalledExactlyOnceWith('The file is 13:20 long. It starts from the beginning.', '15:00 is not in this file')
   })
 
   it('says when the video ends before the span', () => {
     const { tell } = video('tab-1', 'W-1', { kind: 'time', from: 754, to: 900 })
     tell({ duration: 799.6 })
     expect(commands()).toEqual([['seekTo', 0, true], ['playVideo']])
-    expect(alert).toHaveBeenCalledExactlyOnceWith('The video is 13:19 long. It starts from the beginning.', '12:34–15:00 is not in this file')
+    expect(alert).toHaveBeenCalledExactlyOnceWith('The file is 13:19 long. It starts from the beginning.', '12:34–15:00 is not in this file')
     followPlaceLink(link('#/works/W-1', 't=754,801'), 'tab-1')
     expect(alert).toHaveBeenCalledTimes(2)
     followPlaceLink(link('#/works/W-1', 't=754,800'), 'tab-1')

@@ -1,0 +1,32 @@
+"""Which bytes a sound file of each format starts with (#2370)."""
+
+import unittest
+
+from backend.domain.objects import media_files
+
+HEADS = {
+    "mp3": (b"ID3\x04\0\0\0\0\0\0\0\0", b"\xff\xfb\x90\x64" + b"\0" * 8, b"\xff\xf3\x40\xc4" + b"\0" * 8, b"\xff\xfa\x90\x64" + b"\0" * 8),
+    "m4a": (b"\0\0\0\x20ftypM4A ", b"\0\0\0\x18ftypisom", b"\0\0\0\x1cftypmp42", b"\0\0\0\x1cftyp3gp4"),
+    "ogg": (b"OggS\0\x02\0\0\0\0\0\0",),
+    "flac": (b"fLaC\0\0\0\x22\0\0\0\0",),
+    "wav": (b"RIFF\x24\0\0\0WAVE",),
+}
+OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"\xff\xd8\xff\xe0" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
+          b"\0\0\0\x18ftypheic", b"\0\0\0\x14ftypqt  ", b"<html><body>", b"\0" * 12, b"\xff", b"")
+
+
+class MediaFileTests(unittest.TestCase):
+    def test_a_format_takes_its_own_bytes_only(self):
+        self.assertEqual(set(HEADS), set(media_files.CONTENT_TYPES))
+        for written, heads in HEADS.items():
+            for head in heads:
+                taken = [name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)]
+                self.assertEqual(taken, [written], head)
+        for head in OTHERS:
+            self.assertEqual([name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)], [], head)
+        self.assertFalse(media_files.holds("exe", HEADS["wav"][0]))
+
+    def test_the_ending_of_a_stored_name_is_its_format(self):
+        self.assertEqual(media_files.format_of_name("1_ab_talk.mp3"), "mp3")
+        for name in ("1_ab_talk.pdf", "mp3", "1_ab_talk.MP3", ""):
+            self.assertIsNone(media_files.format_of_name(name))
