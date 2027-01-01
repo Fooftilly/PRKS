@@ -1,4 +1,4 @@
-"""Check the required-theorem manifest for the Dafny pilot (#1472).
+"""Check the required-theorem manifest for the Dafny model (#1472).
 
 Fails when a listed lemma is missing or (with --verified) did not pass, its statement (signature, requires and
 ensures) changed, a lemma with preconditions has no witness lemma, or a model

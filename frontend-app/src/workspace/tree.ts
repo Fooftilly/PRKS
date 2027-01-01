@@ -53,7 +53,6 @@ export function isSplit(node: unknown): node is WorkspaceSplit {
 export function collectLeafTabIds(tree: unknown): string[] {
   const out: string[] = []
   const walk = (node: unknown) => {
-    if (!node) return
     if (isLeaf(node)) {
       out.push(node.tabId)
       return
@@ -70,7 +69,6 @@ export function collectLeafTabIds(tree: unknown): string[] {
 export function collectSplitIds(tree: unknown): string[] {
   const out: string[] = []
   const walk = (node: unknown) => {
-    if (!node) return
     if (isSplit(node)) {
       out.push(node.id)
       walk(node.first)
@@ -82,12 +80,10 @@ export function collectSplitIds(tree: unknown): string[] {
 }
 
 export function containsTab(tree: unknown, tabId: string | null | undefined): boolean {
-  if (!tabId) return false
-  return collectLeafTabIds(tree).indexOf(tabId) !== -1
+  return collectLeafTabIds(tree).some((id) => id === tabId)
 }
 
 export function findLeafByTabId(tree: unknown, tabId: string | null | undefined): WorkspaceLeaf | null {
-  if (!tabId) return null
   let found: WorkspaceLeaf | null = null
   const walk = (node: unknown) => {
     if (found || !node) return
@@ -105,7 +101,6 @@ export function findLeafByTabId(tree: unknown, tabId: string | null | undefined)
 }
 
 export function findNodeById(tree: unknown, nodeId: string | null | undefined): WorkspaceSplit | null {
-  if (!nodeId) return null
   let found: WorkspaceSplit | null = null
   const walk = (node: unknown) => {
     if (found || !node) return
@@ -126,20 +121,14 @@ function rewritePath(
   tree: WorkspacePaneNode | null,
   predicate: (node: WorkspacePaneNode) => boolean,
   transform: (node: WorkspacePaneNode) => WorkspacePaneNode | null,
-): { tree: WorkspacePaneNode | null; replaced: boolean } {
-  let replaced = false
-
+): WorkspacePaneNode | null {
   const walk = (node: WorkspacePaneNode | null): WorkspacePaneNode | null => {
     if (!node) return node
-    if (predicate(node)) {
-      replaced = true
-      return transform(node)
-    }
+    if (predicate(node)) return transform(node)
     if (!isSplit(node)) return node
     const nextFirst = walk(node.first)
     const nextSecond = walk(node.second)
     if (nextFirst === node.first && nextSecond === node.second) return node
-    if (!nextFirst && !nextSecond) return null
     if (!nextFirst) return nextSecond
     if (!nextSecond) return nextFirst
     // Preserve the existing split geometry while changing only its children.
@@ -148,7 +137,7 @@ function rewritePath(
     return { ...node, first: nextFirst, second: nextSecond }
   }
 
-  return { tree: walk(tree), replaced }
+  return walk(tree)
 }
 
 export function replaceLeaf(
@@ -156,13 +145,11 @@ export function replaceLeaf(
   tabId: string | null | undefined,
   replacement: WorkspacePaneNode | null,
 ): WorkspacePaneNode | null {
-  if (!tabId) return tree
-  const result = rewritePath(
+  return rewritePath(
     tree,
     (node) => isLeaf(node) && node.tabId === tabId,
     () => replacement,
   )
-  return result.tree
 }
 
 export function replaceTabId(
@@ -205,34 +192,17 @@ export interface MoveLeafOptions {
 
 export function moveLeafRelativeToTarget(
   tree: WorkspacePaneNode | null,
-  sourceTabId: string | null | undefined,
-  targetTabId: string | null | undefined,
+  sourceTabId: string,
+  targetTabId: string,
   options: MoveLeafOptions | null | undefined,
   nextSplitId: SplitIdFactory,
 ): WorkspacePaneNode | null {
-  if (!sourceTabId || !targetTabId || sourceTabId === targetTabId) return tree
-  if (!containsTab(tree, sourceTabId) || !containsTab(tree, targetTabId)) return tree
-  const opts = options || {}
-  const axis = opts.axis === 'top-bottom' ? 'top-bottom' : 'left-right'
-  const placement = opts.placement === 'first' ? 'first' : 'second'
-  const withoutSource = normalizeTree(removeLeaf(tree, sourceTabId))
-  if (!containsTab(withoutSource, targetTabId)) return tree
-  return splitLeaf(
-    withoutSource,
-    targetTabId,
-    { axis, newTabId: sourceTabId, placement, ratio: opts.ratio },
-    nextSplitId,
-  )
+  if (sourceTabId === targetTabId || !containsTab(tree, sourceTabId) || !containsTab(tree, targetTabId)) return tree
+  return splitLeaf(normalizeTree(removeLeaf(tree, sourceTabId)), targetTabId, { ...options, newTabId: sourceTabId }, nextSplitId)
 }
 
 export function removeLeaf(tree: WorkspacePaneNode | null, tabId: string | null | undefined): WorkspacePaneNode | null {
-  if (!tree || !tabId) return tree
-  const result = rewritePath(
-    tree,
-    (node) => isLeaf(node) && node.tabId === tabId,
-    () => null,
-  )
-  return result.replaced ? result.tree : tree
+  return replaceLeaf(tree, tabId, null)
 }
 
 export function findSiblingLeafTabId(tree: unknown, tabId: string): string | null {
@@ -259,8 +229,7 @@ export function setSplitRatio(
   splitId: string | null | undefined,
   ratio: unknown,
 ): WorkspacePaneNode | null {
-  if (!splitId) return tree
-  const result = rewritePath(
+  return rewritePath(
     tree,
     (node) => isSplit(node) && node.id === splitId,
     (node) => {
@@ -268,16 +237,13 @@ export function setSplitRatio(
       return makeSplit(split.axis, split.first, split.second, clampNestedRatio(ratio), split.id)
     },
   )
-  return result.tree
 }
 
 export function normalizeTree(tree: WorkspacePaneNode | null): WorkspacePaneNode | null {
-  if (!tree) return null
   if (isLeaf(tree)) return tree
   if (!isSplit(tree)) return null
   const first = normalizeTree(tree.first)
   const second = normalizeTree(tree.second)
-  if (!first && !second) return null
   if (!first) return second
   if (!second) return first
   if (first === tree.first && second === tree.second) return tree
@@ -298,10 +264,6 @@ export function validateTree(tree: unknown): TreeValidation {
   const seenSplitIds: Record<string, true> = Object.create(null) as Record<string, true>
 
   const walk = (node: unknown, path: string) => {
-    if (node == null) {
-      errors.push('null node at ' + path)
-      return
-    }
     if (typeof node !== 'object') {
       errors.push('unknown node type ' + String(node) + ' at ' + path)
       return

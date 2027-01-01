@@ -30,9 +30,9 @@ from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
 from tests import acting_context as facade_context
 from tests import works_fixtures
+from tests.pg import test_restore_round_trip as round_trip
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_page_labels import pdf
-from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
 from tests.request_keys import test_key
 
 # Rows a returned entry never carries: the ledger, claims, settings, and entries of other surfaces.
@@ -49,7 +49,7 @@ def _when(value: str) -> int:
     return int(value) if value.isdigit() else int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
-class BringBackTests(EveryTableRoundTripTests):
+class BringBackTests(round_trip.EveryTableRoundTripTests):
     # The inherited round trip runs in its own module.
     test_every_content_table_and_object_kind_round_trips = None  # type: ignore[assignment]
     test_a_library_restored_after_a_merge_is_the_merged_one = None  # type: ignore[assignment]

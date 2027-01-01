@@ -7,7 +7,7 @@ import { assessDetailEditLeave, detailEditOwnerKey } from '../detail-edit-leave'
 import { readOnly } from '../library-role/role'
 import NowPlaying from './NowPlaying.vue'
 import { player, stop } from './player'
-import { soundOfWork } from './recordings'
+import { soundOfWork, takeState } from './recordings'
 import { FakeAudio, useFakeAudio } from './test-audio'
 import WorkSoundPane from './WorkSoundPane.vue'
 
@@ -133,6 +133,29 @@ describe('the page of a recording', () => {
       pane.unmount()
       stop()
     }
+  })
+
+  it('remembers a place that was chosen without playing', async () => {
+    const saved: [string, number][] = []
+    vi.stubGlobal('prksReadingPlaces', { save: (id: string, view: { page: number }) => saved.push([id, view.page]), open: () => null })
+    const pane = show()
+    const { assetId } = pane.props('sound')
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Forward 10 seconds')
+    await position(pane).trigger('keydown', { key: 'End' })
+    expect(saved).toEqual([[assetId, 61], [assetId, 71], [assetId, 1]])
+  })
+
+  it('leaves another recording alone when the length of a followed link comes late', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    const first = show({ duration_ms: null }, { kind: 'time', from: 4000 })
+    await nextTick()
+    await press(show(), 'Play from 18:40, The Danica')
+    first.props('sound').recording.duration_ms = 60_000
+    await nextTick()
+    expect(player.time).toBe(1120)
+    expect(say).not.toHaveBeenCalled()
   })
 
   it('keeps a mark at once, then takes its name', async () => {
@@ -355,6 +378,21 @@ describe('the page of a recording', () => {
     expect(requests.at(-1)).toMatchObject({ path: requests[1]!.path, body: { at_ms: 60_000, revision: null } })
     expect(waiting()).toEqual([])
     expect(held.map(({ at_ms }) => at_ms)).toEqual([60_000, 192_000])
+  })
+
+  it('does not offer a mark again that was seen on the server and then deleted', async () => {
+    const pane = show({ marks: [] })
+    const { workId, recording } = pane.props('sound')
+    answer = (_method, path, body) => { kept({ id: path.split('/').pop()!, at_ms: Number(body.at_ms) }); return json({}, 500) }
+    await press(pane, 'Add mark')
+    expect(rows(pane)).toEqual(['Not saved: 0:00Retry'])
+    takeState({ workId, recording }, state())
+    await nextTick()
+    expect(rows(pane)).toHaveLength(1)
+    held = []
+    takeState({ workId, recording }, state())
+    await nextTick()
+    expect(rows(pane)).toEqual([])
   })
 
   it('does not offer to send a new mark again that was deleted meanwhile', async () => {

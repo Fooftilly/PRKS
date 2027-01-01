@@ -38,7 +38,10 @@ const deleted = ref<TimeMark | null>(null)
 let gone = ''
 
 const markNow = (id: string) => props.recording.marks.find((one) => one.id === id)
-const unsaved = computed(() => failed.value.filter(({ id }) => !markNow(id)))
+/** Marks that the server had at some time. One that is gone was deleted, and it never takes that id again. */
+const known = reactive(new Set<string>())
+watch(() => props.recording.marks, (marks) => { for (const { id } of marks) known.add(id) }, { immediate: true, flush: 'sync' })
+const unsaved = computed(() => failed.value.filter(({ id }) => !known.has(id)))
 const edited = () => !!edit.id && (edit.revision === null || edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
 const leave = useDetailEditLeave(null, () => edited() || unsaved.value.length > 0, () => t('sound.discardMark'))
 watch([edit, unsaved], leave.sync)

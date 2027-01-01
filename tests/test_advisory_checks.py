@@ -29,12 +29,11 @@ WARNING = {
 }
 
 ADVISORY: dict[str, dict[str, list[str]]] = {
-    "axe-playwright-advisory.yml": {"axe-smoke": ["Five synthetic browser surfaces and keyboard focus"]},
     "cross-browser-smoke.yml": {"browser-portability": [
         "Validate smoke isolation and completeness contracts",
         "Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines"]},
     "schemathesis-mutations.yml": {"mutations": ["Scan the allowlisted families, writes included"]},
-    "schemathesis-readonly-pilot.yml": {"publishers-get": ["Scan only the published Publishers GET family"]},
+    "schemathesis-readonly.yml": {"publishers-get": ["Scan only the published Publishers GET family"]},
     "performance-benchmarks.yml": {"benchmarks": [
         "Measure the synthetic tiers", "Compare two commits on this runner"]},
     "pg-stat-profile.yml": {"synthetic-pg-profile": [
@@ -42,7 +41,7 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
     "mutation-testing.yml": {
         "mutation": ["Run mutants (or planted defects) against the target's tests"],
         "report-preview": ["Every target handed over a result"]},
-    "runtime-sbom-pilot.yml": {"runtime-sbom": [
+    "runtime-sbom.yml": {"runtime-sbom": [
         "Build a disposable local PRKS runtime image", "Record exact built image identity",
         "Export SPDX SBOM from built image", "Scan the exported SBOM with Grype (advisory vulnerabilities)",
         "Validate and summarize runtime vulnerability signals"]},

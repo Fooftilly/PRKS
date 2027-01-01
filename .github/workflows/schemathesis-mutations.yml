@@ -8,7 +8,7 @@ on:
     paths:
       - ".github/workflows/schemathesis-mutations.yml"
       - "scripts/ci/schemathesis_mutations.py"
-      - "scripts/ci/schemathesis_pilot.py"
+      - "scripts/ci/schemathesis_readonly.py"
       - "tests/test_schemathesis_mutations.py"
       - "backend/api_contract/**"
       - "backend/server.py"
@@ -63,7 +63,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      # The pilot starts prks_app.py, which refuses to serve without a frontend build.
+      # The scan starts prks_app.py, which refuses to serve without a frontend build.
       - name: Build the frontend from the lockfiles
         uses: ./.github/actions/frontend-build
 

@@ -1,4 +1,4 @@
-"""Print the Dafny pilot's resource use per proof, largest first (#1472)."""
+"""Print the Dafny model's resource use per proof, largest first (#1472)."""
 
 from __future__ import annotations
 

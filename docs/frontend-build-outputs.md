@@ -86,7 +86,7 @@ The same inputs give the same outputs. `.gitattributes` checks out `frontend/`, 
 
 `.github/actions/frontend-build` gives a job a checked build:
 
-1. It reads the input digest (`--fingerprint`), the pinned Node version (`--node-version`) and the output paths (`--outputs`).
+1. It reads the input digest (`--fingerprint`), the pinned Node version (`--node-version`) and the output paths (`--outputs`). It adds the axe-core file that the accessibility test reads.
 2. It restores the cache entry `frontend-build-v1-<digest>`.
 3. On a hit it runs `--check`. A restored build that fails the check is replaced by a clean build, with a warning.
 4. On a miss it sets up the pinned Node, runs `--clean` and saves the entry.

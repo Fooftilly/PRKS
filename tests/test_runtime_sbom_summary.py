@@ -21,7 +21,7 @@ from scripts.ci.summarize_runtime_sbom import (
 from tests.test_advisory_checks import PULL_REQUEST_ONLY, WARNING
 
 IMAGE = "sha256:" + "b" * 64
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/runtime-sbom-pilot.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/runtime-sbom.yml"
 
 
 def row(
@@ -309,7 +309,7 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
 
 
 class RuntimeSbomWorkflowTests(unittest.TestCase):
-    """The advisory pilot only scans; the release SBOM comes from release.yml."""
+    """The advisory scan only scans; the release SBOM comes from release.yml."""
 
     def setUp(self) -> None:
         self.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
