@@ -295,6 +295,9 @@ export interface ProcessingNewPerson {
   credits: Array<{ position: number; role_type: string; credit_name: string }>
 }
 
+/** An item that becomes a further page, at the revision that this page knows. */
+export interface PageItem { id: string; revision: number }
+
 /** What a form chose for the import: refused when the draft changed since `revision`, or that Folder or one of those People or Tags is gone. */
 export interface ProcessingImportChoice {
   revision: number
@@ -303,7 +306,7 @@ export interface ProcessingImportChoice {
   tagIds: readonly string[]
   newPeople: readonly ProcessingNewPerson[]
   /** The items of the other pages of a source of pictures, in their order. */
-  pageItemIds?: readonly string[]
+  pages?: readonly PageItem[]
   /** The outside source a person took the PDF from. */
   savedFrom?: SavedFrom | null
 }
@@ -312,7 +315,7 @@ export async function importProcessingItem(id: string, chosen?: ProcessingImport
   const body = JSON.stringify(chosen && 'targetFolderId' in chosen
     ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds,
       new_people: chosen.newPeople, ...(chosen.savedFrom ? { saved_from: chosen.savedFrom } : {}),
-      ...(chosen.pageItemIds?.length ? { page_item_ids: chosen.pageItemIds } : {}) }
+      ...(chosen.pages?.length ? { page_items: chosen.pages } : {}) }
     : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || !text(payload.title) || typeof payload.created !== 'boolean') {
@@ -322,9 +325,9 @@ export async function importProcessingItem(id: string, chosen?: ProcessingImport
 }
 
 /** The pictures become the last pages of a source of pictures, in this order. */
-export async function importPages(workId: string, [first, ...others]: readonly string[]): Promise<void> {
-  await prksApiRequest(itemPath(first!, '/import'), {
-    method: 'POST', body: JSON.stringify({ work_id: workId, page_item_ids: others }), readError: readRefusal,
+export async function importPages(workId: string, [first, ...others]: readonly PageItem[]): Promise<void> {
+  await prksApiRequest(itemPath(first!.id, '/import'), {
+    method: 'POST', body: JSON.stringify({ work_id: workId, revision: first!.revision, page_items: others }), readError: readRefusal,
   })
 }
 
