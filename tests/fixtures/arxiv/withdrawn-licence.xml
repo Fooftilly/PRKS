@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" 
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+    <responseDate>2026-12-31T20:12:57Z</responseDate>
+                <request verb="GetRecord" identifier="oai:arXiv.org:cond-mat/0309395" metadataPrefix="arXivRaw">http://oaipmh.arxiv.org/oai</request>
+
+
+    <GetRecord>
+                <record>
+                <header>
+        <identifier>oai:arXiv.org:cond-mat/0309395</identifier>
+        <datestamp>2006-12-12</datestamp>
+            <setSpec>physics:cond-mat:soft</setSpec>
+            <setSpec>physics:cond-mat:stat-mech</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>cond-mat/0309395</id>
+        <submitter>Zhiwei Song</submitter>
+            <version version="v1">
+                <date>Wed, 17 Sep 2003 01:28:07 GMT</date>
+                <size>208kb</size>
+                    <source_type>P</source_type>
+            </version>
+            <version version="v2">
+                <date>Sun, 22 Jan 2006 07:56:17 GMT</date>
+                <size>0kb</size>
+            </version>
+        <title>This paper has been withdrawn</title>
+        <authors>This paper has been withdrawn</authors>
+        <categories>cond-mat.soft cond-mat.stat-mech</categories>
+            <comments>This paper has been withdrawn</comments>
+            <abstract>  This paper has been withdrawn</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+    </GetRecord>
+</OAI-PMH>

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { placeAfter, textChanges, type TextChange } from './text-changes'
 
@@ -36,9 +36,9 @@ describe('textChanges', () => {
     expect(apply('same\n' + lines('old'), changes)).toBe('same\n' + lines('new'))
   })
 
-  it('always gives the new text', () => {
+  it('always gives the new text', async () => {
     const text = fc.array(fc.constantFrom('a', 'b', 'ab', '', 'ć'), { maxLength: 12 }).map(lines => lines.join('\n'))
-    fc.assert(fc.property(text, text, (old, next) => {
+    await fc.assert(fc.property(text, text, (old, next) => {
       expect(apply(old, textChanges(old, next))).toBe(next)
     }))
   })

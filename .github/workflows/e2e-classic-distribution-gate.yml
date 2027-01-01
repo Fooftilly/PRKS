@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       packaged_mode:
-        description: "Packaged E2E validation (full default; smoke pilot or paired compare require manual dispatch)"
+        description: "Packaged E2E validation (full default; smoke or paired compare require manual dispatch)"
         type: choice
         options:
           - full

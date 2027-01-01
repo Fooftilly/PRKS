@@ -103,11 +103,37 @@ class LearnTests(unittest.TestCase):
 
     def test_what_cannot_be_used_is_refused_by_its_reason(self) -> None:
         nothing = Web()
-        for url in ("", "http://media.example.org/v/1", "https://10.0.0.1/v/1", "javascript:alert(1)"):
+        for url in ("", "https://media.example.org/" + "é" * 400, "http://media.example.org/v/1", "https://10.0.0.1/v/1", "javascript:alert(1)"):
             self.refused(nothing, url, "PLAYER_SITE_ADDRESS")
         self.refused(nothing, "https://vimeo.com/12", "PLAYER_SITE_KNOWN")
+        self.refused(nothing, "https://archive.org/details/harbour", "PLAYER_SITE_KNOWN")
         self.refused(nothing, "https://media.example.org/v/1", "PLAYER_SITE_UNREACHABLE")
         self.assertEqual([url for url, _own in nothing.asked], ["https://media.example.org/v/1"])
+
+    def test_a_player_that_moves_to_another_host_is_learned_there(self) -> None:
+        page, named = "https://media.example.org/v/clock", "https://media.example.org/embed/clock"
+
+        def moved(to: str) -> Web:
+            web = Web(answer(page, f'<meta name="twitter:player" content="{named}">'))
+            web.answers[named] = answer(to)
+            return web
+
+        site = self.ask(moved("https://play.example.net/e/clock"), page)
+        self.assertEqual((site.player, site.player_form, site.player_host),
+                         ("https://play.example.net/e/clock", "https://play.example.net/e/{id}", "play.example.net"))
+        self.assertIn("frame-src https://play.example.net;", frame_page(site.player).policy)
+        self.assertEqual(self.ask(moved("https://media.example.org/embed/clock/"), page).player, named)
+        self.refused(moved("https://play.example.net/start"), page, "PLAYER_SITE_NO_PLAYER")
+        self.refused(moved(PRKS + "/e/clock"), page, "PLAYER_SITE_ADDRESS")
+
+    def test_a_short_link_is_refused_because_other_ones_would_not_play(self) -> None:
+        short, page = "https://media.example.org/share/x7", "https://media.example.org/watch/clock"
+        player = "https://media.example.org/embed/clock"
+        web = Web(answer(player))
+        web.answers[short] = answer(page, f'<meta name="twitter:player" content="{player}">')
+        self.refused(web, short, "PLAYER_SITE_SHORT_LINK")
+        web.answers[page] = web.answers[short]
+        self.assertEqual(self.ask(web, page).page_form, "/watch/{id}")
 
     def test_prks_itself_is_never_a_player(self) -> None:
         page = "https://media.example.org/v/clock"
@@ -131,6 +157,8 @@ class FormTests(unittest.TestCase):
             ("https://m.example/media/Clock+talk/1_ab", "https://cdn.example/p/1/embed?entry_id=1_ab&w=1",
              ("/media/*/{id}", "https://cdn.example/p/1/embed?entry_id={id}&w=1")),
             ("https://m.example/view?m=Xy9&t=2", "https://m.example/embed?m=Xy9", ("/view?m={id}", "https://m.example/embed?m={id}")),
+            ("https://m.example/v/media.example", "https://media.example/embed/media.example",
+             ("/v/{id}", "https://media.example/embed/{id}")),
             ("https://m.example/abc12", "https://m.example/e/abc12", ("/{id}", "https://m.example/e/{id}")),
             # A shared word such as "videos" names no video, and part of a longer name is not the name.
             ("https://m.example/videos/abc", "https://m.example/videos/embed/xyz", None),
@@ -145,6 +173,12 @@ class FormTests(unittest.TestCase):
         ):
             with self.subTest(page=page):
                 self.assertEqual(learn_forms(page, player), forms)
+
+    def test_a_site_keeps_its_own_page_form_with_a_player_like_the_one_of_peertube(self) -> None:
+        player = "https://m.example/videos/embed/{id}"
+        self.assertEqual(learn_forms("https://m.example/watch/abc", player.format(id="abc")), ("/watch/{id}", player))
+        self.assertEqual(player_sites._page_forms("/watch/{id}", player), ("/watch/{id}",))
+        self.assertEqual(player_sites._page_forms("/w/{id}", player), ("/w/{id}", "/videos/watch/{id}"))
 
     def test_a_name_never_leaves_its_place_in_the_address(self) -> None:
         form = "https://m.example/embed/{id}?x=1"

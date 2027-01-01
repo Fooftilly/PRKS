@@ -1630,7 +1630,9 @@ async function testRemoval() {
             prksResearchGraphStoredNames: global.prksResearchGraphStoredNames,
             prksHighlightMeaningStoredNames: global.prksHighlightMeaningStoredNames,
             prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames,
-            prksActivityStoredNames: global.prksActivityStoredNames };
+            prksActivityStoredNames: global.prksActivityStoredNames,
+            prksPinsStoredNames: global.prksPinsStoredNames,
+            prksPinChangesStoredNames: global.prksPinChangesStoredNames };
         global.prksHighlightMeaningStoredNames = (key) => ({ keys: ['prks.highlights.v1:' + key] });
         b.local.setItem('prks.highlights.v1:' + KEY_A, '{}');
         b.local.setItem('prks.highlights.v1:' + KEY_B, '{}');
@@ -1639,10 +1641,12 @@ async function testRemoval() {
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
         global.prksReadingPlaceStoredNames = (key) => ({ prefixes: ['places:' + key + ':'] });
         global.prksActivityStoredNames = (key) => ({ prefixes: ['activity:' + key + ':'] });
+        global.prksPinsStoredNames = (key) => ({ prefixes: ['pins:' + key + ':'] });
+        global.prksPinChangesStoredNames = (key) => ({ prefixes: ['pin-changes:' + key + ':'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
-        [KEY_A, KEY_B].forEach((key) => b.local.setItem('places:' + key + ':AS-1', '{}'));
+        [KEY_A, KEY_B].forEach((key) => { b.local.setItem('places:' + key + ':AS-1', '{}'); b.local.setItem('pins:' + key + ':own', '{}'); });
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
         record('the default owners include the tab\'s visited routes',
             result.removed === true && b.session.getItem('prks.routeStates.v1') === null,
@@ -1653,9 +1657,13 @@ async function testRemoval() {
             b.local.getItem('prks.highlights.v1:' + KEY_A) === null && b.local.getItem('prks.highlights.v1:' + KEY_B) === '{}');
         record('the default owners include the account\'s reading places, not another account\'s',
             b.local.getItem('places:' + KEY_A + ':AS-1') === null && b.local.getItem('places:' + KEY_B + ':AS-1') === '{}');
+        record('the default owners include the account\'s pins, not another account\'s',
+            b.local.getItem('pins:' + KEY_A + ':own') === null && b.local.getItem('pins:' + KEY_B + ':own') === '{}');
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
         ended.local.setItem('places:' + KEY_A + ':AS-1', '{}');
+        ended.local.setItem('pins:' + KEY_A + ':own', '{}');
+        ended.local.setItem('pin-changes:' + KEY_A + ':1', '{}');
         [KEY_A, KEY_B].forEach((key) => ended.local.setItem('activity:' + key + ':own', '{}'));
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
         record('the default workspace owner keeps the named workspaces when a session only ended',
@@ -1663,6 +1671,10 @@ async function testRemoval() {
             JSON.stringify(kept));
         record('a page read offline waits for the next sign-in when a session only ended',
             ended.local.getItem('places:' + KEY_A + ':AS-1') === '{}');
+        record('the titles of the pinned places go when the session ends',
+            ended.local.getItem('pins:' + KEY_A + ':own') === null);
+        record('a pin that the server did not get waits for the next sign-in',
+            ended.local.getItem('pin-changes:' + KEY_A + ':1') === '{}');
         record('what the account opened and searched goes when the session ends, not another account\'s',
             ended.local.getItem('activity:' + KEY_A + ':own') === null && ended.local.getItem('activity:' + KEY_B + ':own') === '{}');
         delete global.prksWorkspaceSavedNames;

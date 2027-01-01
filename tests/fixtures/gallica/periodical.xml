@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<results ResultsGenerationSearchTime="0:00:00.048" countResults="32431" resultType="CVOAIRecordSearchService" searchTime="">
+    <visibility_rights>all</visibility_rights>
+    <notice>
+        <record>
+            <header>
+                <identifier>oai:bnf.fr:gallica/ark:/12148/cb34355551z/date</identifier>
+                <datestamp>2024-06-21</datestamp>
+                <setSpec>gallica:corpus:BnPlCo00</setSpec>
+                <setSpec>gallica:corpus:Pam1</setSpec>
+                <setSpec>gallica:corpus:bresil</setSpec>
+                <setSpec>gallica:theme:0:07</setSpec>
+                <setSpec>gallica:typedoc:periodiques:titres</setSpec>
+            </header>
+            <metadata>
+                <oai_dc:dc xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+                    
+                    <dc:identifier>https://gallica.bnf.fr/ark:/12148/cb34355551z/date</dc:identifier>
+                    
+                    <dc:identifier>NUMP-1139</dc:identifier>
+                    
+                    <dc:title>Le Figaro (Paris. 1854)</dc:title>
+                    
+                    <dc:title>Figaro : journal non politique</dc:title>
+                    
+                    <dc:description>Variante(s) de titre : Le Figaro</dc:description>
+                    
+                    <dc:contributor>Villemessant, Hippolyte de (1810-1879). Directeur de publication</dc:contributor>
+                    
+                    <dc:contributor>Jouvin, Benoît (1810-1886). Directeur de publication</dc:contributor>
+                    
+                    <dc:publisher>Figaro (Paris)</dc:publisher>
+                    
+                    <dc:date>1854</dc:date>
+                    
+                    <dc:description>Périodicité : Hebdomadaire (1854-1855) ; deux fois par semaine (1856-11 novembre 1866) ; quotidien (16 novembre 1866-)</dc:description>
+                    
+                    <dc:identifier>ISSN 01825852</dc:identifier>
+                    
+                    <dc:language>fre</dc:language>
+                    
+                    <dc:relation>Notice du catalogue : http://catalogue.bnf.fr/ark:/12148/cb34355551z</dc:relation>
+                    
+                    <dc:type xml:lang="eng">text</dc:type>
+                    
+                    <dc:type xml:lang="fre">texte</dc:type>
+                    
+                    <dc:type xml:lang="fre">publication en série imprimée</dc:type>
+                    
+                    <dc:type xml:lang="eng">printed serial</dc:type>
+                    
+                    <dc:description>Etat de collection : 1826 (1e janv.)-N° 365 (1935, 31 déc.)</dc:description>
+                    
+                    <dc:source>Bibliothèque nationale de France</dc:source>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : BIPFPIG00</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : BIPFPIG63</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : BIPFPIG69</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : Pam1</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : BnPlCo00</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : BnPlCo01</dc:description>
+                    
+                    <dc:description>Appartient à l’ensemble documentaire : FranceBr</dc:description>
+                    
+                    <dc:format>Nombre total de vues :  164718</dc:format>
+                    
+                </oai_dc:dc>
+            </metadata>
+        </record>
+    </notice>
+    <provenance>bnf.fr</provenance>
+    <sdewey>07</sdewey>
+    <dewey>0</dewey>
+    <ark_press>cb34355551z/date</ark_press>
+    <source>Bibliothèque nationale de France</source>
+    <typedoc>fascicule</typedoc>
+    <nqamoyen>81.52</nqamoyen>
+    <mode_indexation>text</mode_indexation>
+    <title>Le Figaro (Paris. 1854)</title>
+    <date nbIssue="41">1854</date>
+    <date nbIssue="52">1855</date>
+    <date nbIssue="103">1856</date>
+    <date nbIssue="107">1857</date>
+    <date nbIssue="106">1858</date>
+    <date nbIssue="105">1859</date>
+    <date nbIssue="105">1860</date>
+    <date nbIssue="104">1861</date>
+    <date nbIssue="104">1862</date>
+    <date nbIssue="105">1863</date>
+    <date nbIssue="104">1864</date>
+    <date nbIssue="105">1865</date>
+    <date nbIssue="135">1866</date>
+    <date nbIssue="371">1867</date>
+    <date nbIssue="364">1868</date>
+    <date nbIssue="378">1869</date>
+    <date nbIssue="362">1870</date>
+    <date nbIssue="298">1871</date>
+    <date nbIssue="364">1872</date>
+    <date nbIssue="369">1873</date>
+    <date nbIssue="348">1874</date>
+    <date nbIssue="364">1875</date>
+    <date nbIssue="387">1876</date>
+    <date nbIssue="382">1877</date>
+    <date nbIssue="376">1878</date>
+    <date nbIssue="368">1879</date>
+    <date nbIssue="368">1880</date>
+    <date nbIssue="368">1881</date>
+    <date nbIssue="368">1882</date>
+    <date nbIssue="366">1883</date>
+    <date nbIssue="366">1884</date>
+    <date nbIssue="365">1885</date>
+    <date nbIssue="365">1886</date>
+    <date nbIssue="365">1887</date>
+    <date nbIssue="366">1888</date>
+    <date nbIssue="366">1889</date>
+    <date nbIssue="366">1890</date>
+    <date nbIssue="367">1891</date>
+    <date nbIssue="372">1892</date>
+    <date nbIssue="369">1893</date>
+    <date nbIssue="371">1894</date>
+    <date nbIssue="370">1895</date>
+    <date nbIssue="369">1896</date>
+    <date nbIssue="366">1897</date>
+    <date nbIssue="366">1898</date>
+    <date nbIssue="395">1899</date>
+    <date nbIssue="366">1900</date>
+    <date nbIssue="365">1901</date>
+    <date nbIssue="366">1902</date>
+    <date nbIssue="369">1903</date>
+    <date nbIssue="372">1904</date>
+    <date nbIssue="368">1905</date>
+    <date nbIssue="375">1906</date>
+    <date nbIssue="367">1907</date>
+    <date nbIssue="368">1908</date>
+    <date nbIssue="370">1909</date>
+    <date nbIssue="389">1910</date>
+    <date nbIssue="369">1911</date>
+    <date nbIssue="366">1912</date>
+    <date nbIssue="367">1913</date>
+    <date nbIssue="364">1914</date>
+    <date nbIssue="361">1915</date>
+    <date nbIssue="366">1916</date>
+    <date nbIssue="365">1917</date>
+    <date nbIssue="365">1918</date>
+    <date nbIssue="343">1919</date>
+    <date nbIssue="367">1920</date>
+    <date nbIssue="367">1921</date>
+    <date nbIssue="365">1922</date>
+    <date nbIssue="366">1923</date>
+    <date nbIssue="406">1924</date>
+    <date nbIssue="418">1925</date>
+    <date nbIssue="366">1926</date>
+    <date nbIssue="365">1927</date>
+    <date nbIssue="366">1928</date>
+    <date nbIssue="367">1929</date>
+    <date nbIssue="365">1930</date>
+    <date nbIssue="365">1931</date>
+    <date nbIssue="366">1932</date>
+    <date nbIssue="365">1933</date>
+    <date nbIssue="362">1934</date>
+    <date nbIssue="365">1935</date>
+    <date nbIssue="367">1936</date>
+    <date nbIssue="370">1937</date>
+    <date nbIssue="368">1938</date>
+    <date nbIssue="366">1939</date>
+    <date nbIssue="354">1940</date>
+    <date nbIssue="142">1941</date>
+    <date nbIssue="271">1942</date>
+    <date nbIssue="116">1944</date>
+    <date nbIssue="316">1945</date>
+    <date nbIssue="317">1946</date>
+    <date nbIssue="281">1947</date>
+    <date nbIssue="312">1948</date>
+    <date nbIssue="313">1949</date>
+    <date nbIssue="311">1950</date>
+    <date nbIssue="313">1951</date>
+    <date nbIssue="315">1952</date>
+    <date nbIssue="312">1953</date>
+    <date nbIssue="313">1954</date>
+    <date nbIssue="311">1955</date>
+    <first_indexation_date>15/10/2007</first_indexation_date>
+    <streamable>false</streamable>
+    <listBibVirt>
+        <label>gallica</label>
+        <label>communpatrimoine</label>
+    </listBibVirt>
+</results>

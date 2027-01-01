@@ -53,7 +53,9 @@
  *
  * A kind on another entity (Folder Reminders, #534) also supplies what the
  * Work defaults below assume; each is optional for a Work kind:
- * - entityType: 'work' by default; idOf(entry): the entity id of an entry;
+ * - entityTypeOf(id): 'work' by default, 'note' for the id of a free Note, whose
+ *   text the Research Notes editor also edits; idOf(entry): the entity id of an entry;
+ * - liveEntity(ctx): the entity of the pane that this editor belongs to;
  * - observed(owner): the pane's observed acknowledged base;
  * - ack(event): `{opId, entityId, text, stored, revision}` for an acknowledged
  *   row of this kind, else null (`text` is the row's exact body, `stored` what
@@ -132,8 +134,8 @@
 
     function workAck(K, event) {
         const op = event && event.op;
-        if (!event || !event.acknowledged || !op || op.operation !== K.operation) return null;
-        const text = op.payload && typeof op.payload.text === 'string' ? op.payload.text : null;
+        if (!event || !event.acknowledged || !op || !K.isOperation(op)) return null;
+        const text = root.prksNoteBodyOf(op);
         const rev = event.acknowledged.server_revision;
         if (text === null || !Number.isSafeInteger(rev)) return null;
         return { opId: op.op_id, entityId: op.entity_id, text: text, stored: text, revision: rev };
@@ -142,7 +144,7 @@
     function workQueueRows(K, rows, id) {
         return typeof root.prksWorkNoteOperations === 'function'
             ? root.prksWorkNoteOperations(rows, id, K.kind).map(function (row) {
-                return { opId: row.op_id, text: row.payload && typeof row.payload.text === 'string' ? row.payload.text : '' };
+                return { opId: row.op_id, text: root.prksNoteBodyOf(row) || '' };
             })
             : null;
     }
@@ -153,13 +155,12 @@
      * or cached read is unverified.
      */
     async function verifyWorkBase(K, id, base) {
-        if (typeof root.prksOfflineReadEntity !== 'function') return false;
+        if (typeof root.prksOfflineReadEntity !== 'function' || typeof root.prksReadNoteOwner !== 'function') return false;
         try {
             /* Its own request: a GET already in flight can predate a save
              * from another device. The detail of a merged Work is the Work
              * it was merged into, which proves nothing about this one. */
-            const work = await root.prksOfflineReadEntity('work', id, '/api/works/' + encodeURIComponent(id),
-                { requestPolicy: { dedupe: false } });
+            const work = await root.prksReadNoteOwner(id, { requestPolicy: { dedupe: false } });
             if (!work || work.source !== 'server' || !work.value || work.value.id !== id) return false;
             const raw = work.value[K.bodyField];
             const body = typeof raw === 'string' ? raw : '';
@@ -169,10 +170,16 @@
         }
     }
 
+    function isFreeNote(id) {
+        return typeof root.prksIsNoteId === 'function' && root.prksIsNoteId(String(id));
+    }
+
     /* The Work defaults for what a kind on another entity supplies itself. */
     function withDefaults(kind) {
         const K = Object.assign({}, kind);
-        if (!K.entityType) K.entityType = 'work';
+        if (!K.entityTypeOf) K.entityTypeOf = function (id) { return isFreeNote(id) ? 'note' : 'work'; };
+        if (!K.liveEntity) K.liveEntity = function (ctx) { return ctx && ctx.getEntity ? ctx.getEntity('work') : null; };
+        if (!K.isOperation) K.isOperation = function (op) { return op.operation === K.operation; };
         if (!K.idOf) K.idOf = function (entry) { return entry ? entry.workId : undefined; };
         if (!K.observed) {
             K.observed = function (owner) {
@@ -274,7 +281,7 @@
                 if (!writer) {
                     writer = r.rt.writers.openWriter({
                         kind: K.kind,
-                        entityType: K.entityType,
+                        entityType: K.entityTypeOf(K.idOf(entry)),
                         entityId: K.idOf(entry),
                         paneId: entry.ownerTabId,
                     });
@@ -897,7 +904,7 @@
          */
         function view(ctx) {
             if (!ctx || !ctx.ui || ctx.destroyed) return null;
-            const live = ctx.getEntity ? ctx.getEntity(K.entityType) : null;
+            const live = K.liveEntity(ctx);
             if (!live || live.id == null) return null;
             const id = String(live.id);
             const review = ctx.ui[K.reportSlot];
@@ -927,7 +934,7 @@
             if (!entry || typeof root.prksForEachLiveTabContext !== 'function') return;
             root.prksForEachLiveTabContext(function (ctx) {
                 if (paneOf(ctx) !== String(entry.ownerTabId)) return;
-                const shown = ctx.getEntity ? ctx.getEntity(K.entityType) : null;
+                const shown = K.liveEntity(ctx);
                 if (shown && String(shown.id) === String(K.idOf(entry))) K.publish(ctx);
             });
         }
@@ -1155,7 +1162,7 @@
                 generation: expect.generation,
                 status: expect.status,
                 kind: K.kind,
-                entityType: K.entityType,
+                entityType: K.entityTypeOf(id),
                 entityId: id,
             }).catch(function () { return 'kept'; });
             return { ok: true };
@@ -1179,7 +1186,7 @@
                 generation: expect.generation,
                 status: expect.status,
                 kind: K.kind,
-                entityType: K.entityType,
+                entityType: K.entityTypeOf(id),
                 entityId: id,
             });
             return outcome === 'deleted' ? { ok: true } : { ok: false, code: 'changed' };
@@ -1190,7 +1197,7 @@
             const out = chain.then(fn).catch(function () {
                 return { ok: false, code: 'failed' };
             }).then(async function (result) {
-                const live = ctx && ctx.getEntity ? ctx.getEntity(K.entityType) : null;
+                const live = K.liveEntity(ctx);
                 if (live && String(live.id) === String(workId || '')) {
                     await restoreNow(ctx, live, null, { reviewOnly: true }).catch(function () {});
                 }
@@ -1206,7 +1213,7 @@
 
         const adapter = {
             kind: K.kind,
-            entityType: K.entityType,
+            entityTypeOf: K.entityTypeOf,
             observedBase: observedBase,
             draftBase: draftBase,
             pipeline: pipeline,
@@ -1271,13 +1278,13 @@
 
     root.prksCreateWorkNoteRecovery = create;
     /* #533: release every kind's sessions of a Work whose deletion is
-     * confirmed; resolves to { retained }, the panes still mounting a note
+     * confirmed, or of a free Note; resolves to { retained }, the panes still mounting a note
      * editor of the Work, which may yet type in it (an adapter that failed
      * counts as one). */
     root.prksForgetDeletedWorkNotes = function (workId, options) {
         const evenShown = !!(options && options.evenShown);
         return Promise.all(adapters.filter(function (adapter) {
-            return adapter.entityType === 'work';
+            return adapter.entityTypeOf(workId) === (isFreeNote(workId) ? 'note' : 'work');
         }).map(function (adapter) {
             try {
                 return adapter.forgetDeleted(workId, evenShown).catch(function () { return 1; });

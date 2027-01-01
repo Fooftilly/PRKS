@@ -35,6 +35,10 @@ export const prksQueryKeys = {
     all: () => ['deployment-settings'] as const,
     list: () => ['deployment-settings', 'list'] as const,
   },
+  dictionaries: {
+    all: () => ['dictionaries'] as const,
+    list: () => ['dictionaries', 'list'] as const,
+  },
   performanceDiagnostics: {
     all: () => ['performance-diagnostics'] as const,
     snapshot: () => ['performance-diagnostics', 'snapshot'] as const,
@@ -67,6 +71,15 @@ export const prksQueryKeys = {
   copyPlaces: {
     all: () => ['copy-places'] as const,
     list: () => ['copy-places', 'list'] as const,
+  },
+  notes: {
+    all: () => ['notes'] as const,
+    list: () => ['notes', 'list'] as const,
+    search: (query: string) => ['notes', 'search', query] as const,
+    detail: (noteId: string) => ['notes', 'detail', noteId] as const,
+  },
+  noteTemplates: {
+    all: () => ['note-templates'] as const,
   },
   savedViews: {
     all: () => ['saved-views'] as const,

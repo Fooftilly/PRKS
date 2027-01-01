@@ -5,8 +5,7 @@
  * did not get yet. The server answers each change with its list, which takes
  * the place of the copy.
  */
-import { accountStorage } from '../../api/account-storage'
-import { newRequestId } from '../../api/request-id'
+import { accountStorage, newStamp } from '../../api/account-storage'
 import { fetchActivity, sendActivity } from '../../api/activity'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import type { Activity, SavedViewSearch } from '../../api/generated/openapi'
@@ -176,7 +175,7 @@ export function registerActivity(target: Window): () => void {
         ? [] : answer.searches.map((row) => ({ ...row, at: Date.parse(row.at) })),
       keepSearches,
       changedAt: answer.changed_at,
-      stamp: newRequestId(),
+      stamp: newStamp(),
       ...waiting,
     })
   }
@@ -265,7 +264,7 @@ export function registerActivity(target: Window): () => void {
       const held = read()
       const others = (row: RecentRecord) => row.type !== type || row.id !== id
       if (!running && held.opened.every(others) && held.records.every(others)) return
-      write({ ...held, opened: held.opened.filter(others), records: held.records.filter(others), stamp: newRequestId() })
+      write({ ...held, opened: held.opened.filter(others), records: held.records.filter(others), stamp: newStamp() })
     },
     clearSearches() {
       change((held) => ({ ...held, searches: [], searched: [], clearedAt: Date.now() }))

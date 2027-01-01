@@ -6,7 +6,12 @@
  * the editor base. #291 measures saves against `editor`. #294 reads
  * `display` people, tags, folder, and playlist.
  */
-import { t } from '../../i18n'
+import { rightsText } from '../../api/sources'
+import { parseServerInstant } from '../../domain/server-time'
+import { sourceOf } from '../../domain/sources'
+import { formatters, t } from '../../i18n'
+import { joinFacts } from '../../i18n/bidi'
+import { languageName } from './languages'
 import { paperCopy } from './paper-copy'
 
 export interface WorkPanelTag {
@@ -45,6 +50,8 @@ export interface WorkPanelEditorBase {
   readonly playlistTitle: string
   readonly sourceKind: string
   readonly filePath: string
+  /** The outside source of the PDF. */
+  readonly savedFrom: WorkPanelSavedFrom | null
   readonly pdfWithoutText: boolean
 }
 
@@ -73,6 +80,7 @@ export interface WorkPanelDisplay {
   readonly sourceUrlHref: string
   /** The Work's own citation style id, or '' for the Library's default. */
   readonly citationStyle: string
+  readonly language: string
   readonly onPaper: boolean
   readonly paperPlace: string
   readonly borrowedUntil: string
@@ -133,6 +141,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'language',
   'copy_kind',
   'copy_place',
   'borrowed_until',
@@ -164,6 +173,25 @@ function text(value: unknown): string {
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   return value as Record<string, unknown>
+}
+
+/** Where the PDF was saved from, as the server stores it. */
+export type WorkPanelSavedFrom = Readonly<Record<'source' | 'id' | 'url' | 'version' | 'rights' | 'date', string>>
+
+function savedFromOf(work: Record<string, unknown> | null): WorkPanelSavedFrom | null {
+  const from = record(work?.saved_from)
+  if (!from) return null
+  return Object.freeze({
+    source: text(from.source), id: text(from.id), url: text(from.url), version: text(from.version), rights: text(from.rights), date: text(from.date),
+  })
+}
+
+export function savedFromLine(from: WorkPanelSavedFrom): { href: string; text: string } {
+  const said = [
+    sourceOf(from.source)?.name ?? from.source, from.id, from.version && t('addSource.item.version', { version: from.version }), rightsText(from.rights),
+    formatters().date(parseServerInstant(from.date)),
+  ]
+  return { href: safeHttpUrl(from.url), text: joinFacts(said) }
 }
 
 function editorFields(work: Record<string, unknown> | null): Record<string, string> {
@@ -286,6 +314,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const isbn = text(effective?.isbn)
   const doi = text(effective?.doi)
   const authorText = text(effective?.author_text).trim()
+  const language = text(effective?.language)
   const thumbPage = text(effective?.thumb_page).trim()
   const paper = paperCopy(effective)
   const archive = {
@@ -315,6 +344,8 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     paper.onPaper ||
     Object.values(archive).some(Boolean) ||
     thumbPage ||
+    language ||
+    text(effective?.quote_permission).trim() ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
@@ -342,6 +373,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
     quotePermission: text(effective?.quote_permission).trim(),
+    language,
     ...archive,
     ...paper,
     showOriginalUrl,
@@ -364,6 +396,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceKind,
     filePath: text(work?.file_path).trim(),
     pdfWithoutText: work?.pdf_without_text === true,
+    savedFrom: savedFromOf(work),
   })
   return Object.freeze({
     ownerTabId: text(input.ownerTabId),
@@ -397,6 +430,7 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
+  if (display.language) rows.push(Object.freeze({ field: 'language', label: t('work.meta.language'), value: languageName(display.language) }))
   for (const [field, label, value] of [
     ['archive_name', t('fieldLabel.work.archiveName'), display.archiveName],
     ['archive_collection', t('fieldLabel.work.archiveCollection'), display.archiveCollection],
@@ -452,6 +486,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
     quote_permission: display.quotePermission,
+    language: display.language,
     archive_name: display.archiveName,
     archive_collection: display.archiveCollection,
     archive_box: display.archiveBox,
@@ -503,6 +538,7 @@ export function refreshWorkPanelDisplay(
       playlist_title: current.editor.playlistTitle,
       file_path: current.editor.filePath,
       pdf_without_text: current.editor.pdfWithoutText,
+      saved_from: current.editor.savedFrom,
     },
     effectiveWork,
     tags: patch.tags != null ? patch.tags : current.display.tags,

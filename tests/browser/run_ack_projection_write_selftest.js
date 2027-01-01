@@ -1148,8 +1148,8 @@ async function commitElsewhereFencesAnUnlistedRead() {
     assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
 }
 
-/* Online views, such as Research Projects, learn of a merge they did not see finish. */
-async function otherPagesHearACommittedMerge() {
+/* Online views, such as Research Projects and highlights, learn of each merge in every page. */
+async function everyPageHearsACommittedMerge() {
     const world = attemptWorld();
     const sender = world.page();
     const observer = world.page();
@@ -1160,7 +1160,7 @@ async function otherPagesHearACommittedMerge() {
     assert.equal(await sender.beginMerge(attempt), true);
     assert.equal(await sender.commitMerge(attempt), true);
     for (let i = 0; i < 20; i += 1) await later();
-    assert.deepEqual(heard, ['observer'], 'only the other page hears the merge');
+    assert.deepEqual(heard.sort(), ['observer', 'sender'], 'each page hears the merge once');
 
     const lost = { person_id: 'S2', target_person_id: 'T', attempt_id: 'lost' };
     world.outcomes.lost = 'committed';
@@ -1168,7 +1168,7 @@ async function otherPagesHearACommittedMerge() {
     assert.equal(await sender.holdMerge(lost), true);
     for (let i = 0; i < 20; i += 1) await later();
     assert.deepEqual(world.asked, ['lost']);
-    assert.deepEqual(heard.sort(), ['observer', 'observer', 'sender'], 'a lost answer proved committed reaches the sender too');
+    assert.deepEqual(heard.sort(), ['observer', 'observer', 'sender', 'sender'], 'so does a lost answer that a close proved committed');
 }
 
 /* A close that fails while the page stays online is tried again: no
@@ -1516,7 +1516,7 @@ async function main() {
     await attemptResolvedElsewhereFencesLateReads();
     await commitElsewhereFencesAnUnlistedRead();
     await failedCloseIsRetriedOnline();
-    await otherPagesHearACommittedMerge();
+    await everyPageHearsACommittedMerge();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

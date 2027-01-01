@@ -297,7 +297,7 @@ class AddSelectedFilesTests(unittest.TestCase):
         page.set_viewport_size({'width': 390, 'height': 844})
         bar = page.locator('#prks-bulk-toolbar')
         page.evaluate('id => { prksNavigate("#/works/" + id); }', server.ids['video'])
-        page.locator('.work-video-player, iframe, video').first.wait_for()
+        page.locator('[data-prks-video-play]').wait_for()
         for route, count in (('#/recent', 1), ('#/search?q=Harbour', 10), ('#/progress?status=Not%20Started', 10)):
             with self.subTest(route=route):
                 self.show(page, route, count)

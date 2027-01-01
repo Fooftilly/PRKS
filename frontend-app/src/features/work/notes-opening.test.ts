@@ -29,7 +29,7 @@ function pane() {
     isCurrent: () => true,
     setEntity() {},
     getEntity: () => ({ id: 'w1' }),
-    getResource: (name: string) => (name === 'workNotes' ? { workId: 'w1', editor: { codemirror: { focus } } } : undefined),
+    getResource: (name: string) => (name === 'workNotes' ? { workId: 'w1', editor: { codemirror: { focus, getValue: () => 'Text', on() {}, off() {} } } } : undefined),
   }
   const part = (role: string) => root.querySelector<HTMLElement>(`[data-prks-role="${role}"]`)
   return { root, ctx, focus, part, field: () => part('research-notes-editor') as HTMLTextAreaElement }

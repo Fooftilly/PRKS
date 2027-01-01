@@ -22,6 +22,9 @@ export interface NoteEditor {
     getSelection(): string
     replaceRange(text: string, from: Position, to: Position): void
     focus(): void
+    replaceRange(text: string, from: Position, to: Position): void
+    indexFromPos(position: Position): number
+    addLineWidget(line: number, node: HTMLElement, options?: object): { clear(): void; changed(): void }
     refresh(): void
     on(event: 'change', callback: () => void): void
     off(event: 'change', callback: () => void): void
@@ -97,8 +100,9 @@ export function noteHeadings(text: string, cm: NoteEditor['codemirror']) {
     if (!match) continue
     const token = cm.getTokenAt({ line, ch: match[1].length + 1 }, true)
     if (!token.type?.split(' ').includes('header')) continue
-    const raw = match[3].trimEnd()
-    const title = raw.replace(/(?:^|[ \t])#+$/, '').trim()
+    // The template of the chapters ends each heading with a link to its page.
+    const named = match[3].replace(/(?<=\S)[ \t]+\[\[work:[^\]|#]+#page=\d+(?:\|[^\]]*)?\]\][ \t]*$/, '')
+    const title = named.replace(/(?:^|[ \t])#+$/, '').trim()
     if (title) rows.push({ line, level: match[2].length, title })
   }
   return rows

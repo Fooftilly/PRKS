@@ -127,6 +127,8 @@ class RouteCostTests(unittest.TestCase):
         costs = {(one.method, one.pattern): one.cost for one in served_routes().routes if one.cost is not None}
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
+            ("GET", "/api/highlights"): Cost.SEARCH,
+            ("GET", "/api/dictionaries/word"): Cost.SEARCH,
             ("POST", "/api/works/alike"): Cost.SEARCH,
             ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
@@ -146,8 +148,8 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
-            ("POST", "/api/works/archive-item"): Cost.LOOKUP,
-            ("POST", "/api/processing-items/from-archive"): Cost.LOOKUP,
+            ("POST", "/api/sources/describe"): Cost.LOOKUP,
+            ("POST", "/api/processing-items/from-source"): Cost.LOOKUP,
             ("POST", "/api/works/video-details"): Cost.LOOKUP,
             ("POST", "/api/player-sites"): Cost.LOOKUP,
             ("POST", "/api/player-sites/check"): Cost.LOOKUP,
@@ -159,14 +161,14 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+    "marked_texts_bounded",
     "repair_to", "make_tiles", "open_tiles",
 })
 _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
-                            "pdf_linearize", "pdf_repair", "picture_cache"})
+                            "pdf_linearize", "pdf_repair", "pdf_marked_text", "picture_cache"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
-    ("backend/api/persons.py", "_uncached"): "request",
-    ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/persons.py", "_fetched"): "request",
     ("backend/api/persons.py", "prepare"): "request",
     ("backend/api/persons.py", "upload_portrait"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
@@ -174,7 +176,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/api/remote_images.py", "paste_image"): "request",
     ("backend/api/thumbnails.py", "first_page"): "request",
     ("backend/api/thumbnails.py", "small_picture"): "request",
-    ("backend/api/works.py", "_preview"): "request",
+    ("backend/api/common.py", "picture_preview"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
@@ -197,6 +199,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
     ("backend/domain/processing/facts.py", "run"): "job",
     ("backend/domain/search/text.py", "extract_pdf"): "job",
+    ("backend/domain/annotations/marked_text.py", "read_marks"): "job",
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),
@@ -204,7 +207,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/processing-items/{item_id}/thumbnail"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
-    ("POST", "/api/works/archive-item"),
+    ("POST", "/api/sources/describe"),
     ("POST", "/api/works/video-details"),
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),

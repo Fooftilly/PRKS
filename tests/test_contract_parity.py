@@ -7,20 +7,58 @@ generic textual duplication.
 from __future__ import annotations
 
 import inspect
+import math
 import re
 import subprocess
 import unittest
 from pathlib import Path
 
-from backend.domain.works import work_commands
-from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
-from backend.domain.works.metadata_rules import WORK_STATUSES
+from backend.api_contract import processing_items as processing_contract
+from backend.api_contract import works as works_contract
+from backend.domain.activity import pins
+from backend.domain.identity import password_policy
+from backend.domain.page_labels import rules as page_label_rules
+from backend.domain.passages import rules as passage_rules
 from backend.domain.people.role_rules import PEOPLE_ROLE_TYPES, PEOPLE_ROLE_TYPE_SET, ROLE_TYPES
-
+from backend.domain.research import argument_rules, concept_rules
+from backend.domain.settings import highlight_meanings
+from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
+from backend.domain.sources import interface as source_interface
+from backend.domain.works import custom_citation_styles, work_commands
+from backend.domain.works.metadata_rules import WORK_STATUSES
+from backend.media import person_image
 
 ROOT = Path(__file__).resolve().parents[1]
 _WORK_STATUS = "frontend-app/src/domain/work-status.ts"
 _PEOPLE_ROLES = "frontend-app/src/domain/people-roles.ts"
+_FEATURES = "frontend-app/src/features/"
+
+# (browser file, constant, server module, constant): limits the browser copies
+# to refuse a value before it is sent. tests/test_field_limits.py compares the
+# text fields of the durable store.
+_COPIED_LIMITS = (
+    (_FEATURES + "account/password-policy.ts", "MIN_PASSWORD_CHARS", password_policy, "MIN_PASSWORD_CHARS"),
+    ("frontend/js/sign-in.js", "MIN_PASSWORD_CHARS", password_policy, "MIN_PASSWORD_CHARS"),
+    (_FEATURES + "page-labels/model.ts", "MAX_RANGES", page_label_rules, "MAX_RANGES"),
+    (_FEATURES + "page-labels/model.ts", "MAX_PREFIX_CHARS", page_label_rules, "MAX_PREFIX_CHARS"),
+    (_FEATURES + "page-labels/model.ts", "MAX_FIRST_NUMBER", page_label_rules, "MAX_FIRST_NUMBER"),
+    (_FEATURES + "people/portrait/picture.ts", "MAX_BYTES", person_image, "PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES"),
+    (_FEATURES + "work/pasted-picture.ts", "MAX_BYTES", person_image, "PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES"),
+    (_FEATURES + "work/pasted-picture.ts", "MAX_SIDE", person_image, "PRKS_PORTRAIT_MAX_DIMENSION"),
+    (_FEATURES + "work/highlight-meanings.ts", "MAX_MEANINGS", highlight_meanings, "MAX_MEANINGS"),
+    (_FEATURES + "work/highlight-meanings.ts", "MEANING_NAME_MAX", highlight_meanings, "NAME_MAX_CHARS"),
+    ("frontend/js/local-store.js", "ARGUMENT_MAX_SOURCES", argument_rules, "MAX_SOURCES"),
+    ("frontend/js/local-store.js", "ARGUMENT_MAX_TARGETS", argument_rules, "MAX_TARGETS"),
+    ("frontend/js/local-store.js", "CONCEPT_MAX_ALIASES", concept_rules, "MAX_ALIASES"),
+    ("frontend/js/local-store.js", "CONCEPT_MAX_PARENTS", concept_rules, "MAX_PARENTS"),
+    (_FEATURES + "passages/model.ts", "TITLE_MAX", passage_rules, "TITLE_MAX"),
+    (_FEATURES + "pins/pins.ts", "PINS_MAX", pins, "PINS_MAX"),
+    (_FEATURES + "processing-queue/queue.ts", "PROCESSING_IMPORT_BATCH_LIMIT", processing_contract,
+     "IMPORT_BATCH_MAX"),
+    ("frontend-app/src/domain/sources.ts", "MAX_SOURCE_ID_CHARS", source_interface, "MAX_ID_CHARS"),
+    ("frontend-app/src/api/work-merge.ts", "WORK_FACTS_MAX", works_contract, "WORK_FACTS_MAX"),
+    ("frontend-app/src/api/citation-styles.ts", "MAX_CSL_BYTES", custom_citation_styles, "MAX_CSL_BYTES"),
+)
 
 
 def read(rel: str) -> str:
@@ -461,13 +499,24 @@ def js_bibtex_field_ids(source: str) -> tuple[str, ...]:
         match.group(1), "BibTeX Settings field definitions"
     )
 
-def js_recent_limit(source: str) -> int:
-    match = _require_exactly_one_span(
+def js_number(source: str, name: str) -> int:
+    """``const NAME = N`` or a product of whole numbers such as ``8 * 1024 * 1024``."""
+    # A second binding in another scope counts too: with a type, after a comma, or as a default.
+    word = re.escape(name)
+    _require_exactly_one_span(
         source,
-        r"const\s+RECENT_LIMIT\s*=\s*(\d+)\s*;",
-        "RECENT_LIMIT",
+        r"\b(?:const|let|var)\s+" + word + r"\b|(?<![.\w$])" + word + r"\s*(?::[^=;,\n]*)?=(?![=>])",
+        f"declaration of {name}",
     )
-    return int(match.group(1))
+    match = _require_exactly_one_span(
+        source, r"\bconst\s+" + re.escape(name) + r"\s*=([^;\n]*)(;|\s*\S?)", f"number {name}",
+    )
+    factors = [factor.strip() for factor in match.group(1).split("*")]
+    # Without a semicolon, an operator on the next line continues the expression.
+    ended = re.fullmatch(r";|\s*[\w@}]?", match.group(2))
+    if not ended or not all(re.fullmatch(r"\d+(?:_\d+)*", factor) for factor in factors):
+        raise AssertionError(f"unsupported syntax in JavaScript number {name}: expected a product of whole numbers")
+    return math.prod(int(factor) for factor in factors)
 
 
 class ContractParityTests(unittest.TestCase):
@@ -485,19 +534,50 @@ class ContractParityTests(unittest.TestCase):
             "const RECENT_LIMIT = 25;\n"
             "const msg = 'const RECENT_LIMIT = 30;';\n"
         )
-        self.assertEqual(js_recent_limit(poisoned), 25)
+        self.assertEqual(js_number(poisoned, "RECENT_LIMIT"), 25)
 
         with self.assertRaises(AssertionError) as cm:
-            js_recent_limit(
+            js_number(
                 "// const RECENT_LIMIT = 30;\n"
                 "const RECENT_LIMIT = 25;\n"
-                "const RECENT_LIMIT = 40;\n"
+                "const RECENT_LIMIT = 40;\n",
+                "RECENT_LIMIT",
             )
         self.assertIn("exactly one", str(cm.exception))
 
         with self.assertRaises(AssertionError) as cm:
-            js_recent_limit("// const RECENT_LIMIT = 30;\n")
+            js_number("// const RECENT_LIMIT = 30;\n", "RECENT_LIMIT")
         self.assertIn("could not find", str(cm.exception))
+
+    def test_a_number_is_read_with_products_and_separators(self):
+        for text, expected in (
+            ("const MAX = 15;", 15),
+            ("    const MAX = 200;\n", 200),
+            ("export const MAX = 12_000\nexport const OTHER = 1\n", 12_000),
+            ("const MAX = 8 * 1024 * 1024 // 8 MiB\n", 8 << 20),
+            ("const MAX_BYTES = 1\nconst MAX = 2\n", 2),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(js_number(text, "MAX"), expected)
+        for text in ("const MAX = 8 * KIB;", "const MAX = 8 + 1;", "const MAX = 1.5;", "const MAX = 8 *\n 1024;",
+                     "const MAX = 25\n + 15;", "const MAX = 8\n\n  // KiB\n  * 1024;",
+                     "const MAX = 1, B = 2;", "const MAX = '15';", "const MAX = ;"):
+            with self.subTest(text=text), self.assertRaisesRegex(AssertionError, "unsupported syntax"):
+                js_number(text, "MAX")
+        for shadow in ("const MAX: number = 8", "let MAX = 8", "const MAX = 8", "const min = 1, MAX = 8",
+                       "let min, MAX: number = 8", "const { MAX = 8 } = options", "const used = MAX === 8, MAX = 8"):
+            with self.subTest(shadow=shadow), self.assertRaisesRegex(AssertionError, "exactly one"):
+                js_number(f"export const MAX = 15\nfunction check() {{\n  {shadow}\n}}\n", "MAX")
+        for text in ("let MAX = 15;", "const MAX_BYTES = 15;", "const text = 'const MAX = 15';"):
+            with self.subTest(text=text), self.assertRaisesRegex(AssertionError, "could not find"):
+                js_number(text, "MAX")
+
+    def test_limits_the_browser_copies_match_the_server(self):
+        for path, name, module, server_name in _COPIED_LIMITS:
+            with self.subTest(path=path, name=name):
+                server_path = module.__name__.replace(".", "/") + ".py"
+                self.assertEqual(js_number(read(path), name), getattr(module, server_name),
+                                 f"{name} in {path} and {server_name} in {server_path} differ")
 
     def test_extractors_fail_closed_on_unsupported_initializer_syntax(self):
         """Partial literal extraction must not silently drop spreads/etc."""
@@ -577,7 +657,7 @@ class ContractParityTests(unittest.TestCase):
         self.assertIn("return false;", workspace)
 
     def test_recent_projection_limit_matches_server_default(self):
-        frontend_limit = js_recent_limit(read("frontend/js/work-open-state.js"))
+        frontend_limit = js_number(read("frontend/js/work-open-state.js"), "RECENT_LIMIT")
 
         param = inspect.signature(work_commands.recent_browse).parameters["limit"]
         self.assertIsInstance(param.default, int)

@@ -8,7 +8,8 @@ schema:
 - the File's row names the new bytes, its annotation set revision advances
   by one, and its bytes hold no annotation (``materialized`` 0, ``stale``);
 - the Work's row is touched; the extracted text of the old bytes is removed;
-- one ``text.extract`` job for the File, one ``objects.cleanup`` job and one
+- one ``text.extract`` job for the File, one ``annotations.read_text`` job for
+  its highlight, whose text the old bytes did not have, one ``objects.cleanup`` job and one
   cleanup claim per old stored file are added;
 - no other row changes: the annotation, the Research Note index, the search
   row, each revision, the ledger and every row of another Work stay;
@@ -130,7 +131,7 @@ class ReplaceContractTestCase(DeleteContractTestCase):
         self.assertTrue(all(file_id in row and old["content_sha256"] in row for row in before[text] - after[text]))
         self.assertEqual(sorted(before["jobs"] - after["jobs"]), [])
         jobs = sorted(after["jobs"] - before["jobs"])
-        self.assertEqual(sorted(row.split(",")[3] for row in jobs), ["objects.cleanup", "text.extract"])
+        self.assertEqual(sorted(row.split(",")[3] for row in jobs), ["annotations.read_text", "objects.cleanup", "text.extract"])
         self.assertTrue(any("text.extract" in row and file_id in row for row in jobs))
         claims = "object_cleanup_claims"
         self.assertEqual(sorted(before[claims] - after[claims]), [])

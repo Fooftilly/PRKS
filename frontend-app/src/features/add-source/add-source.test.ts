@@ -1,3 +1,4 @@
+import { sourceOf } from '../../domain/sources'
 import { describe, expect, it, vi } from 'vitest'
 import { readTypedSource } from './address'
 import { fileKind } from './file-kind'
@@ -75,8 +76,11 @@ describe('a typed source', () => {
     [' 0195117891 ', { kind: 'identifier', identifier: { kind: 'isbn', value: '9780195117899' } }],
     ['youtu.be/abc', { kind: 'video', url: 'https://youtu.be/abc' }],
     ['vimeo.com/123456789/0a1b2c3d4e', { kind: 'video', url: 'https://vimeo.com/123456789/0a1b2c3d4e' }],
-    ['archive.org/details/goody/page/n5', { kind: 'archive', url: 'https://archive.org/details/goody/page/n5' }],
+    ['archive.org/details/goody/page/n5', { kind: 'source', url: 'https://archive.org/details/goody/page/n5', item: { source: sourceOf('archive'), id: 'goody' } }],
     ['https://archive.org/search?query=x', { kind: 'address', url: 'https://archive.org/search?query=x', host: 'archive.org' }],
+    ['arXiv:hep-th/9901001v3', { kind: 'source', url: 'https://arxiv.org/abs/hep-th/9901001v3', item: { source: sourceOf('arxiv'), id: 'hep-th/9901001v3' } }],
+    ['ark:/12148/bpt6k70861t', { kind: 'source', url: 'https://gallica.bnf.fr/ark:/12148/bpt6k70861t', item: { source: sourceOf('gallica'), id: 'bpt6k70861t' } }],
+    ['https://doi.org/10.48550/arXiv.2410.11112', { kind: 'source', url: 'https://arxiv.org/abs/2410.11112', item: { source: sourceOf('arxiv'), id: '2410.11112' } }],
     ['www.example.org/essay', { kind: 'address', url: 'https://www.example.org/essay', host: 'example.org' }],
     ['https://me:secret@example.org/', { kind: 'address', url: 'https://example.org/', host: 'example.org' }],
     ['javascript:alert(1)', null],
