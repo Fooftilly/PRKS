@@ -17257,6 +17257,11 @@ a.prks-project-link__title:focus-visible {
     display: none;
 }
 
+/* Above the keyboard the text must shrink to the frame. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .note-editor__text .cm-editor {
+    min-height: 0;
+}
+
 @media (any-pointer: coarse) {
     .document-view--work .work-notes-editor-wrap .note-editor__text { font-size: max(1rem, 16px); }
 }
