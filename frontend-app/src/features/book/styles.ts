@@ -105,7 +105,9 @@ export function readerSheet(): CSSStyleSheet {
 :host([data-pages]) slot { display: none; }
 /* In a layer, important words stand above those of the book, whatever its selector. */
 @layer reader { body { display: block !important; float: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important;
-  font-family: inherit !important; font-size: inherit !important; border: 0 !important; } }
+  font-family: inherit !important; font-size: inherit !important; border: 0 !important; }
+  /* As its element is without a style, so that a note of a list keeps its number. */
+  [data-note] { display: revert !important; visibility: visible !important; } }
 .book > .section { min-height: 1px; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
 p { margin: 0 0 .8em; orphans: 2; widows: 2; }
