@@ -147,9 +147,22 @@ function startRename(file: MoreFile): void {
 }
 async function rename({ asset_id: id }: MoreFile, draft: NameDraft): Promise<void> {
   const sent = draft.name
-  if (!sent.trim() || !(await change(() => renameFile(props.workId, id, sent, held.value!.changed), () => t('moreFiles.notSaved')))) return
+  if (!sent.trim() || busy.value || renamedMeanwhile(id, draft)) return
+  if (!(await change(() => renameFile(props.workId, id, sent, held.value!.changed), () => t('moreFiles.notSaved')))) {
+    renamedMeanwhile(id, draft)
+    return
+  }
+  draft.was = sent.trim()
   // What was typed during the request stays in the field.
   if (nameDrafts.get(id) === draft && draft.name === sent) endRename(id)
+}
+/** Tells the user once about a newer name that the field hides. */
+function renamedMeanwhile(id: string, draft: NameDraft): boolean {
+  const now = files.value.find((file) => file.asset_id === id)?.name
+  if (now === undefined || now === draft.was || now === draft.name) return false
+  draft.was = now
+  failure.value = () => t('moreFiles.renamed', { name: now })
+  return true
 }
 function endRename(id: string): void {
   nameDrafts.delete(id)
