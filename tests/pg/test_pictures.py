@@ -51,6 +51,20 @@ def near(one: Any, other: tuple[int, int, int]) -> bool:
     return isinstance(one, tuple) and all(abs(a - b) < 12 for a, b in zip(one, other, strict=True))
 
 
+def gray_tiff(mode: str, dark: int, light: int) -> bytes:
+    """60 by 40 pixels, the left half dark. Pillow writes no TIFF with 12 bits for each pixel (``I;12``)."""
+    values = [dark] * 30 + [light] * 30
+    if mode != "I;12":
+        out = io.BytesIO()
+        row = struct.pack("<60H" if mode == "I;16" else "<60f", *values)
+        Image.frombytes(mode, (60, 40), row * 40).save(out, format="TIFF")
+        return out.getvalue()
+    rows = int("".join(f"{value:012b}" for value in values), 2).to_bytes(90, "big") * 40
+    tags = {256: 60, 257: 40, 258: 12, 259: 1, 262: 1, 273: 8, 277: 1, 278: 40, 279: len(rows)}
+    entries = b"".join(struct.pack("<HHII", tag, 4, 1, value) for tag, value in tags.items())
+    return b"II*\0" + struct.pack("<I", 8 + len(rows)) + rows + struct.pack("<H", len(tags)) + entries + bytes(4)
+
+
 class PicturesTestCase(ServerApiTestCase):
     def add(self, *colors: tuple[int, int, int], work_id: Optional[str] = None) -> str:
         items = [self.upload_pdf(picture(color), f"IMG {n}.jpeg", "image/jpeg") for n, color in enumerate(colors, 1)]
@@ -314,15 +328,16 @@ class CopiesTests(PicturesTestCase):
         self.assertTrue(near(shown.getpixel((shown.width - 5, 5)), RED))
 
     def test_a_gray_scan_keeps_its_contrast(self) -> None:
-        for mode, dark, light in (("I;16", 100, 200), ("I;16", 0, 65535), ("F", -2, 3), ("F", 70000, 90000)):
+        black, half = (0, 0, 0), (128, 128, 128)
+        for mode, dark, light, expected in (
+                ("I;16", 100, 200, (black, WHITE)), ("I;16", 0, 65535, (black, WHITE)), ("I;16", 0, 32768, (black, half)),
+                ("I;12", 0, 4095, (black, WHITE)), ("I;12", 2048, 4095, (half, WHITE)),
+                ("F", -2, 3, (black, WHITE)), ("F", 200, 1800, (black, WHITE)), ("F", 70000, 90000, (black, WHITE))):
             with self.subTest(mode=mode, dark=dark):
-                row = struct.pack("<60H" if mode == "I;16" else "<60f", *[dark] * 30, *[light] * 30)
-                scan = Image.frombytes(mode, (60, 40), row * 40)
-                out = io.BytesIO()
-                scan.save(out, format="TIFF")
-                item = self.upload_pdf(out.getvalue(), "scan.tif", "image/tiff")
+                item = self.upload_pdf(gray_tiff(mode, dark, light), "scan.tif", "image/tiff")
                 shown = self.image(f"/api/processing-items/{item['id']}/thumbnail").convert("RGB")
-                self.assertTrue(near(shown.getpixel((5, 20)), (0, 0, 0)) and near(shown.getpixel((shown.width - 5, 20)), WHITE))
+                seen = shown.getpixel((5, 20)), shown.getpixel((shown.width - 5, 20))
+                self.assertTrue(all(map(near, seen, expected)), seen)
 
     def test_a_file_with_several_pictures_says_so(self) -> None:
         more = [Image.new("RGB", (60, 40)) for _ in range(2)]
