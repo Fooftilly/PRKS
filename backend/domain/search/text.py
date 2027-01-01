@@ -190,16 +190,18 @@ WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('media_file
 FOR NO KEY UPDATE
 """
 _LOCK_PICTURE: LiteralString = """
-SELECT a.content_sha256, a.manifestation_id, m.primary_asset_id = a.id AS first FROM prks.assets a
-JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('picture_file', 'iiif_picture')
-FOR NO KEY UPDATE OF a
+SELECT content_sha256, manifestation_id FROM prks.assets
+WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('picture_file', 'iiif_picture')
+FOR NO KEY UPDATE
 """
+# The first page holds the text of all. Which one that is can change while the
+# lock waits, so this statement reads it and not the one that locks.
 _PICTURE_TEXT: LiteralString = """
 SELECT t.text FROM prks.picture_texts t
 JOIN prks.picture_pages p ON p.library_id = t.library_id AND p.asset_id = t.asset_id
 JOIN prks.assets a ON a.library_id = t.library_id AND a.id = t.asset_id
-WHERE t.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s AND t.text <> ''
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE t.library_id = %(library_id)s AND m.id = %(manifestation_id)s AND m.primary_asset_id = %(asset_id)s AND t.text <> ''
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
 _TRANSCRIPT_TEXT: LiteralString = """
@@ -229,7 +231,7 @@ def _index_written(scope: LibraryScope, asset_id: str, most: int) -> Optional[st
         asset = scope.execute(_LOCK_PICTURE, {"asset_id": asset_id}).fetchone()
         if asset is None:
             return None
-        rows = scope.execute(_PICTURE_TEXT, {"manifestation_id": asset["manifestation_id"]}).fetchall() if asset["first"] else []
+        rows = scope.execute(_PICTURE_TEXT, {"asset_id": asset_id, "manifestation_id": asset["manifestation_id"]}).fetchall()
     texts = [row["text"] for row in rows]
     if not texts:
         drop_assets(scope, [asset_id])

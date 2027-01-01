@@ -357,6 +357,39 @@ describe('marked regions', () => {
     expect(view.move).not.toHaveBeenCalled()
   })
 
+  it('saves nothing for a click on the picture, and keeps the mark of the keyboard', async () => {
+    const pane = await open([page('A')])
+    keeps(() => [page('A')])
+    await press(pane, '[data-mark]')
+    const stage = pane.get('[data-picture-view]')
+    await stage.trigger('keydown', { key: 'ArrowRight' })
+    tell.pressed({ x: 60, y: 120 })
+    tell.released()
+    await flushPromises()
+    expect(written('/regions/')).toEqual([])
+    await stage.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(written('/regions/')).toHaveLength(1)
+  })
+
+  it('draws a long free shape without a growing wait, and keeps its outline', async () => {
+    const pane = await open([page('A')])
+    keeps(() => [page('A')])
+    await press(pane, '[data-mark]')
+    await pane.get('[data-marking] input[value="free"]').setValue(true)
+    tell.pressed({ x: 0, y: 10 })
+    for (let at = 1; at <= 3000; at++) {
+      const turn = (2 * Math.PI * at) / 3000
+      const far = at % 2 ? 48 : 40
+      tell.dragged({ x: 50 + far * Math.cos(turn), y: 100 + 2 * far * Math.sin(turn) })
+    }
+    tell.released()
+    await flushPromises()
+    const points = written('/regions/')[0]!.body.points as number[]
+    expect(points.length).toBeLessThanOrEqual(1000)
+    expect([Math.min(...points) < 0.15, Math.max(...points) > 0.85]).toEqual([true, true])
+  })
+
   it('keeps a mark that the server did not get, and sends the same one again', async () => {
     const pane = await open([page('A')])
     answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
@@ -500,6 +533,20 @@ describe('marked regions', () => {
     expect(first.regions).toHaveLength(1)
   })
 
+  it('takes regions from an answer that comes after a later one, and no other part of it', async () => {
+    const [first, second] = [page('A'), page('B')]
+    const pane = await open([first, second])
+    const mine = page('A', { regions: [region('A', { comment: 'Mine' })], turn: 90 })
+    const gone = page('C')
+    const other = page('B', { regions: [region('B')] })
+    answer = ({ path }) => (path.startsWith('/api/works/') ? json({}, 500) : null)
+    putPages(pane.props('workId'), [{ ...first, changed: mine.changed, regions: null }, other])
+    const held = putPages(pane.props('workId'), [mine, { ...second, regions: null }, gone])
+    expect(held.map((one) => [one.asset_id, one.turn, one.changed, one.regions.map(({ comment }) => comment)]))
+      .toEqual([['A', 0, mine.changed, ['Mine']], ['B', 0, other.changed, ['']]])
+    await flushPromises()
+  })
+
   it('does not replace what another member wrote', async () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
     await press(pane, '[data-region-edit]')
@@ -555,6 +602,20 @@ describe('marked regions', () => {
     await press(pane, '[data-region-delete]')
     expect(written('/regions/')).toEqual([expect.objectContaining({ method: 'DELETE', query: 'revision=3' })])
     expect([confirm.mock.calls.length, pane.find('[data-region]').exists()]).toEqual([1, false])
+  })
+
+  it('leaves the focus alone when another page is open before the region is deleted', async () => {
+    vi.stubGlobal('prksConfirmDestructive', async () => true)
+    const pane = await open([page('A', { regions: [region('A')] }), page('B', { regions: [region('B')] })])
+    let reply = (_: Response) => undefined as void
+    answer = ({ method }) => (method === 'DELETE' ? new Promise<Response>((resolve) => { reply = resolve }) as never : null)
+    await press(pane, '[data-region-delete]')
+    await press(pane, '[data-page="B"]')
+    const write = pane.get<HTMLElement>('[data-write]').element
+    write.focus()
+    reply(json({ pages: [page('A'), page('B', { regions: [region('B')] })] }))
+    await flushPromises()
+    expect(document.activeElement).toBe(write)
   })
 
   it('selects the smaller of two regions under a click, and opens one from the list', async () => {
@@ -1062,6 +1123,35 @@ describe('the transcription', () => {
     await pane.get('.page-text__actions button[type="button"]').trigger('click')
     await flushPromises()
     expect([ask.mock.calls.length, (field(pane).element as HTMLTextAreaElement).value]).toEqual([1, 'Long work'])
+  })
+
+  it('drops only the text that the user was asked about', async () => {
+    let yes = (_: boolean) => undefined as void
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', () => new Promise<boolean>((resolve) => { yes = resolve }))
+    const pane = await open([page('A'), page('B')])
+    for (const [id, typed] of [['B', 'Second page'], ['A', 'First page']] as const) {
+      await press(pane, `[data-page="${id}"]`)
+      await press(pane, '[data-write]')
+      await field(pane).setValue(typed)
+    }
+    await press(pane, '.page-text__actions button[type="button"]')
+    putPages(pane.props('workId'), [page('B')])
+    await flushPromises()
+    expect(now(pane)).toBe('B')
+    yes(true)
+    await flushPromises()
+    expect((field(pane).element as HTMLTextAreaElement).value).toBe('Second page')
+  })
+
+  it('opens the page with a word that a line breaks, and marks the whole word', async () => {
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'Dear Sir', 1], ['B', 'The har-\nbour office', 1]) : null)
+    const pages = [page('A', { transcription_revision: 1 }), page('B', { transcription_revision: 1 })]
+    for (const [found, marked] of [['harbour', 'har-\nbour'], ['bour', 'bour'], ['har', 'har-\nbour'], ['harbour office', 'har-\nbour office']] as const) {
+      const pane = await open(pages, { found: [found] })
+      expect([now(pane), pane.get('[data-transcription] mark').element.textContent]).toEqual(['B', marked])
+      expect(pane.get('[data-transcription]').element.textContent).toBe('The har-\nbour office')
+      pane.unmount()
+    }
   })
 
   it('opens the page that holds what the search found', async () => {
