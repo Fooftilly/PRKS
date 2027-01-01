@@ -1151,6 +1151,30 @@ describe('the transcription', () => {
     expect(shown(pane)).toBe('In the backup')
   })
 
+  it.each([
+    ['saved', () => json({ pages: [page('A', { transcription_revision: 3 })] })],
+    ['refused', () => json({ error: 'changed', code: 'TRANSCRIPTION_CHANGED', text: 'Theirs', revision: 4, pages: [page('A', { transcription_revision: 4 })] }, 409)],
+  ])('keeps the draft when a backup was restored before the answer of its save: %s', async (_name, reply) => {
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'After the backup', 2]) : null)
+    const pane = await open([page('A', { transcription_revision: 2 })])
+    await press(pane, '[data-transcribe]')
+    await field(pane).setValue('My draft')
+    let respond: (response: Response) => void = () => {}
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((resolve) => { respond = resolve }) as never
+      : path.endsWith('/transcriptions') ? texts(['A', 'In the backup', 2]) : null)
+    await pane.get('.page-text form').trigger('submit')
+    scope.tell('epoch')
+    await flushPromises()
+    respond(reply())
+    await flushPromises()
+    expect([(field(pane).element as HTMLTextAreaElement).value, pane.find('[data-transcription-clash]').exists()]).toEqual(['My draft', false])
+    expect(pane.get('.page-text [role="alert"]').text()).not.toBe('')
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', async () => true)
+    await pane.findAll('.page-text__form button').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(pane.get('[data-transcription]').text()).toBe('In the backup')
+  })
+
   const texts = (...rows: [string, string, number][]) => json({ transcriptions: rows.map(([asset_id, text, revision]) => ({ asset_id, text, revision })) })
   const field = (pane: Pane) => pane.get('.page-text textarea')
 
