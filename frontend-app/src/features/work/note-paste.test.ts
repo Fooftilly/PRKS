@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { pasteIntoNote, type PasteEditor } from './note-paste'
+import { describe, expect, it } from 'vitest'
+import { openNoteEditor } from '../../note-editor/test-support/open-note-editor'
+import { pasteIntoNote } from './note-paste'
 
 /** `«` and `»` in a note stand for the selection, `|` for the caret. */
 function paste(note: string, data: Record<string, string>, reading = false): string | null {
@@ -10,29 +11,14 @@ function paste(note: string, data: Record<string, string>, reading = false): str
     const lines = bare.slice(0, offset).split('\n')
     return { line: lines.length - 1, ch: lines.at(-1)!.length }
   }
-  let result: string | null = null
-  const cm: PasteEditor = {
-    getCursor: (which) => at(which === 'to' ? to : from),
-    getLine: (line) => bare.split('\n')[line]!,
-    getTokenAt: ({ line, ch }) => {
-      const row = bare.split('\n')[line]!
-      const label = /\[[^\]]*\](?=\()/.exec(row)
-      if (label && ch > label.index && ch <= label.index + label[0].length) return { type: 'link' }
-      if (row.startsWith('    ')) return { type: 'comment' }
-      for (const span of row.matchAll(/(`+)(.+?)\1/g)) {
-        if (ch <= span.index || ch > span.index + span[0].length) continue
-        const mark = ch <= span.index + span[1]!.length || ch > span.index + span[0].length - span[1]!.length
-        return { type: mark ? 'formatting formatting-code comment' : 'comment' }
-      }
-      return { type: null }
-    },
-    isReadOnly: () => reading,
-    getSelection: () => bare.slice(from, to),
-    listSelections: () => [{}],
-    replaceSelection: (text) => { result = bare.slice(0, from) + text + bare.slice(to) },
-    scrollIntoView: vi.fn(),
-  }
-  const done = pasteIntoNote(cm, { getData: (type: string) => data[type] ?? '' } as DataTransfer)
+  const editor = openNoteEditor(bare)
+  const { codemirror } = editor
+  codemirror.setSelection(at(from), at(to))
+  if (reading) codemirror.setReadOnly(true)
+  const before = codemirror.changeGeneration()
+  const done = pasteIntoNote(codemirror, { getData: (type: string) => data[type] ?? '' } as DataTransfer)
+  const result = codemirror.changeGeneration() === before ? null : editor.value()
+  editor.destroy()
   expect(done).toBe(result !== null)
   return result
 }

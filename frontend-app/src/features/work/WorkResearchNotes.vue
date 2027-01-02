@@ -13,7 +13,7 @@ import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
 import WorkNotesFind from './WorkNotesFind.vue'
-import type { NoteEditor } from './note-find'
+import type { NoteEditor, NoteText, TopLine } from '../../note-editor/types'
 import type { NotesOpeningState, NoteTemplateSource } from './research-note-session'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
@@ -21,7 +21,7 @@ import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 import { notesLook } from './notes-look'
 import { pasteIntoNote } from './note-paste'
-import { pastePictures, picturesIn, type PictureEditor, type PictureMessage } from './picture-paste'
+import { pastePictures, picturesIn, type PictureMessage } from './picture-paste'
 import { useNotesViewport } from './notes-viewport'
 import { placeLabel, placeMarkup } from '../places/place'
 import { spaceBefore } from './note-space'
@@ -67,9 +67,10 @@ function pasteKey(event: KeyboardEvent) {
 function paste(event: ClipboardEvent) {
   const plain = plainPaste
   plainPaste = false
-  const cm = event.target instanceof Element
-    ? event.target.closest<HTMLElement & { CodeMirror?: PictureEditor }>('.CodeMirror')?.CodeMirror : undefined
-  if (plain || !cm) return
+  const editor = props.currentEditor()
+  const cm = editor?.codemirror
+  // The preview covers the text.
+  if (plain || !cm || editor.isPreviewActive() || !(event.target instanceof Element) || !event.target.closest('.cm-content')) return
   const pictures = cm.isReadOnly() ? [] : picturesIn(event.clipboardData)
   if (!pictures.length && !pasteIntoNote(cm, event.clipboardData)) return
   event.preventDefault()
@@ -79,15 +80,15 @@ function paste(event: ClipboardEvent) {
 const editorName = computed(() => props.freeNote ? t('notes.detail.text') : t('work.surface.researchNotes'))
 const pictureMessage = shallowRef<PictureMessage | null>(null)
 let gone = false
-async function addPictures(cm: PictureEditor, files: File[], before = '') {
+async function addPictures(cm: NoteText, files: File[], before = '') {
   pictureMessage.value = null
-  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm, before)
+  const message = await pastePictures(cm, files, () => props.currentEditor()?.codemirror === cm, before)
   if (!gone) pictureMessage.value = message
   else if (message) void window.prksAlertMessage?.(message.text, editorName.value)
 }
 /** A picture of the video beside the notes, under the link to its time. */
 function insertPicture({ workId, picture, at }: { workId: string; picture: File; at: number }) {
-  const cm = props.currentEditor()?.codemirror as unknown as PictureEditor | undefined
+  const cm = props.currentEditor()?.codemirror
   if (!cm) return
   const place = { kind: 'time', from: at } as const
   void addPictures(cm, [picture], `${spaceBefore(cm)}${placeMarkup(workId, place, placeLabel(place))}\n`)
@@ -157,95 +158,51 @@ const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf')
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
-interface NotesCodeMirror {
-  refresh(): void
-  getScrollInfo(): { top: number; clientHeight: number }
-  cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
-  scrollIntoView(what: null, margin?: number): void
-  lineAtHeight(height: number, mode: 'local'): number
-  heightAtLine(line: number, mode: 'local'): number
-  scrollTo(x: number | null, y: number): void
-  changeGeneration(): number
-  getCursor(): { line: number; ch: number }
-  hasFocus(): boolean
-  on(event: 'change', listener: () => void): void
-  off(event: 'change', listener: () => void): void
-}
-
-function caretInView(cm: NotesCodeMirror): boolean {
-  const { top, clientHeight } = cm.getScrollInfo()
-  const caret = cm.cursorCoords(null, 'local')
-  return caret.bottom > top && caret.top < top + clientHeight
-}
-
-function notesCodeMirror(): NotesCodeMirror | null {
-  const wrap = field.value?.closest('.work-notes-editor-wrap')
-  return wrap?.querySelector<HTMLElement & { CodeMirror?: NotesCodeMirror }>('.CodeMirror')?.CodeMirror ?? null
-}
+const noteText = () => props.currentEditor()?.codemirror ?? null
 
 // Rewrapping moves every line, so keep the top visible line where it was, at the same
-// fraction of its height. The workspace size does not change when the editor covers
-// the PDF, so its resize observer cannot refresh CodeMirror's line widths.
-interface NotesAnchor { line: number; fraction: number }
-let anchor: NotesAnchor | null = null
+// fraction of its height.
+let anchor: TopLine | null = null
 let caretShown = false
 // The browser clamps a scroll the other layout cannot reach, such as the end of a note
 // that fits, and a wider layout can reveal a caret the reader left off screen. Until the
 // reader scrolls, edits or moves the caret, the view they left stays the one to keep.
-interface NotesView { anchor: NotesAnchor; caretShown: boolean; top: number; generation: number; caret: string }
+interface NotesView { anchor: TopLine; caretShown: boolean; top: number; generation: number; caret: string }
 let placed: NotesView | null = null
-function caretKey(cm: NotesCodeMirror): string {
+function caretKey(cm: NoteText): string {
   const { line, ch } = cm.getCursor()
   return `${line}:${ch}`
 }
 watch(writing, () => {
-  const cm = notesCodeMirror()
+  const cm = noteText()
   if (!cm) return
-  const top = cm.getScrollInfo().top
-  if (placed && placed.top === top && placed.generation === cm.changeGeneration() && placed.caret === caretKey(cm)) {
+  if (placed && placed.top === cm.getScrollInfo().top && placed.generation === cm.changeGeneration() && placed.caret === caretKey(cm)) {
     anchor = placed.anchor
     caretShown = placed.caretShown
     return
   }
-  caretShown = caretInView(cm)
-  const line = cm.lineAtHeight(top, 'local')
-  const start = cm.heightAtLine(line, 'local')
-  const height = cm.heightAtLine(line + 1, 'local') - start
-  anchor = { line, fraction: height > 0 ? (top - start) / height : 0 }
+  caretShown = cm.caretInView()
+  anchor = cm.topLine()
 }, { flush: 'pre' })
 watch(writing, () => {
-  const cm = notesCodeMirror()
+  const cm = noteText()
   const kept = anchor
   anchor = null
-  if (!cm) return
-  cm.refresh()
-  if (!kept) return
-  // A refresh leaves estimated heights. Scrolling measures the lines it renders above
-  // the anchor and moves it, so scroll again until the anchor stays put.
-  for (let pass = 0; pass < 3; pass += 1) {
-    const start = cm.heightAtLine(kept.line, 'local')
-    const height = cm.heightAtLine(kept.line + 1, 'local') - start
-    // scrollTop is whole pixels: rounding down would land on the line above.
-    const target = Math.ceil(start + kept.fraction * height)
-    if (pass > 0 && cm.getScrollInfo().top === target) break
-    cm.scrollTo(null, target)
-  }
+  if (!cm || !kept) return
+  cm.showTopLine(kept)
   // The anchor is the top line; the reader editing lower down must keep the caret in view.
-  if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
+  if (caretShown && !cm.caretInView()) cm.reveal()
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
 const placeMenu = ref<InstanceType<typeof NotesPlaceMenu> | null>(null)
 const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
 function fitEditor() {
-  const cm = notesCodeMirror()
+  const cm = noteText()
   if (!cm) return
-  cm.refresh()
   // While Find shows a match, the match owns the scroll, not the caret.
   // Away from the editor the reading position stays, as Find restores it on close.
   if (findView.value?.center() || !frame.value || !cm.hasFocus()) return
-  // A margin larger than the room left around the caret line would push the caret out instead.
-  const caret = cm.cursorCoords(null, 'local')
-  cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
+  cm.reveal(null, 16)
 }
 // The mobile keyboard changes the frame, not the workspace size.
 watch(() => frame.value?.height, fitEditor, { flush: 'post' })
@@ -336,7 +293,7 @@ watch([writing, notesLook], () => {
   const preview = notesPreview()
   if (!preview) return
   if (previewPlaced && previewPlaced.top === preview.scrollTop && preview.contains(previewPlaced.anchor.node) &&
-    previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
+    previewPlaced.generation === noteText()?.changeGeneration()) {
     previewAnchor = previewPlaced.anchor
     return
   }
@@ -349,7 +306,7 @@ watch([writing, notesLook], () => {
   const top = kept && preview?.contains(kept.node) ? lineTop(kept.node, kept.offset) : null
   if (!kept || !preview || top == null) return
   preview.scrollTop = Math.ceil(preview.scrollTop + top - viewTop(preview) - kept.delta)
-  previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
+  previewPlaced = { anchor: kept, top: preview.scrollTop, generation: noteText()?.changeGeneration() }
 }, { flush: 'post' })
 
 // A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
@@ -363,7 +320,7 @@ const workspace = shallowRef<HTMLElement | null>(null)
 /* A quote that found no cursor stands at the end of the note until the next change of the text. */
 const atEnd = ref(false)
 function tellAtEnd(): void {
-  const cm = notesCodeMirror()
+  const cm = noteText()
   if (!cm) return
   const settle = () => {
     atEnd.value = false
@@ -587,7 +544,7 @@ onBeforeUnmount(() => {
 }
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
-.document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
+.document-view--work .work-notes-pane :deep(:is(.cm-content, .editor-preview) .notes-find-hit) {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);

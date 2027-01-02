@@ -445,7 +445,7 @@ class PictureTests(unittest.TestCase):
         page.keyboard.press("Enter")
         page.locator("[data-place-target]", has_text="Luka Horvat").wait_for()
         page.locator("[data-region-insert]").first.click()
-        page.wait_for_function("() => document.querySelector('.work-notes-pane .CodeMirror').CodeMirror.getValue().includes('|Customs Tower]]')")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes')?.editor.codemirror.getValue().includes('|Customs Tower]]')")
         page.get_by_role("button", name="Next page").click()
         self.shows("green")
 

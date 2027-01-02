@@ -24,7 +24,7 @@ beforeEach(() => {
       <input type="search" id="off-filter" disabled>
       <input type="search" id="filter" value="old">
       <textarea id="text"></textarea>
-      <div class="CodeMirror"><span id="notes"></span></div>
+      <div class="note-editor"><span id="notes"></span></div>
       <div data-prks-role="pdf-viewer"><div id="pdf"></div></div>
       <button id="button"></button>
     </div>`

@@ -68,7 +68,7 @@ function seen(text: string, breaks: readonly number[], hidden: readonly TextRang
 }
 
 /** So many letters stay for the next search. A long book is read again. */
-export const MOST_HELD = 8_000_000
+const MOST_HELD = 8_000_000
 
 interface SectionWords extends ReturnType<typeof seen> {
   readonly letters: string
@@ -77,7 +77,7 @@ interface SectionWords extends ReturnType<typeof seen> {
 
 const NOTHING: SectionWords = { text: '', back: (at) => at, letters: '', places: new Map() }
 
-export function useBookSearch() {
+export function useBookSearch(mostHeld = MOST_HELD) {
   const hits = shallowRef<readonly Hit[]>([])
   const running = shallowRef(false)
   /** What the hits are for. */
@@ -101,7 +101,7 @@ export function useBookSearch() {
     const { text, breaks, places } = sectionText(source)
     const words = seen(text, breaks, await hiddenParts(book, section, source))
     const read = { ...words, letters: plainLetters(words.text), places }
-    if (held + words.text.length <= MOST_HELD && !ended && !texts.has(section)) {
+    if (held + words.text.length <= mostHeld && !ended && !texts.has(section)) {
       held += words.text.length
       texts.set(section, read)
     }
