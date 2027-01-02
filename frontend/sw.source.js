@@ -112,13 +112,8 @@
         '/vendor/inter/inter.css',
         '/vendor/inter/InterVariable.woff2',
         '/css/style.css',
-        '/vendor/easymde/easymde.min.css',
-        '/vendor/codemirror/show-hint.css',
         // <script src> in index.html, in source order
         '/js/i18n.js',
-        '/vendor/codemirror/codemirror.js',
-        '/vendor/codemirror/show-hint.js',
-        '/vendor/easymde/easymde.min.js',
         '/vendor/dompurify/purify.min.js',
         '/js/markdown-sanitize.js',
         '/js/i18n-english.js',

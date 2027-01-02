@@ -32,10 +32,8 @@ frontend/sw.js
 frontend/vue/
 frontend/vendor/DEPENDENCY-MANIFEST.json
 frontend/vendor/citeproc/
-frontend/vendor/codemirror/
 frontend/vendor/cytoscape/
 frontend/vendor/dompurify/
-frontend/vendor/easymde/
 frontend/vendor/barcode-detector/
 frontend/vendor/mediabunny/
 frontend/vendor/openseadragon/

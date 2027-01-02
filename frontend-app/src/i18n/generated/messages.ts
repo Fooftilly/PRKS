@@ -5381,6 +5381,9 @@ export interface MessageParams {
   'work.notes.scopeBusy': never
   'work.notes.sectionWords': { count: number }
   'work.notes.stance': never
+  'work.notes.status.lines': { count: string | number }
+  'work.notes.status.words': { count: string | number }
+  'work.notes.suggestions': never
   'work.notes.task': never
   'work.notes.taskList': never
   'work.notes.templates.archive.dates': never
@@ -5413,6 +5416,17 @@ export interface MessageParams {
   'work.notes.templates.title': never
   'work.notes.templates.tool': never
   'work.notes.tooLong': never
+  'work.notes.tools.bold': never
+  'work.notes.tools.bullets': never
+  'work.notes.tools.fullscreen': never
+  'work.notes.tools.heading': never
+  'work.notes.tools.image': never
+  'work.notes.tools.italic': never
+  'work.notes.tools.link': never
+  'work.notes.tools.numbers': never
+  'work.notes.tools.preview': never
+  'work.notes.tools.quote': never
+  'work.notes.tools.sideBySide': never
   'work.notes.unavailable': never
   'work.notes.unconfirmed': never
   'work.notes.unknownBase': never

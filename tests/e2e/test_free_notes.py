@@ -73,7 +73,7 @@ class FreeNotesTests(unittest.TestCase):
     def wait_editor(self, page):
         page.wait_for_function(
             "() => !!window.prksGetFocusedTabContext()?.getResource('workNotes')?.editor")
-        page.locator('[data-prks-note-page] .CodeMirror').wait_for(state='attached')
+        page.locator('[data-prks-note-page] .cm-editor').wait_for(state='attached')
 
     def create(self, page, title):
         page.evaluate("() => { prksNavigate('#/notes'); }")
@@ -91,7 +91,7 @@ class FreeNotesTests(unittest.TestCase):
         """At the end of the text, as the keyboard does it."""
         page.evaluate("""() => {
             const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
-            cm.focus(); cm.setCursor(cm.lineCount(), 0);
+            cm.focus(); cm.setCursor({ line: cm.lineCount(), ch: 0 });
         }""")
         page.keyboard.type(text)
 
@@ -271,7 +271,7 @@ class FreeNotesTests(unittest.TestCase):
         for route in held:
             route.continue_()
         self.wait_editor(page)
-        page.wait_for_function("() => !!document.activeElement?.closest('.CodeMirror')")
+        page.wait_for_function("() => !!document.activeElement?.closest('.cm-editor')")
 
     def test_a_link_takes_the_new_name_of_a_note_renamed_in_another_pane(self):
         _server, page, _context, (moon, _plan) = self.start(seeded=[

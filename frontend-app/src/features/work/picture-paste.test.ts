@@ -11,7 +11,7 @@ const selection = { from: { line: 1, ch: 2 }, to: { line: 1, ch: 6 } }
 function editor(place: () => typeof at | undefined, selected = '', now = selected) {
   const replaceRange = vi.fn()
   const cm = {
-    getCursor: () => ({ line: 9, ch: 9 }), getSelection: () => selected, getRange: () => now, getLine: () => '', getTokenAt: () => ({ type: null }), isReadOnly: () => false,
+    getCursor: () => ({ line: 9, ch: 9 }), getSelection: () => selected, getRange: () => now, getLine: () => '', inCodeSpan: () => false, formatsAt: () => new Set(), isReadOnly: () => false,
     markText: () => ({ find: () => selection, clear: () => undefined }),
     setBookmark: () => ({ find: place, clear: () => undefined }), replaceRange,
   } as unknown as PictureEditor
