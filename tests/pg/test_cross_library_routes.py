@@ -336,7 +336,8 @@ def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, 
 # with the other Library's entity in turn; everything else stays the caller's.
 CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
-                   "/note-mentions", "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
+                   "/note-mentions", "/playlist-state", "/annotations-state", "/pdf-materialization"),
+    "GET /api/works/{work_id}/annotations-snapshot": Case(path={"work_id": "@pdfwork"}, query={"asset_id": "@pdfwork.asset"}, shows="@pdfwork.annotation"),
     "GET /api/annotations/{annotation_id}": Case(path={"annotation_id": "@pdfwork.annotation"},
                                                       query={"work_id": "@pdfwork"}, shows="@pdfwork"),
     "GET /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
@@ -937,7 +938,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "query.work_id": (200, None),
     },
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
-    "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/annotations-snapshot": {
+        "path.work_id": (404, "Work not found"),
+        "query.asset_id": (404, "Work not found"),
+    },
     "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},
     "GET /api/works/{work_id}/note-mentions": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/passage-ids": {"path.work_id": (404, "not_found")},
