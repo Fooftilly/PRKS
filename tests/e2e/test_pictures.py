@@ -357,7 +357,7 @@ class PictureTests(unittest.TestCase):
         self.shows("green")
         page.reload()
         self.shows("green")
-        page.locator(".editor-toolbar .preview").click()
+        # The device keeps the mode of the notes.
         link.click()
         self.shows("red")
         expect(now).to_have_text("Step 1 of 3")
