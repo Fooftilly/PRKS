@@ -11,6 +11,7 @@ import {
   addElsewhere, addToNewProject, addToPlaylist, addToProject, chosenFiles, placeDetail, readPlaces, recentPlaces, stillChosen,
   type ChosenFile, type Places, type RecentPlace,
 } from './add-to'
+import { sitesRead } from '../player-sites/video-work'
 import { filesText } from './selection'
 
 defineProps<{ disabled: boolean }>()
@@ -30,11 +31,10 @@ async function onOpen(now: boolean): Promise<void> {
   opened.value = chosenFiles()
   places.value = null
   const mine = ++reads
+  // The sites can make videos of some files.
+  void sitesRead().then(() => { if (mine === reads) opened.value = chosenFiles() })
   const read = await readPlaces()
-  if (mine !== reads) return
-  // The sites that this read brought can make videos of some files.
-  opened.value = chosenFiles()
-  places.value = read
+  if (mine === reads) places.value = read
 }
 
 function add(place: RecentPlace): Promise<void> {

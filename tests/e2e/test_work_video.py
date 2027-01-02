@@ -536,6 +536,12 @@ class PlayerSiteTests(unittest.TestCase):
         store.run(player_sites.added, site)
         return store.run(player_sites.listed)
 
+    def _switch(self, site, enabled):
+        from backend.domain.works import player_sites
+        from tests.e2e.library_store import library_for
+
+        library_for(self.server).run(player_sites.switched, site, enabled)
+
     def _settings(self):
         page = self.page
         page.locator("button.settings-btn").click()
@@ -624,10 +630,22 @@ class PlayerSiteTests(unittest.TestCase):
         page.reload()
         expect(card).to_contain_text(PLAYLIST_B_TITLE)
         card.get_by_role("button", name="Edit").click()
+        new = card.get_by_role("button", name="New…")
+        expect(new).to_be_visible()
+        # Without its site the entry is a link: it can only leave the playlist.
+        site = page.evaluate("async () => (await (await prksRequest('/api/player-sites')).json()).added[0].id")
+        self._switch(site, False)
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        expect(new).to_be_hidden()
+        expect(page.locator("#prks-work-playlist-search")).to_be_hidden()
         card.get_by_role("button", name="Remove from playlist").click()
         expect(card).to_contain_text("Not in a playlist")
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
         page.reload()
+        page.get_by_role("link", name="Open the web page").wait_for()
+        expect(card).to_be_hidden()
+        self._switch(site, True)
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
         expect(card).to_contain_text("Not in a playlist")
 
         page.locator("#prks-ribbon-new-file").click()

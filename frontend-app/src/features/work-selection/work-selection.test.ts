@@ -15,6 +15,8 @@ import { readOnly } from '../library-role/role'
 import { registerWorkSelection, resetSelectionForTests, type SelectionFile, type SelectionView } from './selection'
 
 const cites = vi.hoisted(() => ({ exportCitations: vi.fn(), incompleteCitations: vi.fn(async () => [] as unknown[]) }))
+// The sites never answer here: nothing may wait for them.
+vi.mock('../../api/player-sites', () => ({ listPlayerSites: () => new Promise(() => {}) }))
 vi.mock('../citations/export', async (original) => ({ ...await original<object>(), ...cites }))
 
 enableAutoUnmount(afterEach)

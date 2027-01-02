@@ -730,10 +730,8 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
     const currentLine = current
         ? prksTHtml('playlists.attach.current', { title: `<strong>${prksPlEsc(currentTitle || current)}</strong>` })
         : prksPlEsc(prksI18n.t('playlists.attach.none'));
-    // A page can be a video of a site that the Owner added: the mount asks for the sites and then shows the card.
-    const shown = current || !window.prksIsVideoWork || window.prksIsVideoWork(work);
     return `
-        <div class="doc-meta-card" data-prks-role="work-playlist-card"${shown ? '' : ' hidden'}>
+        <div class="doc-meta-card" data-prks-role="work-playlist-card"${current || prksInferWorkSourceKind(work) === 'video' ? '' : ' hidden'}>
             <div class="prks-panel-heading-row">
                 <h3>${prksPlEsc(prksI18n.t('playlists.index.fallbackTitle'))}</h3>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-edit-btn">${prksPlEsc(prksI18n.t(editing ? 'common.action.done' : 'common.action.edit'))}</button>
@@ -744,6 +742,7 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
             ${
                 editing
                     ? `
+                <div data-prks-playlist-choose>
                 <div class="tag-add-shell combobox-container prks-playlist-combobox">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
@@ -752,10 +751,11 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
                     </div>
                     <div id="prks-work-playlist-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
+                </div>
                 <div class="prks-playlist-actions">
-                    <button type="button" class="prks-btn prks-btn--primary" id="prks-work-playlist-set-btn">${prksPlEsc(prksI18n.t('playlists.attach.set'))}</button>
+                    <button type="button" class="prks-btn prks-btn--primary" id="prks-work-playlist-set-btn" data-prks-playlist-choose>${prksPlEsc(prksI18n.t('playlists.attach.set'))}</button>
                     <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-clear-btn">${prksPlEsc(prksI18n.t('playlists.detail.removeItem'))}</button>
-                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-new-btn">${prksPlEsc(prksI18n.t('playlists.attach.new'))}</button>
+                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-new-btn" data-prks-playlist-choose>${prksPlEsc(prksI18n.t('playlists.attach.new'))}</button>
                 </div>
             `
                     : ''
@@ -870,6 +870,21 @@ function prksClearWorkPlaylistStatus(workId) {
     }
 }
 
+/** The card stands for a video, and for a file that is still in a playlist: that one can only leave it. */
+function prksWatchWorkPlaylistCard(panel, work, ctx) {
+    const card = panel.querySelector('[data-prks-role="work-playlist-card"]');
+    if (!card) return;
+    const show = () => {
+        const held = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        const now = held && String(held.id) === String(work.id) ? held : work;
+        const video = !window.prksIsVideoWork || window.prksIsVideoWork(now);
+        card.hidden = !video && !now.playlist_id;
+        card.querySelectorAll('[data-prks-playlist-choose]').forEach(el => { el.hidden = !video; });
+    };
+    if (window.prksWatchVideoSites) window.prksWatchVideoSites(card, show);
+    else show();
+}
+
 async function mountPlaylistAttachControls(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return;
@@ -895,10 +910,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
         return ownsPanel(panel);
     }
     if (!ownsPanel(panel)) return;
-    const card = panel.querySelector('[data-prks-role="work-playlist-card"]');
-    if (card && card.hidden && window.prksVideoSitesRead) {
-        void window.prksVideoSitesRead().then(() => { card.hidden = !window.prksIsVideoWork(work); });
-    }
+    prksWatchWorkPlaylistCard(panel, work, ctx);
     // Reflect the current state immediately: a card mounted AFTER the runtime
     // already left 'online' must never briefly expose live controls.
     prksApplyWorkPlaylistOfflineState(ctx);
@@ -913,9 +925,10 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
                 updatePanelContent('details');
                 const search = panel.querySelector('#prks-work-playlist-search');
-                (search || panel.querySelector('#prks-work-playlist-edit-btn'))?.focus();
+                const typed = search && !search.closest('[hidden]') ? search : null;
+                (typed || panel.querySelector('#prks-work-playlist-edit-btn'))?.focus();
                 // The field holds the current title: what the user types replaces it.
-                if (search) search.select();
+                if (typed) typed.select();
             }
         };
     }

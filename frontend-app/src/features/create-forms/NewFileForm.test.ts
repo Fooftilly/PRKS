@@ -17,6 +17,7 @@ import { startNewFileOnPaper, startNewFileWith, startNewFileWithFiles } from '..
 import { lookupMetadata } from '../../api/metadata-lookup'
 import { findAlikeWorks } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
+import { listPlayerSites } from '../../api/player-sites'
 import { largeUploads } from '../add-source/large-uploads'
 
 vi.mock('./new-file/save', { spy: true })
@@ -25,6 +26,7 @@ vi.mock('../../api/metadata-lookup', { spy: true })
 vi.mock('../../api/works-alike', { spy: true })
 vi.mock('../../api/copy-places', { spy: true })
 vi.mock('../scan/reader', { spy: true })
+vi.mock('../../api/player-sites', { spy: true })
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T
 
@@ -180,6 +182,25 @@ describe('New File form', () => {
     await flushPromises()
     expect([section.open, body?.hasAttribute('inert')]).toEqual([true, false])
     expect(document.activeElement?.id).toBe('work-date')
+  })
+
+  it('asks for the added video sites once when an entry gets its first address', async () => {
+    const list = vi.mocked(listPlayerSites)
+    list.mockReset().mockRejectedValueOnce(new TypeError('offline'))
+    open()
+    await flushPromises()
+    await press('[data-new-entry]')
+    const type = async (address: string) => {
+      byId('work-pdf-source-url').value = address
+      byId('work-pdf-source-url').dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(requestAnimationFrame)
+      await flushPromises()
+    }
+    await type('')
+    expect(list).not.toHaveBeenCalled()
+    await type('https://tube.example/w/a')
+    await type('https://tube.example/w/ab')
+    expect(list).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a choice without a file when a slow file is read after it', async () => {

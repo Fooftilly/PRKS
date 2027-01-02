@@ -1,4 +1,5 @@
 import { workCardSourceKind, type PrksWorkCardWork } from '../../components/work-card'
+import { watch } from 'vue'
 import { siteVideo } from '../../domain/player-sites'
 import { playerSites, readPlayerSites } from './sites'
 
@@ -15,7 +16,14 @@ export function isVideoWork(work: PrksWorkCardWork | null | undefined): boolean 
 /** The sites, for a question of `isVideoWork`. Without an answer, only the known sites count. */
 export const sitesRead = (): Promise<void> => readPlayerSites().catch(() => {})
 
+/** Calls `show` now and after each read of the sites, as long as `element` is on the page. */
+export function watchVideoSites(element: Element, show: () => void): void {
+  const stop = watch(playerSites, () => (element.isConnected ? show() : stop()))
+  show()
+  void sitesRead()
+}
+
 export function registerVideoWork(target: Window = window): void {
   target.prksIsVideoWork = isVideoWork
-  target.prksVideoSitesRead = sitesRead
+  target.prksWatchVideoSites = watchVideoSites
 }

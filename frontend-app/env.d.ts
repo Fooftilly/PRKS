@@ -1279,7 +1279,7 @@ interface PrksVueGlobals {
   prksChangedPassageTitles?: (pane: unknown) => string[]
   prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
   prksIsVideoWork?: typeof import('./src/features/player-sites/video-work').isVideoWork
-  prksVideoSitesRead?: () => Promise<void>
+  prksWatchVideoSites?: typeof import('./src/features/player-sites/video-work').watchVideoSites
   prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean

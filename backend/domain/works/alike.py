@@ -263,7 +263,8 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     if probe.item_id:
         for row in scope.execute(_SAME_FILE, {"item_id": probe.item_id, "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "file")
-    named = registry.read_address(probe.video_url) or read_video(probe.video_url) or registry.read_doi(probe.doi)
+    at_known_site = registry.read_address(probe.video_url) or read_video(probe.video_url)
+    named = at_known_site or registry.read_doi(probe.doi)
     if named is not None:
         provider, video_id = named
         source = registry.SOURCES.get(provider)
@@ -276,7 +277,7 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
                 "versions": f"^{re.escape(whole)}(?:{source.version})$" if source is not None and source.version else None,
                 "pages": [page(one) for one in ids], "named": [] if source is None else _named(scope, source, video_id, whole), "limit": LIMIT}):
             found.setdefault(row["id"], _answer(dict(row), "same"))
-    elif probe.video_url:
+    if at_known_site is None and probe.video_url:
         work_ids = player_sites.holding(scope, probe.video_url)
         for row in scope.execute(_THESE, {"work_ids": work_ids, "limit": LIMIT}) if work_ids else ():
             found.setdefault(row["id"], _answer(dict(row), "same"))

@@ -20,7 +20,7 @@ import NewFileFolder from './new-file/NewFileFolder.vue'
 import NewFileIdentifier from './new-file/NewFileIdentifier.vue'
 import NewFilePaper from './new-file/NewFilePaper.vue'
 import NewFilePeople from './new-file/NewFilePeople.vue'
-import { isAddedVideo } from '../player-sites/video-work'
+import { isAddedVideo, sitesRead } from '../player-sites/video-work'
 import { playerSites } from '../player-sites/sites'
 import NewFilePlaylist from './new-file/NewFilePlaylist.vue'
 import NewFileSource from './new-file/NewFileSource.vue'
@@ -111,6 +111,9 @@ function syncDisclosureInert(): void {
 }
 
 /** Collapsed disclosures say how much they hold, so nothing entered is silently out of sight. */
+/** The opening that asked for the sites: a failed answer is not asked again with each letter. */
+let sitesAskedIn = ''
+
 function refreshCounts(): void {
   const count = (id: string) => {
     const details = document.getElementById(id)
@@ -126,7 +129,12 @@ function refreshCounts(): void {
     })
     return n
   }
-  state.addedVideo.value = isAddedVideo(fieldValue('work-pdf-source-url'))
+  const address = fieldValue('work-pdf-source-url').trim()
+  state.addedVideo.value = isAddedVideo(address)
+  if (address && state.kind.value === 'reference' && !playerSites.value && sitesAskedIn !== state.currentOpening()) {
+    sitesAskedIn = state.currentOpening()
+    void sitesRead()
+  }
   state.counts.biblio = count('work-upload-biblio-details')
   state.counts.more = count('work-upload-more-details')
   readLookupFields()

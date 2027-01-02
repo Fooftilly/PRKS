@@ -11,6 +11,7 @@ from unittest import mock
 import psycopg
 
 from backend.domain.annotations import annotation_commands
+from backend.domain.identity.library_scope import library_query
 from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.people import role_commands
 from backend.domain.processing import commands as processing
@@ -174,12 +175,22 @@ class AlikeWorkTests(AlikeTestCase):
             with self.subTest(address=address):
                 self.assertEqual(self.find(video_url=address), [(ours, "same")])
         self.assertEqual(self.find(ctx=other, video_url=f"https://tube.example/w/{long}"), [(theirs, "same")])
+        self.assertEqual(self.find(video_url=f"https://tube.example/w/{long}", doi="10.48550/arXiv.2410.11112"), [(ours, "same")])
         # Only PeerTube writes one video in two ways.
         self.assertEqual(self.find(video_url=f"https://view.example/see?lang=en&v={short}"), [(plain, "same")])
         for address in (f"https://view.example/see?v={long}", f"https://tube.example/w/{short[:-1]}c",
                         "https://tube.example/about", "https://else.example/w/" + short, "https://[", "tube.example"):
             with self.subTest(address=address):
                 self.assertEqual(self.find(video_url=address), [])
+
+        def holding(address: str) -> list[str]:
+            return library_query(self.db, self.ctx, lambda scope: player_sites.holding(scope, address))
+
+        self.assertEqual(holding(f"https://tube.example/w/{long}"), [ours])
+        player_sites.added(self.db, other, player_sites.Learned(
+            "theirs.example", "/v/{id}", "https://theirs.example/e/{id}", "https://theirs.example/e/a"))
+        entry(self.ctx, "https://theirs.example/v/1")
+        self.assertEqual(holding("https://theirs.example/v/1"), [])
 
     def test_an_item_of_the_internet_archive_is_found_by_its_page_and_its_recordings(self) -> None:
         def add(ctx: Any, **source: str) -> str:
