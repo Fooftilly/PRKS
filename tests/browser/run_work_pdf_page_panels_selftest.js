@@ -508,14 +508,19 @@ async function openConflict(result, theirs) {
 }
 
 async function keepingTheServersCopyShowsItAndKeepsOtherChanges() {
-    global.prksOfflineReconcilePdfAnnotation = async () => true;
+    const cached = [];
+    global.prksOfflineReconcilePdfAnnotation = async (_answer, op) => { cached.push(op); return true; };
     for (const theirs of [highlight('a', 'theirs'), null]) {
         const result = conflictOf(theirs ? { current_value: JSON.stringify(theirs) } : { current_state: false, current_value: '' });
         const world = await openConflict(result, theirs);
         world.on.snapshot = () => refused(503);
         const before = world.sent('snapshot').length;
+        const mine = (await world.store.listOperations()).find((row) => row.payload.annotation_id === 'a');
         await world.conflict('a')['work.annotations.keepServer']();
         await settle();
+        // The stored copy can be the one of another PDF.
+        assert.ok(mine.payload.asset_id);
+        assert.equal(cached.at(-1).payload.asset_id, mine.payload.asset_id);
         assert.equal(world.viewer.text('a'), theirs && 'theirs');
         assert.equal(world.viewer.text('b'), 'also mine');
         assert.deepEqual(await world.queued(), ['SET_PDF_ANNOTATION b']);

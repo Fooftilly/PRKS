@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.reading_places import ReadingPlace
+from backend.api_contract.more_files import MoreFiles
 from backend.api_contract.pictures import PicturePage
 from backend.api_contract.recordings import Recording
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
@@ -62,6 +63,7 @@ class _WorkCard(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    more_file_count: int = Field(description="How many files the Work has beside its main file.")
     created_at: str
     last_opened_at: Optional[str]
     primary_author: Optional[str]
@@ -278,9 +280,11 @@ class WorkDetail(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    more_file_count: int = Field(description="How many files the Work has beside its main file.")
     reading_place: Optional[ReadingPlace] = Field(
         description="Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file.")
     recording: Optional[Recording] = Field(description="The sound file or video of the Work, or null.")
+    more_files: MoreFiles
     pictures: Optional[list[PicturePage]] = Field(description="The pages of a source of pictures in their order, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]

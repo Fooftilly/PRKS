@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Final, Optional
 
-from backend.domain.objects.media_files import PICTURES, VIDEOS
+from backend.domain.objects.media_files import OTHERS, PICTURES, VIDEOS
 
 DEFAULT_MAX_BYTES: Final = 2 * 1024 * 1024 * 1024
 #: Kind of file -> the setting that limits it.
@@ -14,6 +14,7 @@ SETTINGS: Final[dict[str, str]] = {
     "sound": "PRKS_MAX_SOUND_BYTES",
     "video": "PRKS_MAX_VIDEO_BYTES",
     "picture": "PRKS_MAX_PICTURE_BYTES",
+    "file": "PRKS_MAX_OTHER_FILE_BYTES",
 }
 
 
@@ -22,6 +23,8 @@ def kind_of(media_format: Optional[str]) -> str:
         return "pdf"
     if media_format in PICTURES:
         return "picture"
+    if media_format in OTHERS:
+        return "file"
     return "video" if media_format in VIDEOS else "sound"
 
 

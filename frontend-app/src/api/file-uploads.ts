@@ -14,6 +14,9 @@ import type { components } from './generated/openapi'
 type Schemas = components['schemas']
 export type StorageSpace = Schemas['StorageSpace']
 
+/** The type of a file that PRKS only keeps, beside the main file of a source. */
+export const OTHER_FILE = 'application/octet-stream'
+
 /** A file larger than this goes up in parts. */
 export const LARGE_FILE_BYTES = 16 * 1024 * 1024
 
@@ -41,7 +44,7 @@ export async function storageSpace(signal?: AbortSignal): Promise<StorageSpace> 
   const answer = await prksApiRequest('/api/storage-space', { signal }) as Record<string, unknown> | null
   return {
     ...numbers(answer, 'free_bytes', 'total_bytes', 'part_bytes'),
-    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture'),
+    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture', 'file'),
   }
 }
 
@@ -51,7 +54,7 @@ function refuse(message: string, status: number, code: string): never {
 
 /** Refuses a file that is larger than the server takes. */
 function checkSize({ size, type }: File, space: StorageSpace): void {
-  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : 'pdf'
+  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : type === OTHER_FILE ? 'file' : 'pdf'
   const limit = space.limits[kind]
   if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
 }
@@ -142,7 +145,7 @@ const newGeneration = () => [...crypto.getRandomValues(new Uint8Array(16))].map(
  * `signal` stops it and removes what went up, until `watch` is told that it is finishing.
  */
 export async function uploadInParts(
-  file: File, options: { key: string; folderId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
+  file: File, options: { key: string; folderId?: string; workId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
 ): Promise<unknown> {
   const { signal, watch, readError } = options
   let space: StorageSpace | null = null
@@ -222,7 +225,7 @@ export async function uploadInParts(
       return await prksApiRequest(`${path}/finish`, {
         method: 'POST',
         body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name, generation: held }),
-        headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}) },
+        headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}), ...(options.workId ? { 'PRKS-Work-Id': options.workId } : {}) },
         readError,
       })
     } catch (error) {
@@ -231,7 +234,11 @@ export async function uploadInParts(
         for (const generation of new Set([held, own])) void prksApiRequest(path, { method: 'DELETE', query: { generation } }).catch(() => undefined)
         throw signal.reason
       }
-      if (!passes(error)) throw error
+      if (!passes(error)) {
+        // A refused finish made nothing, and the same key can send the file as another type.
+        if (error instanceof PrksApiError && error.status < 500) finishes.delete(options.key)
+        throw error
+      }
       const elsewhere = error instanceof PrksApiError && error.code === 'UPLOAD_NOT_THERE'
       if (at === file.size) {
         // The sweep of old parts can take a complete file once, and it goes up again.

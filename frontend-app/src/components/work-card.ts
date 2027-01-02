@@ -30,6 +30,7 @@ export interface PrksWorkCardWork {
   last_opened_at?: unknown
   linked_people?: unknown
   copy_kind?: unknown
+  more_file_count?: unknown
 }
 
 export interface PrksWorkCardOptions {

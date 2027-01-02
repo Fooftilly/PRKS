@@ -2,6 +2,8 @@ import { t } from '../../i18n'
 import { parseRoute } from '../../routing/route-model'
 import { ExpectedPlaces } from '../../route-surface/expected-places'
 import type { NoteOwner } from '../work/notes-freshness'
+import { closeFile, heldFiles, openFile, revealFile, shownFile } from '../more-files/files'
+import { iconOf } from '../more-files/kinds'
 import { clock, parsePlace, placeLabel, type SourcePlace } from './place'
 
 export interface PlaceInFile {
@@ -31,7 +33,7 @@ export interface ShownPages {
 
 const videos = new WeakMap<Element, ShownVideo>()
 const pictures = new WeakMap<Element, ShownPages>()
-const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces() }
+const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces(), file: new ExpectedPlaces() }
 
 export function shownVideo(pane: Element, video: ShownVideo): void {
   videos.set(pane, video)
@@ -50,7 +52,7 @@ export function placeOfLink(link: HTMLElement): PlaceInFile | null {
 /** The workspace follows a link, in this tab. `waits`: a tab in the background. */
 export function expectPlaceInFile(link: HTMLElement, tabId?: string | null, waits = false): void {
   const target = placeOfLink(link)
-  for (const kind of ['page', 'time'] as const) {
+  for (const kind of ['page', 'time', 'file'] as const) {
     waiting[kind].followed(target?.place.kind === kind ? target : null, tabId, waits)
   }
 }
@@ -62,6 +64,14 @@ export function movePlaceToMergedFile(from: string, to: string, tabId: string): 
 
 export function sayPlaceGone(place: SourcePlace, reason: string): void {
   void window.prksAlertMessage?.(reason, t('places.gone', { place: placeLabel(place) }))
+}
+
+/** Shows a further file of a source in the pane that has the source. */
+export function showFurtherFile(tabId: string, workId: string, place: Extract<SourcePlace, { kind: 'file' }>): void {
+  const held = heldFiles(workId)
+  if (held?.files.some((one) => one.asset_id === place.file)) return openFile(tabId, workId, place.file)
+  closeFile(tabId)
+  if (held?.main !== place.file) sayPlaceGone(place, t('places.noFile'))
 }
 
 export function sayNotInFile(place: SourcePlace): void {
@@ -88,6 +98,8 @@ export function takePageOnOpen(workId: string, tabId: string): number | null {
 
 /** For a file that opens in this tab: where its video starts. A place that this file cannot have is told. */
 export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'pictures' | 'other'): SourcePlace | null {
+  const further = waiting.file.take(workId, tabId)?.place
+  if (further) return further
   const time = waiting.time.take(workId, tabId)?.place
   const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
   const lost = (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
@@ -130,6 +142,12 @@ function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
 }
 
 function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
+  revealFile(pane(owner)?.closest('.work-workspace'))
+  if (place.kind === 'file') return showFurtherFile(String(owner.tabId), workId, place)
+  closeFile(String(owner.tabId), () => showInMain(owner, workId, place))
+}
+
+function showInMain(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
   const pages = pictures.get(pane(owner)!)
   if (place.kind === 'time' && video) return video.show(place)
@@ -164,6 +182,8 @@ export function openPlaces(tabId: string): OpenPlace[] {
   return filePanes(tabId).flatMap(({ owner, workId }): OpenPlace[] => {
     const own = String(owner.tabId) === tabId
     const title = own ? '' : String((owner.getEntity?.('work') as { title?: unknown } | null)?.title ?? '')
+    const further = shownFile(String(owner.tabId), workId)
+    if (further) return [{ workId, title, place: { kind: 'file', file: further.asset_id }, label: further.name, icon: iconOf(further) }]
     const video = videos.get(pane(owner)!)
     if (video) {
       const time = video.time()

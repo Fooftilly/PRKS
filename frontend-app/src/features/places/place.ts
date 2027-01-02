@@ -5,12 +5,15 @@ import { t } from '../../i18n'
  * `[[work:W-…#page=214|page 214]]`, `[[work:W-…#t=754|12:34]]`. The form is that of
  * W3C media fragments. `page` counts the pages from 1; times are in seconds. `region` is
  * a marked part of a picture, which is found on any page: `#page=2&region=RG-…`.
+ * `file` is a further file of the source: `#file=AS-…`.
  */
 export type SourcePlace =
   | { readonly kind: 'page'; readonly page: number; readonly region?: string }
   | { readonly kind: 'time'; readonly from: number; readonly to?: number }
+  | { readonly kind: 'file'; readonly file: string }
 
 const PAGE = /^page=([1-9]\d{0,5})(?:&region=(RG-[0-9A-F]{32}))?$/
+const FILE = /^file=(AS-[0-9A-F]{32})$/
 const TIME = /^t=([\d:.]{1,16})(?:,([\d:.]{1,16}))?$/
 const CLOCK = /^(?:(?:(\d{1,3}):)?([0-5]?\d):)?(\d{1,6}(?:\.\d{1,3})?)$/
 
@@ -25,6 +28,8 @@ export function seconds(text: string): number | null {
 export function parsePlace(fragment: string): SourcePlace | null {
   const page = PAGE.exec(fragment)
   if (page) return { kind: 'page', page: Number(page[1]), ...(page[2] ? { region: page[2] } : {}) }
+  const file = FILE.exec(fragment)
+  if (file) return { kind: 'file', file: file[1]! }
   const time = TIME.exec(fragment)
   const from = time && seconds(time[1]!)
   if (time === null || from === null) return null
@@ -35,6 +40,7 @@ export function parsePlace(fragment: string): SourcePlace | null {
 
 export function placeFragment(place: SourcePlace): string {
   if (place.kind === 'page') return `page=${place.page}${place.region ? `&region=${place.region}` : ''}`
+  if (place.kind === 'file') return `file=${place.file}`
   return `t=${place.from}${place.to === undefined ? '' : `,${place.to}`}`
 }
 
@@ -53,6 +59,7 @@ export function placeLabel(place: SourcePlace, pageLabel = '', region: number | 
     return region ? t('places.region', { page: pageLabel || place.page, number: region }) : t('places.someRegion', { page: place.page })
   }
   if (place.kind === 'page') return t('places.page', { page: pageLabel || place.page })
+  if (place.kind === 'file') return t('places.file')
   return place.to === undefined ? clock(place.from) : `${clock(place.from)}–${clock(place.to)}`
 }
 

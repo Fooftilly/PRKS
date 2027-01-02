@@ -33,13 +33,13 @@ export function largeUploadsOf(files: readonly (File | null)[]): LargeUpload[] {
 }
 
 /** `file` is the one that the person chose, `known` the same under the type it goes up with. */
-export async function sendLarge(file: File, known: File, key: string, folderId: string | undefined, readError: (payload: unknown) => unknown): Promise<unknown> {
+export async function sendLarge(file: File, known: File, key: string, into: { folderId?: string; workId?: string }, readError: (payload: unknown) => unknown): Promise<unknown> {
   const stop = new AbortController()
   largeUploads.push({ file, key, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => stop.abort() })
   const own = largeUploads.at(-1)!
   try {
     return await uploadInParts(known, {
-      key, folderId, signal: stop.signal, readError,
+      key, folderId: into.folderId, workId: into.workId, signal: stop.signal, readError,
       watch: {
         room({ free_bytes: free, total_bytes: total }, missing) {
           const left = free - missing

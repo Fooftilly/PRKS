@@ -123,10 +123,10 @@ _DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTU
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 
-def check_length(content_length: int, max_bytes: int) -> None:
+def check_length(content_length: int, max_bytes: int, media_format: Optional[str] = None) -> None:
     """Refuse a declared size before any byte is read."""
     try:
-        ingest.check_pdf_length(content_length, max_bytes)
+        ingest.check_pdf_length(content_length, max_bytes, media_format)
     except ingest.PdfBodyRefused as refused:
         raise UploadRefused(_REFUSALS[refused.reason]) from None
 
@@ -187,7 +187,7 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
     (``malware_scan.MalwareRefused``, nothing adopted) what the malware
     scan policy refuses.
     """
-    check_length(content_length, max_bytes)
+    check_length(content_length, max_bytes, media_format)
     room_for(storage, content_length)
     key = _fresh_key(filename, media_format)
     try:

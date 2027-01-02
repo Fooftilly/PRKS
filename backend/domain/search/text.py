@@ -9,7 +9,7 @@ text (``backend/AGENTS.md``, PDF text index).
 **Who enqueues.** Every command that gives a managed-file Asset new bytes
 calls :func:`content_changed` in its own transaction, after it switched
 ``content_sha256``: a Work create with a managed PDF
-(``commands._insert_asset``), a replacement (``objects.replace.commit``)
+(``commands.insert_asset``), a replacement (``objects.replace.commit``)
 and a materialization (``objects.lifecycle.replace_object``). It deletes
 the Asset's rows for any other hash and enqueues one ``text.extract`` job
 for the Asset. Jobs are never coalesced, for the reason

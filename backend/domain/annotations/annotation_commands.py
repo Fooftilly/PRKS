@@ -82,9 +82,9 @@ def state(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str,
     return {key: taken[key] for key in STATE_KEYS}
 
 
-def snapshot(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str, Any]]:
-    """Values, revisions and set revisions from one snapshot, ``None`` for a missing Work."""
-    return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id))
+def snapshot(db: Database, ctx: RequestContext, work_id: str, asset_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """Values, revisions and set revisions from one snapshot, ``None`` for a missing Work or a PDF that it does not have."""
+    return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id, asset_id))
 
 
 def locations(db: Database, ctx: RequestContext, annotation_id: str,
@@ -109,35 +109,34 @@ def materialization(db: Database, ctx: RequestContext, work_id: str) -> Optional
     return library_query(db, ctx, lambda scope: store.materialization(scope, work_id))
 
 
-def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, source_sha256: str) -> dict[str, Any]:
+def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, document: store.Document) -> dict[str, Any]:
     """Adopt the user markup only the PDF bytes hold (``operations.adopt``)."""
-    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items, source_sha256))
+    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items, document))
 
 
 def replace_all(db: Database, ctx: RequestContext, work_id: str, items: List[dict], *,
-                base_set_revision: Any = None) -> int:
-    """The legacy full-list replace at ``base_set_revision``; the new set revision."""
-    return _command(db, ctx, lambda scope: operations.replace_all(scope, work_id, items, base_set_revision))
+                base_set_revision: Any = None, asset_id: Optional[str] = None) -> int:
+    """The legacy full-list replace of the PDF ``asset_id`` at ``base_set_revision``; the new set revision."""
+    return _command(db, ctx, lambda scope: operations.replace_all(scope, work_id, items, base_set_revision, asset_id))
 
 
 def save(db: Database, ctx: RequestContext, work_id: str, raw_json: Any, *,
-         base_set_revision: Any = None) -> int:
+         base_set_revision: Any = None, asset_id: Optional[str] = None) -> int:
     """:func:`replace_all` with the list parsed from ``raw_json`` (``WorkAnnotationError`` if malformed)."""
     items = parse_annotations_json(raw_json)
-    return replace_all(db, ctx, work_id, items, base_set_revision=base_set_revision)
+    return replace_all(db, ctx, work_id, items, base_set_revision=base_set_revision, asset_id=asset_id)
 
 
 def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                    write: Writer, claimed_revision: Any, source_sha256: str) -> dict[str, Any]:
-    """Store the viewer's render of the document ``source_sha256`` as the Work's bytes at ``claimed_revision``.
+                    write: Writer, claimed_revision: Any, document: store.Document) -> dict[str, Any]:
+    """Store the viewer's render of ``document`` as the Work's bytes at ``claimed_revision``.
 
     Records the annotations of that set whose name the bytes do not hold.
 
     One command rechecks the claim under the Work and Asset locks and adopts
     the bytes (:func:`backend.domain.annotations.materialize.commit`).
     """
-    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision,
-                                                                              source_sha256),
+    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision, document),
                             capability=Capability.EDIT_LIBRARY)
     if isinstance(checked, str):
         _raise_refused(checked)
@@ -145,7 +144,7 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
     labels = _labels(storage, written)
     names = _annotation_names(storage, written)
     done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
-                                                              source_sha256, names))
+                                                              document, names))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)

@@ -80,6 +80,7 @@ BATCH_IMPORT = COLLECTION + "/import"
 FROM_SOURCE = COLLECTION + "/from-source"
 FILENAME_HEADER = "PRKS-Filename"
 FOLDER_HEADER = "PRKS-Folder-Id"
+WORK_HEADER = "PRKS-Work-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 
 _MESSAGES = {
@@ -94,6 +95,7 @@ _MESSAGES = {
     "WORK_NOT_FOUND": "That file no longer exists.",
     "WORK_HAS_FILE": "That file has a source already.",
     "WORK_PAGES_FULL": "A source has room for 2,000 pictures.",
+    "TOO_MANY_FILES": "A source has room for 200 further files.",
     "PROCESSING_PAGE_CHANGED": "Somebody worked on one of these pictures in Files for Processing. Import it there.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
@@ -300,7 +302,7 @@ def upload(req: Request) -> Response:
             body=TimedBody(req.body, content_length),
             content_length=content_length, max_bytes=limits.max_bytes(limits.kind_of(FORMATS.get(media_type))),
             folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=FORMATS.get(media_type),
-            cache_dir=req.app.thumbs_dir))
+            cache_dir=req.app.thumbs_dir, work_id=(single_header(req, WORK_HEADER) or "").strip()))
     finally:
         req.body.settimeout(previous_timeout)
 
@@ -535,6 +537,9 @@ ROUTES = (
                 Param("PRKS-Folder-Id", "header",
                       description="The Folder the new draft starts with. A Folder this Library does not "
                                   "have is left out, and the item is registered without one."),
+                Param("PRKS-Work-Id", "header",
+                      description="The Work that gets the file beside its main file. The item is imported at once and "
+                                  "never waits. Only such an upload can be `application/octet-stream`: any other file."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
         description="The body is the file. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "

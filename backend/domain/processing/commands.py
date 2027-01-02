@@ -15,11 +15,12 @@ import hashlib
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional, TypeVar, cast
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import DatabaseError
+from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal, record_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
@@ -101,7 +102,8 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
            folder_id: str = "", media_format: Optional[str] = None, cache_dir: str = "",
-           saved_from: Optional[SavedFrom] = None) -> Uploaded:
+           saved_from: Optional[SavedFrom] = None,
+           work_id: str = "") -> Uploaded:
     """One file into the queue (§11.5 steps 1-5): a PDF, or a sound file or picture of ``media_format``.
 
     Before reading the body: the key and filename are checked, the actor's
@@ -111,21 +113,33 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     before the store has read nothing of ``body``. A picture is decoded once,
     which makes its copies for the screen in ``cache_dir``: one that cannot be
     decoded is refused.
-    """
-    from backend.domain.entity_ids import generate
 
+    With ``work_id`` the file does not wait in the queue: the same command puts
+    it beside the main file of that Work.
+    """
     upload_key = uploads.check_upload_key(upload_key)
     filename = uploads.display_filename(filename)
-    uploads.check_length(content_length, max_bytes)
+    uploads.check_length(content_length, max_bytes, media_format)
     return _keep(db, ctx, storage, lambda: uploads.store(storage, filename, body, content_length, max_bytes, media_format),
                  upload_key=upload_key, filename=filename, item_id=item_id or generate("PI"), folder_id=folder_id,
-                 media_format=media_format, cache_dir=cache_dir, saved_from=saved_from)
+                 media_format=media_format, cache_dir=cache_dir, work_id=work_id,
+                 saved_from=saved_from)
 
 
 def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Callable[[], lifecycle.StoredObject], *,
           upload_key: str, filename: str, item_id: str, folder_id: str, media_format: Optional[str],
-          cache_dir: str, saved_from: Optional[SavedFrom] = None) -> Uploaded:
-    found = _command(db, ctx, lambda scope: uploads.existing(scope, upload_key))
+          cache_dir: str, work_id: str, saved_from: Optional[SavedFrom] = None) -> Uploaded:
+    if not work_id and media_format in media_files.OTHERS:
+        raise ValueError("A file of this type needs the Work that it belongs to.")
+
+    def before(scope: LibraryScope) -> Optional[uploads.Registered]:
+        found = uploads.existing(scope, upload_key)
+        if found is None and work_id:
+            imports.refuse_beside(scope, work_id)
+        return found if found is None or not work_id else _beside(scope, storage, found, work_id, asset_id)
+
+    asset_id = generate("AS")
+    found = _command(db, ctx, before)
     if found is not None:
         return _answer(found, False)
     try:
@@ -138,10 +152,29 @@ def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Cal
         if made != picture_tiles.OK:
             lifecycle.release_refused(lambda fn: _command(db, ctx, fn), stored.key)
             raise uploads.UploadRefused(_PICTURE_REFUSALS[made])
-    registered = _command(db, ctx, lambda scope: uploads.register(
-        scope, storage, stored, item_id=item_id, upload_key=upload_key, filename=filename,
-        uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format, saved_from=saved_from))
-    return _answer(registered, True)
+
+    def register(scope: LibraryScope) -> uploads.Registered:
+        made = uploads.register(
+            scope, storage, stored, item_id=item_id, upload_key=upload_key, filename=filename,
+            uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format, saved_from=saved_from)
+        return _beside(scope, storage, made, work_id, asset_id) if work_id else made
+
+    try:
+        return _answer(_command(db, ctx, register), True)
+    except items.Refused:
+        # The Work went, or got its last file, while the bytes came: nothing names them.
+        lifecycle.release_refused(lambda fn: _command(db, ctx, fn), stored.key)
+        raise
+
+
+def _beside(scope: LibraryScope, storage: StorageBackend, made: uploads.Registered, work_id: str,
+            asset_id: str) -> uploads.Registered:
+    """The item with its file put beside the main file of the Work, unless an earlier request did that."""
+    if made.item["status"] == items.READY:
+        made = replace(made, item=imports.put_beside(scope, storage, made.item["id"], work_id, asset_id))
+    elif made.item["status"] == items.IMPORTED and made.item["imported_work_id"] != work_id:
+        raise items.Refused(items.ITEM_IMPORTED, made.item)
+    return made
 
 
 # -- an upload in parts ---------------------------------------------------------------
@@ -202,7 +235,7 @@ def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_i
     size, and with the first part the room for all of it.
     """
     partial = _partial(ctx, upload_id)
-    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)))
+    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)), media_format)
     if not 0 < length <= uploads.PART_BYTES or offset < 0 or offset + length > size:
         raise ValueError("The part is not inside the file.")
     generation, takes = _generation(generation), takes and _generation(takes)
@@ -219,22 +252,21 @@ def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_i
 
 
 def finish_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, generation: str, upload_key: str,
-                 filename: str, size: int, folder_id: str, media_format: Optional[str], cache_dir: str) -> Uploaded:
+                 filename: str, size: int, folder_id: str, media_format: Optional[str], cache_dir: str,
+                 work_id: str = "") -> Uploaded:
     """The complete upload into the queue, as :func:`upload` puts a body there.
 
     The parts stay until the item names the file, or the file is refused for good: when the database fails, the
     same request makes the item later.
     """
-    from backend.domain.entity_ids import generate
-
     partial, upload_key = _partial(ctx, upload_id), uploads.check_upload_key(upload_key)
     generation, filename = _generation(generation), uploads.display_filename(filename)
-    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)))
+    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)), media_format)
     try:
         done = _keep(db, ctx, cast(StorageBackend, storage),
                      lambda: uploads.store_parts(storage, partial, generation, filename, size, media_format),
                      upload_key=upload_key, filename=filename, item_id=generate("PI"), folder_id=folder_id,
-                     media_format=media_format, cache_dir=cache_dir)
+                     media_format=media_format, cache_dir=cache_dir, work_id=work_id)
     except (malware_scan.MalwareRefused, uploads.UploadRefused) as refused:
         if refused.code not in _LATER:
             _drop_quietly(storage, partial, generation)

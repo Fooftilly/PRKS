@@ -26,6 +26,7 @@ class UploadLimits(BaseModel):
     sound: int = Field(..., ge=1)
     video: int = Field(..., ge=1)
     picture: int = Field(..., ge=1)
+    file: int = Field(..., ge=1, description="Any other file, beside the main file of a Work.")
 
 
 class StorageSpace(BaseModel):
@@ -42,7 +43,7 @@ class StorageSpace(BaseModel):
 class StorageKindUse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["pdf", "video", "sound", "picture", "other"] = Field(
+    kind: Literal["pdf", "video", "sound", "picture", "file", "other"] = Field(
         ..., description="`other`: the photos of people, and the previews and pasted pictures that PRKS keeps.")
     files: int = Field(..., ge=0)
     bytes: int = Field(..., ge=0)
@@ -53,7 +54,7 @@ class StorageLargeFile(BaseModel):
 
     work_id: Optional[str] = Field(..., description="Null for a file that waits in Files for Processing.")
     title: str
-    kind: Literal["pdf", "video", "sound", "picture"]
+    kind: Literal["pdf", "video", "sound", "picture", "file"]
     bytes: int = Field(..., ge=0)
 
 

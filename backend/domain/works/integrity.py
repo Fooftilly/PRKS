@@ -31,7 +31,7 @@ SELECT m.library_id, m.id, 'active_assets_without_primary_asset'
    AND m.primary_asset_id IS NULL
    AND EXISTS (SELECT 1 FROM prks.assets a
                 WHERE a.library_id = m.library_id AND a.manifestation_id = m.id
-                  AND a.state = 'active')
+                  AND a.state = 'active' AND a.role <> 'attachment')
 UNION ALL
 SELECT m.library_id, m.id, 'primary_asset_not_active'
   FROM prks.manifestations m

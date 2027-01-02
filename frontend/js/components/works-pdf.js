@@ -1487,7 +1487,7 @@ async function prksTakePendingAnnotationJump(owner, runtime) {
     prksPendingPdfJumps.delete(owner.tabId);
     if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
     const saved = runtime.annotationCache ? runtime.annotationCache.items : [];
-    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId).some(item => String(item.id) === jump.id);
+    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId, window.prksPdfAssetOf(runtime)).some(item => String(item.id) === jump.id);
     if (shown || !runtime.annotationBaseReady) {
         await window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
         return;
@@ -2044,7 +2044,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 let choice = apply ? 'apply' : 'discard';
                 let reread = false;
                 try {
-                    if (!apply &&
+                    const elsewhere = window.prksAnnotationOfOtherFile(op, runtime);
+                    if (!apply && !elsewhere &&
                         (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
                         let serverAnn = null;
                         if (typeof result.current_value === 'string' && result.current_value) {
@@ -2069,7 +2070,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 code: 'ACKNOWLEDGED',
                                 changed: true,
                             };
-                            if (!await window.prksOfflineReconcilePdfAnnotation(ack)) {
+                            // No order of the operation: the refusal told a newer state than the one that it was made on.
+                            if (result.main_file !== false && !await window.prksOfflineReconcilePdfAnnotation(ack, { payload: op.payload })) {
                                 throw new Error('reconcile failed');
                             }
                             window.prksAdoptServerPdfAnnotation(runtime, ack);

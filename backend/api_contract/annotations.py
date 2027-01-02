@@ -181,6 +181,7 @@ class AnnotationsReplaceRequest(BaseModel):
 
     annotations_json: str = Field(description="The whole list, as the JSON text of an array.")
     canonical_annotation_set_revision: int = Field(description="The set revision the list was edited at.")
+    asset_id: str = Field(pattern="^AS-[0-9A-Za-z-]{1,64}$", description="The PDF the list belongs to.")
 
 
 class AnnotationsReplaced(BaseModel):
@@ -195,6 +196,7 @@ class AdoptRequest(BaseModel):
     model_config = _IGNORE
 
     viewer_annotations: list[Any] = Field(description="The annotations the viewer read from the PDF bytes.")
+    asset_id: str = Field(pattern="^AS-[0-9A-Za-z-]{1,64}$", description="The file the viewer shows.")
     source_sha256: str = Field(pattern="^[0-9a-f]{64}$", description=(
         "The document the viewer shows, as the annotations snapshot names it."))
 

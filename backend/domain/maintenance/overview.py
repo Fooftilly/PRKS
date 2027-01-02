@@ -82,6 +82,7 @@ SELECT GREATEST(
          (SELECT max(created_at) FROM prks.argument_sources WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.annotations WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.asset_page_labels WHERE library_id = %(library_id)s),
+         (SELECT max(updated_at) FROM prks.more_files WHERE library_id = %(library_id)s),
          (SELECT max(changed_at) FROM prks.recordings WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.time_marks WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.transcripts WHERE library_id = %(library_id)s),

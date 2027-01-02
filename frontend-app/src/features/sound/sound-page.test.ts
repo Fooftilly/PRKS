@@ -578,6 +578,7 @@ describe('the row Now playing', () => {
     resize(0)
     await nextTick()
     expect(row.get('a').attributes('href')).toBe('#/works/W-1')
+    expect(row.get('a').attributes('data-prks-place')).toBe(`file=${pane.props('sound').assetId}`)
     expect(row.text()).toContain('0:00 / 50:12')
     resize(600)
     await nextTick()

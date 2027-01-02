@@ -71,6 +71,7 @@
  "tests.pg.test_maintenance_api": 1.2,
  "tests.pg.test_members": 16.3,
  "tests.pg.test_migrate": 17.3,
+ "tests.pg.test_more_files": 6.0,
  "tests.pg.test_name_filter_key": 0.8,
  "tests.pg.test_name_order": 1.6,
  "tests.pg.test_new_work_paths": 1.1,

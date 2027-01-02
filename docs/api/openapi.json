@@ -2855,6 +2855,12 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -2999,6 +3005,12 @@
                 }
               },
               "image/heic": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -7648,7 +7660,8 @@
                 "image/bmp",
                 "image/tiff",
                 "image/avif",
-                "image/heic"
+                "image/heic",
+                "application/octet-stream"
               ]
             },
             "description": "The content type of the whole file."
@@ -7857,6 +7870,15 @@
               "type": "string"
             },
             "description": "As for one upload: the Folder the new draft starts with."
+          },
+          {
+            "name": "PRKS-Work-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "As for one upload: the Work that gets it as a further file."
           },
           {
             "name": "PRKS-Library-Epoch",
@@ -15303,6 +15325,15 @@
             "description": "The Folder the new draft starts with. A Folder this Library does not have is left out, and the item is registered without one."
           },
           {
+            "name": "PRKS-Work-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Work that gets the file beside its main file. The item is imported at once and never waits. Only such an upload can be `application/octet-stream`: any other file."
+          },
+          {
             "name": "Content-Length",
             "in": "header",
             "required": true,
@@ -15429,6 +15460,12 @@
               }
             },
             "image/heic": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -22841,7 +22878,7 @@
             }
           },
           "400": {
-            "description": "No list or no set revision, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No list, set revision or asset_id, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22867,7 +22904,7 @@
             }
           },
           "409": {
-            "description": "The set revision is not the current one (ANNOTATION_SET_STALE), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The set revision is not the current one (ANNOTATION_SET_STALE), the Work has another PDF now (ANNOTATION_DOCUMENT_REPLACED), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22918,6 +22955,15 @@
         ],
         "parameters": [
           {
+            "name": "asset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A further PDF of the Work. Left out: its main PDF."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -22966,7 +23012,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No Work with that id.",
+            "description": "No Work with that id, or it has no such PDF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23132,7 +23178,7 @@
             }
           },
           "400": {
-            "description": "A malformed list, annotation or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A malformed list, annotation, asset_id or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23163,6 +23209,239 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/files/{asset_id}": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deleteMoreFile",
+        "summary": "Delete a further file of a Work, with its highlights and Passages",
+        "tags": [
+          "works"
+        ],
+        "description": "Deleting a file that is gone changes nothing.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "changed",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ``changed`` of the files that the client shows."
+          },
+          {
+            "name": "made",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ``made`` of the file that the client shows."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The further files as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoreFiles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such Work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The files are not what the parameters say. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoreFilesConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "renameMoreFile",
+        "summary": "Rename a further file of a Work",
+        "tags": [
+          "works"
+        ],
+        "description": "The name that the file has already changes nothing.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoreFileName"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The further files as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoreFiles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name is empty or too long, or no ``changed``. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such Work, or the Work no such file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoreFilesConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
                 }
               }
             }
@@ -23268,6 +23547,125 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/main-file": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "useAsMainFile",
+        "summary": "Let a further file and the main file of a Work change places",
+        "tags": [
+          "works"
+        ],
+        "description": "Highlights stay with the file on which they were made.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MainFileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The further files as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoreFiles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No ``asset_id`` or ``changed``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such Work, or the Work no such file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The main file is not ``instead_of`` any more, or the files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoreFilesConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -24348,6 +24746,16 @@
             "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF."
           },
           {
+            "name": "asset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^AS-[0-9A-Za-z-]{1,64}$"
+            },
+            "description": "Required with the set revision: the file the viewer rendered. Two files of one Work can hold the same document."
+          },
+          {
             "name": "source_sha256",
             "in": "query",
             "required": false,
@@ -24438,7 +24846,7 @@
             }
           },
           "400": {
-            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a materialization revision without the asset_id and source_sha256 of the document or these without it, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -26295,6 +26703,12 @@
             "title": "Viewer Annotations",
             "type": "array"
           },
+          "asset_id": {
+            "description": "The file the viewer shows.",
+            "pattern": "^AS-[0-9A-Za-z-]{1,64}$",
+            "title": "Asset Id",
+            "type": "string"
+          },
           "source_sha256": {
             "description": "The document the viewer shows, as the annotations snapshot names it.",
             "pattern": "^[0-9a-f]{64}$",
@@ -26304,6 +26718,7 @@
         },
         "required": [
           "viewer_annotations",
+          "asset_id",
           "source_sha256"
         ],
         "type": "object"
@@ -26588,11 +27003,18 @@
             "description": "The set revision the list was edited at.",
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
+          },
+          "asset_id": {
+            "description": "The PDF the list belongs to.",
+            "pattern": "^AS-[0-9A-Za-z-]{1,64}$",
+            "title": "Asset Id",
+            "type": "string"
           }
         },
         "required": [
           "annotations_json",
-          "canonical_annotation_set_revision"
+          "canonical_annotation_set_revision",
+          "asset_id"
         ],
         "type": "object"
       },
@@ -32738,6 +33160,38 @@
         ],
         "type": "object"
       },
+      "MainFileRequest": {
+        "properties": {
+          "asset_id": {
+            "description": "The further file that becomes the main file.",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "instead_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The main file that the client shows, or null. It becomes a further file.",
+            "title": "Instead Of"
+          },
+          "changed": {
+            "description": "The ``changed`` of the files that the client shows.",
+            "title": "Changed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "instead_of",
+          "changed"
+        ],
+        "type": "object"
+      },
       "MapPlace": {
         "additionalProperties": false,
         "properties": {
@@ -33968,6 +34422,161 @@
         "required": [
           "revision",
           "value"
+        ],
+        "type": "object"
+      },
+      "MoreFile": {
+        "additionalProperties": false,
+        "description": "A file beside the main file of a Work.",
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`file`: any other one. The server never reads it, and sends it as `application/octet-stream`.",
+            "enum": [
+              "pdf",
+              "sound",
+              "video",
+              "picture",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where its bytes are, with `Range` support. It changes with the bytes.",
+            "title": "Url",
+            "type": "string"
+          },
+          "highlights": {
+            "description": "Highlights that were made while it was the main file. They go with it.",
+            "title": "Highlights",
+            "type": "integer"
+          },
+          "passages": {
+            "description": "Passages from it. They go with it.",
+            "title": "Passages",
+            "type": "integer"
+          },
+          "made": {
+            "description": "Another text when other highlights or Passages belong to the file.",
+            "title": "Made",
+            "type": "string"
+          },
+          "may_be_main": {
+            "description": "Whether a file of this kind can be the main file.",
+            "title": "May Be Main",
+            "type": "boolean"
+          },
+          "recording": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Recording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a sound file or a video."
+          },
+          "reading_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the signed-in user stopped in a sound file or a video. Null when they did not play it."
+          }
+        },
+        "required": [
+          "asset_id",
+          "name",
+          "kind",
+          "byte_size",
+          "url",
+          "highlights",
+          "passages",
+          "made",
+          "may_be_main",
+          "recording",
+          "reading_place"
+        ],
+        "type": "object"
+      },
+      "MoreFileName": {
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "changed": {
+            "description": "The ``changed`` of the files that the client shows.",
+            "title": "Changed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "MoreFiles": {
+        "additionalProperties": false,
+        "description": "The further files of a Work, the first added first.",
+        "properties": {
+          "changed": {
+            "description": "When a file was added, renamed or removed last. It only grows.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/MoreFile"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed",
+          "files"
+        ],
+        "type": "object"
+      },
+      "MoreFilesConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "more_files": {
+            "$ref": "#/components/schemas/MoreFiles"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "more_files"
         ],
         "type": "object"
       },
@@ -37604,6 +38213,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -37963,6 +38577,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -39137,6 +39752,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -39379,6 +39999,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -40181,10 +40802,14 @@
                 "type": "string"
               },
               {
+                "const": "bin",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "The format of a sound file, video or picture; null for a PDF.",
+            "description": "The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.",
             "title": "Media Format"
           },
           "status": {
@@ -42805,6 +43430,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -42894,6 +43524,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -43074,6 +43705,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -43185,6 +43821,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -44451,6 +45088,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -44697,6 +45339,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -45852,6 +46495,7 @@
               "video",
               "sound",
               "picture",
+              "file",
               "other"
             ],
             "title": "Kind",
@@ -45899,7 +46543,8 @@
               "pdf",
               "video",
               "sound",
-              "picture"
+              "picture",
+              "file"
             ],
             "title": "Kind",
             "type": "string"
@@ -47046,13 +47691,20 @@
             "minimum": 1,
             "title": "Picture",
             "type": "integer"
+          },
+          "file": {
+            "description": "Any other file, beside the main file of a Work.",
+            "minimum": 1,
+            "title": "File",
+            "type": "integer"
           }
         },
         "required": [
           "pdf",
           "sound",
           "video",
-          "picture"
+          "picture",
+          "file"
         ],
         "type": "object"
       },
@@ -47368,6 +48020,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -47473,6 +48130,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -48158,6 +48816,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "reading_place": {
             "anyOf": [
               {
@@ -48179,6 +48842,9 @@
               }
             ],
             "description": "The sound file or video of the Work, or null."
+          },
+          "more_files": {
+            "$ref": "#/components/schemas/MoreFiles"
           },
           "pictures": {
             "anyOf": [
@@ -48340,8 +49006,10 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "reading_place",
           "recording",
+          "more_files",
           "pictures",
           "folder_id",
           "folder_title",
@@ -49761,6 +50429,11 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "more_file_count": {
+            "description": "How many files the Work has beside its main file.",
+            "title": "More File Count",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -49999,6 +50672,7 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "more_file_count",
           "created_at",
           "last_opened_at",
           "primary_author",

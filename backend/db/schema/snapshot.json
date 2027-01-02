@@ -176,6 +176,7 @@
     "130_research.sql",
     "140_annotations.sql",
     "145_page_labels.sql",
+    "146_more_files.sql",
     "147_reading_places.sql",
     "148_pins.sql",
     "149_recordings.sql",
@@ -1578,7 +1579,7 @@
         "assets_byte_size_check": "CHECK (byte_size >= 0)",
         "assets_canonical_annotation_set_revision_check": "CHECK (canonical_annotation_set_revision >= 0)",
         "assets_canonical_annotation_set_revision_not_null": "NOT NULL canonical_annotation_set_revision",
-        "assets_check": "CHECK (\nCASE kind\n    WHEN 'media_file'::text THEN media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text])\n    WHEN 'video_file'::text THEN media_format = ANY (ARRAY['mp4'::text, 'webm'::text, 'mov'::text, 'mkv'::text])\n    ELSE media_format = ANY (ARRAY['jpg'::text, 'png'::text, 'webp'::text, 'gif'::text, 'bmp'::text, 'tif'::text, 'avif'::text, 'heic'::text])\nEND)",
+        "assets_check": "CHECK (\nCASE kind\n    WHEN 'media_file'::text THEN media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text])\n    WHEN 'video_file'::text THEN media_format = ANY (ARRAY['mp4'::text, 'webm'::text, 'mov'::text, 'mkv'::text])\n    WHEN 'other_file'::text THEN media_format = 'bin'::text\n    ELSE media_format = ANY (ARRAY['jpg'::text, 'png'::text, 'webp'::text, 'gif'::text, 'bmp'::text, 'tif'::text, 'avif'::text, 'heic'::text])\nEND)",
         "assets_content_sha256_check": "CHECK (content_sha256 ~ '^[0-9a-f]{64}$'::text)",
         "assets_created_at_not_null": "NOT NULL created_at",
         "assets_derived_from_check": "CHECK (derived_from_asset_id <> id)",
@@ -1586,8 +1587,8 @@
         "assets_id_check": "CHECK (id ~ '^AS-[0-9A-F]{32}$'::text)",
         "assets_id_not_null": "NOT NULL id",
         "assets_ingest_sha256_check": "CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'::text)",
-        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'media_file'::text, 'video_file'::text, 'picture_file'::text, 'external_stream'::text]))",
-        "assets_kind_format_check": "CHECK ((kind = ANY (ARRAY['media_file'::text, 'video_file'::text, 'picture_file'::text])) = (media_format IS NOT NULL))",
+        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'media_file'::text, 'video_file'::text, 'picture_file'::text, 'other_file'::text, 'external_stream'::text]))",
+        "assets_kind_format_check": "CHECK ((kind = ANY (ARRAY['media_file'::text, 'video_file'::text, 'picture_file'::text, 'other_file'::text])) = (media_format IS NOT NULL))",
         "assets_kind_not_null": "NOT NULL kind",
         "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    WHEN 'external_stream'::text THEN storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND origin_source IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\n    ELSE storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND source_locator IS NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\nEND)",
         "assets_library_id_id_key": "UNIQUE (library_id, id)",
@@ -1602,6 +1603,7 @@
         "assets_origin_rights_check": "CHECK (octet_length(origin_rights) <= 2000)",
         "assets_origin_source_check": "CHECK (\nCASE\n    WHEN origin_source IS NULL THEN origin_version IS NULL AND origin_rights IS NULL\n    ELSE origin_url IS NOT NULL AND origin_ref IS NOT NULL AND captured_at IS NOT NULL\nEND)",
         "assets_origin_version_check": "CHECK (octet_length(origin_version) <= 100)",
+        "assets_other_file_check": "CHECK (kind <> 'other_file'::text OR role = 'attachment'::text)",
         "assets_pdf_missing_annotation_ids_check": "CHECK (jsonb_typeof(pdf_missing_annotation_ids) = 'array'::text)",
         "assets_pdf_missing_annotation_ids_not_null": "NOT NULL pdf_missing_annotation_ids",
         "assets_pkey": "PRIMARY KEY (id)",
@@ -3627,6 +3629,55 @@
         "manifestations_pkey": "CREATE UNIQUE INDEX manifestations_pkey ON prks.manifestations USING btree (id)",
         "manifestations_primary_asset": "CREATE INDEX manifestations_primary_asset ON prks.manifestations USING btree (library_id, primary_asset_id, id) WHERE (primary_asset_id IS NOT NULL)",
         "manifestations_work": "CREATE INDEX manifestations_work ON prks.manifestations USING btree (library_id, work_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.more_files": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "more_files_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "more_files_asset_id_not_null": "NOT NULL asset_id",
+        "more_files_library_id_not_null": "NOT NULL library_id",
+        "more_files_name_check": "CHECK (name <> ''::text AND octet_length(name) <= 1024)",
+        "more_files_name_not_null": "NOT NULL name",
+        "more_files_pkey": "PRIMARY KEY (asset_id)",
+        "more_files_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "more_files_library": "CREATE INDEX more_files_library ON prks.more_files USING btree (library_id, asset_id)",
+        "more_files_pkey": "CREATE UNIQUE INDEX more_files_pkey ON prks.more_files USING btree (asset_id)"
       },
       "policies": {
         "library_isolation": [
@@ -5706,7 +5757,7 @@
         "processing_items_library_id_id_status_key": "UNIQUE (library_id, id, status)",
         "processing_items_library_id_not_null": "NOT NULL library_id",
         "processing_items_library_id_upload_key_key": "UNIQUE (library_id, upload_key)",
-        "processing_items_media_format_check": "CHECK (media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text, 'mp4'::text, 'webm'::text, 'mov'::text, 'mkv'::text, 'jpg'::text, 'png'::text, 'webp'::text, 'gif'::text, 'bmp'::text, 'tif'::text, 'avif'::text, 'heic'::text]))",
+        "processing_items_media_format_check": "CHECK (media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text, 'mp4'::text, 'webm'::text, 'mov'::text, 'mkv'::text, 'jpg'::text, 'png'::text, 'webp'::text, 'gif'::text, 'bmp'::text, 'tif'::text, 'avif'::text, 'heic'::text, 'bin'::text]))",
         "processing_items_object_locator_check": "CHECK (object_locator ~ '^[^/\\\\]+$'::text AND object_locator !~ '^\\s|\\s$'::text AND (object_locator <> ALL (ARRAY['.'::text, '..'::text])) AND octet_length(object_locator) <= 255 AND \"left\"(object_locator, 6) <> '.prks-'::text AND \"left\"(object_locator, 12) <> '.linearized_'::text)",
         "processing_items_original_filename_check": "CHECK (octet_length(original_filename) <= 1024)",
         "processing_items_original_filename_not_null": "NOT NULL original_filename",
@@ -8172,6 +8223,12 @@
         },
         {
           "default": "now()",
+          "name": "files_changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
           "name": "created_at",
           "not_null": true,
           "type": "timestamp with time zone"
@@ -8193,6 +8250,7 @@
         "works_copy_place_check": "CHECK (char_length(copy_place) <= 200)",
         "works_copy_place_not_null": "NOT NULL copy_place",
         "works_created_at_not_null": "NOT NULL created_at",
+        "works_files_changed_at_not_null": "NOT NULL files_changed_at",
         "works_hide_pdf_link_annotations_not_null": "NOT NULL hide_pdf_link_annotations",
         "works_id_check": "CHECK (id ~ '^W-[0-9A-F]{32}$'::text)",
         "works_id_not_null": "NOT NULL id",

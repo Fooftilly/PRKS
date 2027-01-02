@@ -1047,6 +1047,7 @@ interface PrksClassicGlobals {
     role_type: string
     credit_name: string
   }) => Promise<import('./src/features/create-forms/role-link/save').RoleLinkResult>
+  prksMarkArgumentsDomainChanged?: () => void
   prksMarkFoldersDomainChanged?: () => void
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
@@ -1060,6 +1061,8 @@ interface PrksClassicGlobals {
     title: string,
     options?: { selectionUses?: { label: string; take: (text: string) => void }[] },
   ) => Promise<{ destroy?: () => void } | null>
+  /** Published by `pdf-annotation-reconcile.js`: makes a reader show these annotations. */
+  prksReconcileViewerAnnotations?: (viewer: object, annotations: readonly unknown[], options: { knownAbsent: Record<string, number> }) => Promise<unknown>
   /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
   prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
@@ -1244,7 +1247,7 @@ interface PrksVueGlobals {
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
   /** What a link in a note says about a place, for the preview (`features/places`). */
-  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'region' | 'time'; label: string; page?: number; time?: string } | null
+  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'region' | 'time' | 'file'; label: string; page?: number; time?: string } | null
   prksFollowPlaceLink?: typeof import('./src/features/places/open').followPlaceLink
   prksMovePlaceToMergedFile?: typeof import('./src/features/places/open').movePlaceToMergedFile
   prksTakePageOnOpen?: typeof import('./src/features/places/open').takePageOnOpen

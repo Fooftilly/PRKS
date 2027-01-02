@@ -10,6 +10,7 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
+import { filesOfWork } from '../more-files/files'
 import { picturesOfWork } from '../pictures/pages'
 import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
@@ -201,6 +202,7 @@ export async function mountWorkDetail(
     pictures: described.kind === 'pictures' ? picturesOfWork(current) : null,
   })
   shells.set(ctx, shell)
+  filesOfWork(current)
 
   const attach = () => {
     if (!isCurrent()) return

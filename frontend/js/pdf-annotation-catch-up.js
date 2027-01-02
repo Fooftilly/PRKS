@@ -12,6 +12,7 @@ import {
     prksBeginAnnotationMaterializationGate,
     prksBeginMaterializationHandoff,
     prksEndAnnotationMaterializationGate,
+    prksSnapshotDocument,
     prksViewerShowsSnapshotDocument,
     prksWaitOutAnnotationMaterialization,
 } from '/js/pdf-managed-write.js';
@@ -68,7 +69,7 @@ export function createPdfAnnotationCatchUp(deps) {
             ? runtime.annotationCache.items
             : [];
         return typeof window.prksEffectiveWorkAnnotations === 'function'
-            ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
+            ? window.prksEffectiveWorkAnnotations(ackItems, String(workId), window.prksPdfAssetOf(runtime))
             : ackItems;
     }
 
@@ -186,6 +187,9 @@ export function createPdfAnnotationCatchUp(deps) {
             .catch(function () { return null; });
         // A server read may have landed meanwhile.
         if (!stillLive() || runtime.annotationBaseReady || !isSnapshotShape(snapBody)) return false;
+        // The set of the main file before this one.
+        const asset = window.prksPdfAssetOf({ filePath: snapBody.file_path });
+        if (asset && asset !== window.prksPdfAssetOf(runtime)) return false;
         if (blockEdits) runtime._annotationCatchUpBlocksMutation = true;
         return applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
     }
@@ -290,7 +294,7 @@ export function createPdfAnnotationCatchUp(deps) {
             if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
             let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime) || !viewerShowsAnnotationDocument();
             // The document may be replaced while the request waits.
-            const source = adoptBlocked ? '' : runtime.annotationDocument.source_sha256;
+            const shown = adoptBlocked ? null : prksSnapshotDocument(runtime.annotationDocument);
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -326,7 +330,7 @@ export function createPdfAnnotationCatchUp(deps) {
                             {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ viewer_annotations: viewerItems, source_sha256: source }),
+                                body: JSON.stringify({ viewer_annotations: viewerItems, ...shown }),
                                 signal: controller.signal,
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }
@@ -508,7 +512,7 @@ export function createPdfAnnotationCatchUp(deps) {
             if (!stillLive()) return;
             if (snapBody && typeof window.prksPdfAnnotationSnapshotPredatesRuntime === 'function' &&
                 window.prksPdfAnnotationSnapshotPredatesRuntime(
-                    runtime, snapBody.canonical_annotation_set_revision)) {
+                    runtime, snapBody.canonical_annotation_set_revision, snapBody, snapFence)) {
                 // Read before an ACK this page already applied: read again.
                 // Markup stays read-only until a newer snapshot is projected,
                 // through failed reads too.

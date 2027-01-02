@@ -37,6 +37,8 @@ const props = defineProps<{
   place?: SourcePlace | null
   /** What the search found in the subtitles: the first one that it holds is shown. */
   found?: readonly string[] | null
+  /** It stands beside the main file of its source: its times and pictures are not those of the source. */
+  further?: boolean
 }>()
 
 const { assetId, recording } = props.sound
@@ -204,10 +206,10 @@ onBeforeUnmount(() => {
         </template>
       </div>
       <div v-if="!recording.left_out" class="work-video-file__row" data-prks-edit>
-        <PrksButton size="sm" icon="clock" data-sound-insert @click="insertTime">{{ t('sound.insertTime', { time: clock(time) }) }}</PrksButton>
-        <PrksButton size="sm" icon="image" data-video-picture :disabled="!connected || !!problem || onlySound" @click="insertPicture">{{ t('video.insertPicture') }}</PrksButton>
+        <PrksButton v-if="!further" size="sm" icon="clock" data-sound-insert @click="insertTime">{{ t('sound.insertTime', { time: clock(time) }) }}</PrksButton>
+        <PrksButton v-if="!further" size="sm" icon="image" data-video-picture :disabled="!connected || !!problem || onlySound" @click="insertPicture">{{ t('video.insertPicture') }}</PrksButton>
         <PrksButton size="sm" icon="map-pin" data-sound-mark @click="marks?.add()">{{ t('sound.addMark') }}</PrksButton>
-        <PrksButton size="sm" variant="ghost" data-video-cover :busy="busy" :disabled="!connected || !!problem || onlySound" @click="useAsCover">{{ t('video.cover') }}</PrksButton>
+        <PrksButton v-if="!further" size="sm" variant="ghost" data-video-cover :busy="busy" :disabled="!connected || !!problem || onlySound" @click="useAsCover">{{ t('video.cover') }}</PrksButton>
       </div>
       <p v-if="pictureProblem" class="prks-status prks-status--danger" role="alert">{{ pictureProblem() }}</p>
       <p class="work-video-file__facts">{{ facts }}</p>
