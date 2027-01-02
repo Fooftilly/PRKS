@@ -21,7 +21,7 @@ describe('research markdown', () => {
 
     expect(html).toContain('<strong>Fixture</strong>')
     expect(document.body.children.length).toBe(before)
-    expect(document.querySelector('.EasyMDEContainer, .CodeMirror')).toBeNull()
+    expect(document.querySelector('.note-editor')).toBeNull()
   })
 
   it('shows the translated empty sentence with the classic renderer loaded', () => {

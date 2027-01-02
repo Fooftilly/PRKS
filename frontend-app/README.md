@@ -79,7 +79,7 @@ npm run build-storybook   # catalog only; gitignored storybook-static/
 | Labeled in-page action | `PrksButton` | `PrksLinkButton`, `PrksIconButton` |
 | Navigation that looks like a button | `PrksLinkButton` (real `<a href>`) | `PrksButton` with a click that `prksNavigate`s; polymorphic button |
 | Square icon chrome (`.prks-icon-btn`) | `PrksIconButton` with a required name | `PrksButton`; do not move folder-tree New folder, folder/group expand-collapse, or playlist rename/cancel here (those stay raw `.prks-btn`) |
-| Ordinary labeled `input` / `select` / `textarea` | `PrksField` (bind `labelledBy`/`describedBy`; no `required` prop). Compact Argument Verdict stays raw in `.prks-arg-row` | Wrapping comboboxes, segmented status, EasyMDE, or search-advanced rows |
+| Ordinary labeled `input` / `select` / `textarea` | `PrksField` (bind `labelledBy`/`describedBy`; no `required` prop). Compact Argument Verdict stays raw in `.prks-arg-row` | Wrapping comboboxes, segmented status, the notes editor, or search-advanced rows |
 | Filters/Legend-style panel trigger | `PrksDisclosureButton` | Fake menus that are really comboboxes |
 | Concept/Position/Argument dense row | `PrksResearchRow` | People portraits, Saved Views action rows, Processing cards, work cards |
 | Loading / fetch error / empty collection | `PrksState` | `innerHTML` of `.prks-state` |
