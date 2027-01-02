@@ -1,5 +1,6 @@
 import { reactive, readonly } from 'vue'
 import { t } from '../../i18n'
+import { finishesFiles, shelfSentence } from './finished'
 import {
   queuedChange, readScope, sameValue, savedOperation, stepAsMade, writeBack,
   type ChangeKind, type ChangeScope, type ChangeStep, type ChangeValue, type Observed, type QueuedOperation,
@@ -39,6 +40,10 @@ const state = reactive({
   open: null as MessageLink | null,
   undoable: false,
   busy: false,
+  /** The user finished files: the message has a picture. */
+  finished: false,
+  /** Better words for the same change can still come. */
+  waits: false,
 })
 export const message = readonly(state)
 
@@ -68,13 +73,15 @@ let kept = 0
 /** Those that the server refused. They leave the queue as an accepted one does. */
 const refused = new Set<string>()
 
-function show(text: string, options: { target?: string; undoable?: boolean; note?: string; open?: MessageLink } = {}): void {
+function show(text: string, options: { target?: string; undoable?: boolean; note?: string; open?: MessageLink; finished?: boolean; waits?: boolean } = {}): void {
   state.shown += 1
   state.text = text
   state.target = options.target ?? ''
   state.undoable = !!options.undoable
   state.note = options.note ?? ''
   state.open = options.open ?? null
+  state.finished = !!options.finished
+  state.waits = !!options.waits
 }
 
 /** What was said while an undo ran, why something was not saved or what was made: it shows with the result of the undo. */
@@ -126,7 +133,21 @@ function offer(change: Undoable): void {
     return
   }
   last = change
-  show(change.text, { target: change.target, undoable: true })
+  if (finishesFiles(change.steps)) void showFinished(change)
+  else show(change.text, { target: change.target, undoable: true })
+}
+
+async function showFinished(change: Undoable): Promise<void> {
+  show(change.text, { target: change.target, undoable: true, finished: true, waits: true })
+  const mine = state.shown
+  const shelf = await shelfSentence(change.steps)
+  // An undo that runs shows its own result.
+  if (state.shown !== mine || state.busy) return
+  if (shelf && state.text) {
+    state.text = shelf
+    state.target = ''
+  }
+  state.waits = false
 }
 
 export function canUndo(): boolean {

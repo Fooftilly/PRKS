@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import { pageHasKeyboard } from '../shortcuts/shortcuts'
+import FinishedBook from './FinishedBook.vue'
 import { canUndo, hideMessage, message, undoLast } from './undo'
 
 const SHOWN_MS = 8_000
@@ -101,11 +102,14 @@ function onClick(event: MouseEvent): void {
 watch(() => message.shown, () => {
   measure()
   restart()
-  const spoken = message.note || (message.undoable
-    ? t('undo.hint', { change: message.text, keys: keys.join(' + ') }) : message.text)
+})
+watch(() => [message.shown, message.waits], () => {
   // Emptied first, so that the same sentence twice is read twice.
   announced.value = ''
   clearTimeout(speaking)
+  if (message.waits || !message.text) return
+  const change = message.finished ? `${t('undo.finished.heading')}. ${message.text}` : message.text
+  const spoken = message.note || (message.undoable ? t('undo.hint', { change, keys: keys.join(' + ') }) : change)
   speaking = setTimeout(() => { announced.value = spoken }, 50)
 })
 watch(() => message.busy, restart)
@@ -136,6 +140,7 @@ onBeforeUnmount(() => {
       v-if="message.text"
       ref="box"
       class="change-message"
+      :class="{ 'is-finished': message.finished }"
       :style="place"
       data-prks-role="change-message"
       @pointerenter="hover(true)"
@@ -144,8 +149,9 @@ onBeforeUnmount(() => {
       @focusout="restart"
       @keydown.esc.stop="onEscape"
     >
-      <PrksIcon v-if="message.undoable" name="check" size="sm" extra-class="change-message__icon" />
-      <span class="change-message__text">{{ parts.before }}<strong v-if="parts.target">{{ parts.target }}</strong>{{ parts.after }}</span>
+      <FinishedBook v-if="message.finished" :key="message.shown" />
+      <PrksIcon v-else-if="message.undoable" name="check" size="sm" extra-class="change-message__icon" />
+      <span class="change-message__text"><strong v-if="message.finished" class="change-message__heading">{{ t('undo.finished.heading') }}</strong>{{ parts.before }}<strong v-if="parts.target">{{ parts.target }}</strong>{{ parts.after }}</span>
       <button
         v-if="message.undoable"
         type="button"
@@ -195,6 +201,9 @@ onBeforeUnmount(() => {
 
 .change-message__text {
   min-height: 24px;
+  box-sizing: border-box;
+  max-height: calc(40dvh - 2 * var(--space-sm) - 2px);
+  overflow-y: auto;
   padding-block: 4px;
   overflow-wrap: anywhere;
 }
@@ -248,6 +257,29 @@ onBeforeUnmount(() => {
 .change-message__keys {
   color: var(--nav-text-tertiary);
   font-weight: var(--weight-normal);
+}
+
+.change-message.is-finished {
+  --nav-focus-ring: var(--accent-text);
+  --nav-text-tertiary: var(--text-secondary);
+  --nav-text-secondary: var(--text-secondary);
+  --nav-border: var(--border);
+  max-width: min(480px, var(--change-width));
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+  gap: var(--space-md);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.change-message__heading {
+  display: block;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+}
+
+@media (max-width: 500px) {
+  .change-message.is-finished { gap: var(--space-sm); padding-inline-start: var(--space-sm); }
+  .is-finished .finished-book { width: 84px; }
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {

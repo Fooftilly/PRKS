@@ -5042,6 +5042,10 @@ export interface MessageParams {
   'undo.change.tagsChanged': never
   'undo.change.tagsRemoved': { count: number }
   'undo.done': { change: string | number }
+  'undo.finished.files': { count: number }
+  'undo.finished.heading': never
+  'undo.finished.one': { title: string | number }
+  'undo.finished.read': { count: number; read: string | number }
   'undo.hint': { change: string | number; keys: string | number }
   'undo.kept': { count: number }
   'undo.unavailable': never

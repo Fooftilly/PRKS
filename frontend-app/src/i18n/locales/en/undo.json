@@ -8,6 +8,14 @@
   "busy": "The change is still being sent. Try Undo again in a moment",
   "atEnd": "The file is back in its playlist, but at the end",
   "unavailable": "Undo is not ready offline for this change. Try again when PRKS is connected",
+  "finished": {
+    "heading": "Finished",
+    "one": "{{title}} is on your shelf.",
+    "files_one": "{{count}} file is on your shelf.",
+    "files_other": "{{count}} files are on your shelf.",
+    "read_one": "{{read}} of {{count}} file is read",
+    "read_other": "{{read}} of {{count}} files are read"
+  },
   "change": {
     "status_one": "{{count}} file is now {{target}}",
     "status_other": "{{count}} files are now {{target}}",

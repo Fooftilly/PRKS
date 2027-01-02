@@ -1066,6 +1066,7 @@ async function prksOfflineDetailFetch(kind, id, path, signal, options) {
 async function prksOfflineBrowseFetch(listKey, domain, path, validate, signal, options) {
     return await prksOfflineListFetch(listKey, path, signal, {
         domain: domain, validate: validate, routeDisplay: !!(options && options.routeDisplay),
+        preferCacheWhenOffline: !!(options && options.preferCacheWhenOffline),
     });
 }
 
@@ -1910,6 +1911,14 @@ async function prksNameArgumentRows(rows, ops) {
     });
 }
 
+/** Every file of the Library as this device shows it, changes that wait included. */
+async function prksWorksWithStatus() {
+    await prksHydratePendingWorkMetadata();
+    return prksEffectiveBrowseRows(
+        prksResolveOfflineWorksBrowse(await prksOfflineWorksBrowseFetch(undefined, { preferCacheWhenOffline: true })), 'works-browse') || [];
+}
+window.prksWorksWithStatus = prksWorksWithStatus;
+
 /** The same for source rows: an unsent citation carries only the ids of its Work and its Passage. */
 async function prksNameArgumentSources(rows, ops) {
     if (!Array.isArray(rows)) return rows;
@@ -1922,9 +1931,7 @@ async function prksNameArgumentSources(rows, ops) {
     if (sources.every(row => !row || row.work_title)) return sources;
     let works = [];
     try {
-        await prksHydratePendingWorkMetadata();
-        works = prksEffectiveBrowseRows(
-            prksResolveOfflineWorksBrowse(await prksOfflineWorksBrowseFetch()), 'works-browse') || [];
+        works = await prksWorksWithStatus();
     } catch (_e) { works = []; }
     return sources.map(row => {
         const known = row && !row.work_title && works.find(work => work && work.id === row.work_id);
