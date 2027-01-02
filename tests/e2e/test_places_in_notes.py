@@ -112,7 +112,7 @@ class PlacesInNotesTests(unittest.TestCase):
         number.press("Enter")
         self.expect_page(12)
         self.write("See")
-        self.page.locator(".CodeMirror textarea").focus()
+        self.page.locator(".cm-content").focus()
         self.page.keyboard.press("Control+End")
         self.page.keyboard.press("Alt+Shift+Enter")
         self.assertEqual(self.note(), f"See [[work:{self.server.ids['work_b']}#page=12|page 12]]")
@@ -134,7 +134,7 @@ class PlacesInNotesTests(unittest.TestCase):
         self.page.locator("[data-prks-video-play]").click()
         said = self.page.frame_locator(".work-video-pane iframe").locator("#said")
         self.write("The arrow")
-        self.page.locator(".CodeMirror textarea").focus()
+        self.page.locator(".cm-content").focus()
         self.page.keyboard.press("Control+End")
         video = self.server.ids["video"]
 
@@ -182,7 +182,7 @@ class PlacesInNotesTests(unittest.TestCase):
         # Two files with places: the user chooses.
         self.page.locator(".prks-tile--main .work-notes-title").click()
         self.page.locator(".prks-tile--main .editor-toolbar .preview").click()
-        self.page.locator(".prks-tile--main .CodeMirror textarea").focus()
+        self.page.locator(".prks-tile--main .cm-content").focus()
         self.page.keyboard.press("Control+End")
         self.page.keyboard.press("Alt+Shift+Enter")
         menu = self.page.get_by_role("group", name="Insert a place from")

@@ -55,7 +55,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # Ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI, barcode-detector, mediabunny, OpenSeadragon).
+  # Ordinary frontend vendor pins (DOMPurify, Lucide, citeproc-js, idb, Swagger UI, barcode-detector, mediabunny, OpenSeadragon).
   - package-ecosystem: "npm"
     directory: "/tools/frontend-vendor"
     schedule:
@@ -64,11 +64,6 @@ updates:
     patterns: ["*"]
     cooldown:
       default-days: 7
-    # PRKS consumes CodeMirror 5 (lib/codemirror.js + hint addons / global
-    # CodeMirror). CM6 is a deliberate migration, not a Dependabot bump.
-    ignore:
-      - dependency-name: "codemirror"
-        update-types: ["version-update:semver-major"]
 
   # Dafny model differential test (fast-check, the Dafny JS runtime's bignumber.js).
   - package-ecosystem: "npm"

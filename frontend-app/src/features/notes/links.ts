@@ -1,12 +1,12 @@
 import { onBeforeUnmount, shallowRef, watch, type ShallowRef } from 'vue'
+import type { NoteText } from '../../note-editor/types'
 
-/** The part of EasyMDE that the page of a Note uses. */
+/** The part of the editor that the page of a Note uses. */
 export interface PaneEditor {
   value(): string
-  readonly codemirror: {
+  readonly codemirror: Pick<NoteText, 'focus'> & {
     on(event: 'change', heard: () => void): void
     off(event: 'change', heard: () => void): void
-    focus(): void
   }
 }
 

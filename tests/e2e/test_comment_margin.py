@@ -372,12 +372,12 @@ class CommentMarginTests(unittest.TestCase):
 
     def test_notes_and_a_comment_being_written_survive_the_switch(self):
         page = self.page
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("Control+End")
         page.keyboard.type(" Not lost.")
         self._comments()
-        self.assertEqual(page.locator(".work-notes-pane .CodeMirror").count(), 1)
-        self.assertFalse(page.locator(".work-notes-pane .CodeMirror").is_visible())
+        self.assertEqual(page.locator(".work-notes-pane .cm-editor").count(), 1)
+        self.assertFalse(page.locator(".work-notes-pane .cm-editor").is_visible())
         # A comment needs no connection.
         self._select(0)
         wait_for_async(
@@ -388,7 +388,7 @@ class CommentMarginTests(unittest.TestCase):
         self._box().get_by_role("textbox").fill("Half a comment")
 
         page.get_by_role("button", name="Notes", exact=True).click()
-        self.assertIn("Not lost.", page.locator(".work-notes-pane .CodeMirror-code").inner_text())
+        self.assertIn("Not lost.", page.locator(".work-notes-pane .cm-content").inner_text())
         over = page.locator('.work-pdf-pane [data-prks-role="pdf-annotation-popup-text"]')
         over.wait_for()
         self.assertEqual(over.input_value(), "Half a comment")
@@ -407,8 +407,8 @@ class CommentMarginTests(unittest.TestCase):
     def test_a_link_to_a_place_in_the_note_shows_the_notes_and_keeps_the_choice(self):
         page = self.page
         lines = "\n\n".join(f"Line {number}" for number in range(80))
-        page.locator(".work-notes-pane .CodeMirror").evaluate(
-            "(box, text) => box.CodeMirror.setValue(text)", f"{lines}\n\nSee [[{WORK_B_TITLE}|the reply]].\n\n{lines}")
+        page.locator(".work-notes-pane .cm-editor").evaluate(
+            "(box, text) => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(text)", f"{lines}\n\nSee [[{WORK_B_TITLE}|the reply]].\n\n{lines}")
         page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
         wait_for_async(
             page, "async () => (await prksDurableOperationsOrNone()).every((op) => op.status === 'acknowledged')",
@@ -418,12 +418,12 @@ class CommentMarginTests(unittest.TestCase):
 
         page.evaluate("(id) => { prksNavigate('#/works/' + id); }", self.server.ids["work_b"])
         page.locator("#right-panel [data-prks-note-mentions] a", has_text=WORK_A_TITLE).click()
-        hit = page.locator(".CodeMirror .notes-find-hit").first
+        hit = page.locator(".cm-editor .notes-find-hit").first
         hit.wait_for(state="visible")
         page.wait_for_function("""() => {
             const box = document.querySelector('.notes-find-hit').getBoundingClientRect();
-            const view = document.querySelector('.work-notes-pane .CodeMirror').getBoundingClientRect();
-            return box.top >= view.top && box.bottom <= view.bottom && document.activeElement.closest('.CodeMirror');
+            const view = document.querySelector('.work-notes-pane .cm-editor').getBoundingClientRect();
+            return box.top >= view.top && box.bottom <= view.bottom && document.activeElement.closest('.cm-editor');
         }""")
         self._ready()
         self.assertTrue(hit.is_visible())
@@ -436,7 +436,7 @@ class CommentMarginTests(unittest.TestCase):
         page.add_init_script("""
             window.noteTops = [];
             const watch = () => {
-                const editor = document.querySelector('.work-notes-editor-wrap .CodeMirror');
+                const editor = document.querySelector('.work-notes-editor-wrap .cm-editor');
                 const top = editor && Math.round(editor.getBoundingClientRect().top);
                 if (top && top !== window.noteTops.at(-1)) window.noteTops.push(top);
                 requestAnimationFrame(watch);

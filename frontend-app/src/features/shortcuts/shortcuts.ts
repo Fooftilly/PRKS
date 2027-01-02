@@ -24,7 +24,7 @@ export function setSingleKeyShortcuts(on: boolean): void {
   }
 }
 
-const TYPING = 'input, textarea, select, .CodeMirror, .EasyMDEContainer, [data-prks-role="pdf-viewer"]'
+const TYPING = 'input, textarea, select, .note-editor, [data-prks-role="pdf-viewer"]'
 
 function keyBelongsElsewhere(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false

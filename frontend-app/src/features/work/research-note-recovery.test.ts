@@ -97,7 +97,7 @@ function mount(tabId = 'tab-1', workId = 'w1'): Ctx {
   return ctx
 }
 
-/** The pane's editor: what the save path reads. Built with the session text, as initEasyMDE is. */
+/** The pane's editor: what the save path reads. Built with the session text, as prksStartNotesEditor is. */
 function attachEditor(ctx: Ctx, workId = 'w1') {
   let text = win.prksResearchNotesTextForWork(workId, server.text, ctx)
   const notes = { workId, editGeneration: 0, editor: { value: (next?: string) => (next === undefined ? text : void (text = next)) } }
