@@ -111,6 +111,29 @@ describe('New File form', () => {
     load.mockRestore()
   })
 
+  it('ends the check of a video after a dropped file that PRKS refuses', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    URL.revokeObjectURL = () => {}
+    let film: HTMLVideoElement | null = null
+    const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) { film = this as HTMLVideoElement })
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    startNewFileWithFiles([new File([Uint8Array.of(0, 0, 0, 24), 'ftypisom', new Uint8Array(12)], 'walk.mp4', { type: 'video/mp4' })], '')
+    open()
+    await vi.waitFor(() => expect(film).not.toBeNull())
+    const said = vi.fn()
+    vi.stubGlobal('prksAlertMessage', said)
+    const refused = new File(['RIFF', new Uint8Array(4), 'AVI LIST'], 'old.avi', { type: 'video/x-msvideo' })
+    byId('upload-selected-file').dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { files: [refused] } }))
+    await vi.waitFor(() => expect(said).toHaveBeenCalledOnce())
+    film!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(byId('upload-selected-file').textContent).toContain('walk.mp4')
+    expect([byId<HTMLButtonElement>('save-work-btn').disabled, Boolean(document.querySelector('[data-prks-film-tries]'))]).toEqual([false, false])
+    expect(uploadProcessingItem).toHaveBeenCalledOnce()
+    src.mockRestore()
+    load.mockRestore()
+  })
+
   it.each([
     ['work-date', 'work-date-error'],
     ['work-video-published-date', 'work-video-published-date-error'],
