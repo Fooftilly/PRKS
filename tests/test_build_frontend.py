@@ -147,6 +147,23 @@ class IncrementalBuildTests(unittest.TestCase):
         self.repo.build(clean=True)
         self.assertEqual((self.repo.root / build_frontend.STAMP).read_bytes(), first)
 
+    def test_files_of_a_package_that_an_island_dropped_are_deleted(self) -> None:
+        self.repo.build()
+        stamp_path = self.repo.root / build_frontend.STAMP
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        self.repo.write("frontend/vendor/retired/lib/a.js", "old")
+        self.repo.write("frontend/vendor/retired/mine.js", "not from the build")
+        self.repo.write("outside.js", "not in the frontend")
+        stamp["islands"]["two"]["files"].update({
+            "frontend/vendor/retired/lib/a.js": "x", "frontend/vendor/gone/b.js": "x", "frontend/../outside.js": "x"})
+        stamp_path.write_text(json.dumps(stamp), encoding="utf-8")
+        self.repo.write("tools/two/package-lock.json", '{"v": 2}')
+        self.repo.version["two"] = "2"
+        self.assertEqual(self.repo.build(), ["two"])
+        self.assertFalse((self.repo.root / "frontend/vendor/retired/lib").exists())
+        self.assertTrue((self.repo.root / "frontend/vendor/retired/mine.js").exists())
+        self.assertTrue((self.repo.root / "outside.js").exists())
+
     def test_an_input_change_rebuilds_only_its_island(self) -> None:
         self.repo.build()
         self.repo.write("tools/two/package-lock.json", '{"v": 2}')
@@ -367,6 +384,18 @@ class TrackedFileGuardTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(_git(self.repo.root, "status", "--porcelain"), "")
 
+    def test_a_dropped_output_that_git_no_longer_ignores_is_deleted_without_an_error(self) -> None:
+        self.assertEqual(self._main()[0], 0)
+        self.repo.write("frontend/retired/a.js", "old")
+        self.repo.write("frontend/retired/mine.js", "not from the build")
+        stamp_path = self.repo.root / build_frontend.STAMP
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        stamp["islands"]["two"]["files"]["frontend/retired/a.js"] = "x"
+        stamp_path.write_text(json.dumps(stamp), encoding="utf-8")
+        rc, out = self._main()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(_git(self.repo.root, "status", "--porcelain", "-uall"), "?? frontend/retired/mine.js\n")
+
     def test_build_that_writes_a_tracked_file_fails(self) -> None:
         def touch_source(root: Path, island, npm: str) -> None:
             self.repo._build(root, island, npm)
@@ -494,7 +523,7 @@ class SourceControlBoundaryTests(unittest.TestCase):
         self.assertEqual(
             {rel for rel in owned if rel.startswith("frontend/vendor/")},
             {f"frontend/vendor/{name}" for name in (
-                "dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
+                "dompurify", "katex", "lucide", "citeproc", "idb", "swagger-ui",
                 "barcode-detector",
                 "mediabunny", "openseadragon",
                 "cytoscape", "prks-pdf-viewer",

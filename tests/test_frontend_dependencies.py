@@ -16,8 +16,6 @@ _VENDOR = _FRONTEND / "vendor"
 _DEP_CDN_MARKERS = (
     "fonts.googleapis.com",
     "fonts.gstatic.com",
-    "cdn.jsdelivr.net/npm/easymde",
-    "cdn.jsdelivr.net/npm/codemirror",
     "cdn.jsdelivr.net/npm/lucide",
     "cdn.jsdelivr.net/npm/@embedpdf/snippet",
 )
@@ -65,29 +63,6 @@ class FrontendDependencyTests(unittest.TestCase):
         self.assertIn("/vendor/inter/InterVariable.woff2", css)
         self.assertNotIn("fetched:", version.lower())
 
-    def test_easymde_vendor_pin(self):
-        want = _frontend_vendor_pins()["easymde"]
-        js = _VENDOR / "easymde" / "easymde.min.js"
-        css = _VENDOR / "easymde" / "easymde.min.css"
-        version = _read(_VENDOR / "easymde" / "VERSION")
-        self.assertTrue(js.is_file())
-        self.assertTrue(css.is_file())
-        self.assertIn(want, version)
-        self.assertGreater(js.stat().st_size, 10000)
-        self.assertNotIn("fetched:", version.lower())
-
-    def test_codemirror_vendor_pin(self):
-        want = _frontend_vendor_pins()["codemirror"]
-        lib = _VENDOR / "codemirror" / "codemirror.js"
-        hint = _VENDOR / "codemirror" / "show-hint.js"
-        hint_css = _VENDOR / "codemirror" / "show-hint.css"
-        version = _read(_VENDOR / "codemirror" / "VERSION")
-        self.assertTrue(lib.is_file())
-        self.assertTrue(hint.is_file())
-        self.assertTrue(hint_css.is_file())
-        self.assertIn(want, version)
-        self.assertNotIn("fetched:", version.lower())
-
     def test_lucide_vendor_pin(self):
         want = _frontend_vendor_pins()["lucide"]
         js = _VENDOR / "lucide" / "lucide.min.js"
@@ -119,8 +94,6 @@ class FrontendDependencyTests(unittest.TestCase):
         names = {d["name"] for d in manifest["dependencies"]}
         for name in (
             "dompurify",
-            "easymde",
-            "codemirror",
             "lucide",
             "cytoscape",
             "inter",
@@ -142,9 +115,6 @@ class FrontendDependencyTests(unittest.TestCase):
     def test_index_loads_local_deps_in_order(self):
         html = _read(_INDEX)
         inter = html.find('href="/vendor/inter/inter.css"')
-        cm = html.find('src="/vendor/codemirror/codemirror.js"')
-        hint = html.find('src="/vendor/codemirror/show-hint.js"')
-        easy = html.find('src="/vendor/easymde/easymde.min.js"')
         purify = html.find('src="/vendor/dompurify/purify.min.js"')
         sanitize = html.find('src="/js/markdown-sanitize.js"')
         lucide = html.find('src="/vendor/lucide/lucide.min.js"')
@@ -153,9 +123,6 @@ class FrontendDependencyTests(unittest.TestCase):
         graph = html.find('src="/js/components/research-graph.js"')
         for label, pos in (
             ("inter", inter),
-            ("codemirror", cm),
-            ("show-hint", hint),
-            ("easymde", easy),
             ("purify", purify),
             ("sanitize", sanitize),
             ("lucide", lucide),
@@ -164,10 +131,7 @@ class FrontendDependencyTests(unittest.TestCase):
             ("research-graph", graph),
         ):
             self.assertNotEqual(pos, -1, label)
-        self.assertLess(inter, cm)
-        self.assertLess(cm, hint)
-        self.assertLess(hint, easy)
-        self.assertLess(easy, purify)
+        self.assertLess(inter, purify)
         self.assertLess(purify, sanitize)
         self.assertLess(lucide, icons)
         self.assertLess(cy, graph)

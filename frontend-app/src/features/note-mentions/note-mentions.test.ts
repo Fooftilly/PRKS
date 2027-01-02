@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteMentions } from '../../api/generated/openapi'
 import { prksQueryClient } from '../../query/client'
-import type { NoteEditor } from '../work/note-find'
+import type { NoteEditor } from '../../note-editor/types'
 import { placeOf } from './jump'
 import NoteMentionsSection from './NoteMentionsSection.vue'
 import { countNoteMentions, noteMentionsChanged } from './records'
@@ -67,8 +67,7 @@ describe('the place of a link in a note', () => {
   function editor(text: string) {
     const cm = {
       getValue: () => text, posFromIndex: (offset: number) => ({ line: 0, ch: offset }), markText: vi.fn(() => ({ clear: vi.fn() })),
-      setCursor: vi.fn(), charCoords: () => ({ top: 0, bottom: 0 }), getScrollInfo: () => ({ clientHeight: 0 }),
-      scrollTo: vi.fn(), focus: vi.fn(), refresh: vi.fn(), on: vi.fn(), off: vi.fn(),
+      setCursor: vi.fn(), center: vi.fn(), focus: vi.fn(), on: vi.fn(), off: vi.fn(),
     }
     return { cm, editor: { codemirror: cm, isPreviewActive: () => false, togglePreview: vi.fn() } as unknown as NoteEditor }
   }
@@ -102,7 +101,7 @@ describe('the place of a link in a note', () => {
 
 describe('the place of each opened note', () => {
   const frame = () => new Promise((done) => requestAnimationFrame(done))
-  const preview = { codemirror: { refresh: vi.fn() }, isPreviewActive: () => true } as unknown as NoteEditor
+  const preview = { codemirror: {}, isPreviewActive: () => true } as unknown as NoteEditor
 
   function opened(...hrefs: string[]) {
     const workspace = document.body.appendChild(document.createElement('div'))

@@ -412,24 +412,23 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.evaluate("id => void prksNavigate('#/works/' + id)", server.ids["work_a"])
         page.wait_for_function("() => prksGetFocusedTabContext()?.getResource('workNotes')?.editor?.codemirror")
-        # The editor also names keys for its own typing help, and "Ctrl+Alt+1", which CodeMirror does not read.
-        bound = page.evaluate("""() => Object.keys(
-            prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
-        ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
+        bound = page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.keys")
         page.evaluate("() => openModal('shortcuts-modal')")
         group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In notes"))
         group.wait_for()
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
         )
-        # A Mac shows symbols; CodeMirror has names.
+        # A Mac shows symbols; the editor has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
-        for sign, name in (("→", "Right"), ("←", "Left"), ("↓", "Down"), ("↑", "Up")):
+        for sign, name in (("→", "ArrowRight"), ("←", "ArrowLeft"), ("↓", "ArrowDown"), ("↑", "ArrowUp")):
             listed = [keys.replace(sign, name) for keys in listed]
         # The browser owns the paste.
         listed = [keys for keys in listed if not keys.endswith("-V")]
         # Find and Replace belong to the pane.
         listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H", "Cmd-F", "Cmd-Alt-F")]
+        mod = "Cmd" if any(keys.startswith("Cmd-") for keys in listed) else "Ctrl"
+        bound = [re.sub(r"-([a-z])$", lambda key: "-" + key[1].upper(), keys.replace("Mod", mod)) for keys in bound]
         self.assertEqual(sorted(listed), sorted(bound))
 
     def test_prompts_give_focus_back_to_their_button(self):
@@ -658,8 +657,8 @@ class ResearchNoteConceptGraphTests(_BrowserE2E):
         server, page, collector = self._start_app()
         work_id = server.ids["work_a"]
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
-        page.locator(".CodeMirror").click()
+        page.wait_for_selector(".cm-editor")
+        page.locator(".cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(NOTES)
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for()
@@ -668,7 +667,7 @@ class ResearchNoteConceptGraphTests(_BrowserE2E):
             """() => fetch('/api/concepts').then(r => r.json()).then(rows =>
                 Array.isArray(rows) && rows.some(c => c && String(c.name || '').indexOf('Culture Industry') !== -1))""",
         )
-        page.locator(".EasyMDEContainer button.preview").click()
+        page.locator(".note-editor button.preview").click()
         preview = page.locator(".editor-preview, .editor-preview-active").first
         preview.wait_for(state="visible")
         self.assertTrue(preview.locator("h1", has_text="E2E Research Note").count() >= 1)
@@ -717,19 +716,19 @@ class ResearchNoteConceptGraphTests(_BrowserE2E):
         ]
         self.assertEqual(len(mention), 1, topo["edges"])
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         saved = page.evaluate("() => { const ed = %s; return ed && ed.value && ed.value(); }" % _FOCUSED_WORK_NOTES)
         self.assertIn("[[concept:Culture Industry]]", saved)
-        # NOTES carries an `<img onerror>` probe. EasyMDE and DOMPurify parse
+        # NOTES carries an `<img onerror>` probe. DOMPurify parses
         # the rendered HTML in a DOMParser document, which shares the page's
         # CSP, so Chromium up to 158 reports the probe's handler as refused
         # (#1305); Chromium 159 (Playwright 1.65) no longer reports handlers in
         # that inert document. Either way the refusal is the policy working,
         # and the probe never reaches the page (no img[onerror] in the preview,
         # asserted above). Any other console error still fails the test.
-        # Only the two parsers' reports count (the classic head bundle carries
-        # both in the packaged build); a refusal from anywhere else still fails.
-        parsers = ("/vendor/dompurify/purify.min.js)", "/vendor/easymde/easymde.min.js)",
+        # Only the parser's reports count (the classic head bundle carries
+        # it in the packaged build); a refusal from anywhere else still fails.
+        parsers = ("/vendor/dompurify/purify.min.js)",
                    "/js/prks-classic-head.bundle.js)")
         refused = [entry for entry in collector.console_errors
                    if entry.startswith("Executing inline event handler violates")
@@ -4700,7 +4699,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         # The 280 px notes column beside the PDF, as on a wide stacked desktop.
-        page.wait_for_selector(".work-workspace--side .CodeMirror")
+        page.wait_for_selector(".work-workspace--side .cm-editor")
         page.wait_for_selector("[data-prks-role='work-notes-focus']")
         return page
 
@@ -4708,7 +4707,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               cm.setValue('# Shore\\nLow tide here\\n## Pools\\nHigh tide later');
               cm.setCursor({ line: 0, ch: 0 });
             }"""
@@ -4721,15 +4720,15 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         status = "[data-notes-find] [role='status']"
         field.fill("TIDE")
         page.wait_for_function("s => document.querySelector(s)?.textContent === '1 of 2'", arg=status)
-        self.assertEqual(page.locator(".CodeMirror .notes-find-hit").inner_text(), "tide")
+        self.assertEqual(page.locator(".cm-editor .notes-find-hit").inner_text(), "tide")
         field.press("Enter")
         page.wait_for_function("s => document.querySelector(s)?.textContent === '2 of 2'", arg=status)
         page.locator("[data-notes-find] [data-go-to-match]").click()
         page.wait_for_selector("[data-notes-find]", state="detached")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()")
         self.assertEqual(
             page.evaluate(
-                "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; const at = cm.getCursor(); return [at.line, at.ch, cm.getSelection()]; }"
+                "() => { const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror; const at = cm.getCursor(); return [at.line, at.ch, cm.getSelection()]; }"
             ),
             [3, 9, ""],
         )
@@ -4740,14 +4739,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-notes-find-open]:focus")
         opener.click()
         field.fill("tide")
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
 
     def test_a_paste_keeps_the_format_and_one_undo_takes_it_back(self):
         page = self._open_notes()
-        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        value = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue()"
         page.evaluate("""() => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue('See this page');
             cm.focus();
             cm.setSelection({ line: 0, ch: 9 }, { line: 0, ch: 13 });
@@ -4761,13 +4760,13 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         }"""
         page.evaluate(copy, {"text": "https://example.org/tides", "html": ""})
         page.keyboard.press("Control+v")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('tides')")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue().includes('tides')")
         self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
 
         html = "<h2>Tide</h2><p>A <b>bold</b> <a href='https://example.org/'>link</a></p><ul><li>one</li><li>two</li></ul>"
         page.evaluate(copy, {"text": "Tide\n\nA bold link\n\none\ntwo", "html": html})
         page.keyboard.press("Control+v")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue().includes('two')")
         self.assertEqual(
             page.evaluate(value),
             "See this [page](https://example.org/tides)\n\n## Tide\n\nA **bold** [link](https://example.org/)\n\n- one\n- two",
@@ -4776,7 +4775,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
 
         page.keyboard.press("Control+Shift+V")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue().includes('two')")
         self.assertTrue(page.evaluate(value).endswith("Tide\n\nA bold link\n\none\ntwo"))
 
         page.evaluate(copy, {"text": "bold", "html": "<b>bold</b>"})
@@ -4787,24 +4786,24 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             ("a `code` b", 0, 8, "a `code`**bold** b"),
         ):
             page.evaluate("""([note, line, ch]) => {
-                const cm = document.querySelector('.CodeMirror').CodeMirror;
+                const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
                 cm.setValue(note);
-                cm.setCursor(line, ch);
+                cm.setCursor({ line: line, ch: ch });
             }""", [note, line, ch])
             page.keyboard.press("Control+v")
-            page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('bold')")
+            page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue().includes('bold')")
             self.assertEqual(page.evaluate(value), pasted)
 
     def test_a_pasted_picture_is_saved_shown_and_opened_large(self):
         from playwright.sync_api import expect
 
         page = self._open_notes()
-        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        value = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue()"
         page.evaluate("""() => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue('Before after');
             cm.focus();
-            cm.setCursor(0, 7);
+            cm.setCursor({ line: 0, ch: 7 });
         }""")
         paste = """async ({ width, height, type, name }) => {
             const canvas = new OffscreenCanvas(width, height);
@@ -4816,7 +4815,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             const drawn = await canvas.convertToBlob({ type: 'image/png' });
             const clipboardData = new DataTransfer();
             clipboardData.items.add(new File([type === 'image/png' ? drawn : 'x'], name, { type }));
-            document.querySelector('.CodeMirror textarea').dispatchEvent(
+            document.querySelector('.cm-content').dispatchEvent(
                 new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
         }"""
         page.evaluate(paste, {"width": 5000, "height": 5000, "type": "image/png", "name": "image.png"})
@@ -4829,7 +4828,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         with_picture = page.evaluate(value)
         page.keyboard.press("Control+z")
         self.assertEqual(page.evaluate(value), "Before typed after")
-        page.keyboard.press("Control+Shift+z")
+        page.keyboard.press("Control+Shift+Z")
         self.assertEqual(page.evaluate(value), with_picture)
 
         page.evaluate(paste, {"width": 9, "height": 9, "type": "image/heic", "name": "IMG_1.heic"})
@@ -4868,13 +4867,13 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         text = "Škola\n" + "\n".join("Line %d" % n for n in range(600)) + "\nskola, Skola and skola"
         page.evaluate("""text => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(text);
             cm.focus();
             cm.setSelection({ line: 601, ch: 0 }, { line: 601, ch: 5 });
         }""", text)
-        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
-        focused = "() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"
+        value = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue()"
+        focused = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()"
         status = page.locator("[data-notes-find] [role='status']")
         page.keyboard.press("ControlOrMeta+f")
         field = page.locator("[data-notes-find-query]")
@@ -4887,7 +4886,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             key: 'f', code: 'KeyF', keyCode: 70, ctrlKey: true, bubbles: true, cancelable: true }))"""))
         page.keyboard.press("Escape")
         page.wait_for_function(focused)
-        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getSelection()"), "skola")
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getSelection()"), "skola")
 
         page.keyboard.press("Meta+Alt+f" if sys.platform == "darwin" else "Control+h")
         page.locator("[data-notes-replace]:focus").wait_for()
@@ -4903,12 +4902,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertTrue(page.evaluate(value).startswith("school\n"))
         self.assertEqual(status.text_content(), "1 of 1")
         page.keyboard.press("Escape")
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
         self.assertEqual(page.evaluate(value), text)
 
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('intro\\n# Old name\\ntext')")
-        page.locator(".CodeMirror").click()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue('intro\\n# Old name\\ntext')")
+        page.locator(".cm-editor").click()
         page.keyboard.press("Meta+Alt+f" if sys.platform == "darwin" else "Control+h")
         page.locator("[data-notes-find-query]").fill("# Old")
         page.locator("[data-notes-replace]").fill("# New")
@@ -4921,17 +4920,17 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         section = " ".join(["word"] * 3000)
         page.evaluate("""text => {
-            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(text);
             cm.setCursor({ line: 6, ch: 0 });
         }""", "\n\n".join("## Part %d\n\n%s\n\n```\n# Sample %d\n```" % (n, section, n) for n in range(15)))
         opener = page.locator(".prks-notes-outline")
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor(6 + 8 * 12, 0)")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setCursor({ line: 6 + 8 * 12, ch: 0 })")
         opener.evaluate("el => el.click()")
         page.wait_for_function("() => document.activeElement.matches('[data-note-outline] [aria-current]')")
         self.assertIn("Part 12", page.locator("[data-note-outline] [aria-current]").inner_text())
         page.keyboard.press("Escape")
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor(6, 0)")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setCursor({ line: 6, ch: 0 })")
         took = page.evaluate("""async () => {
             const start = performance.now();
             document.querySelector('.prks-notes-outline').click();
@@ -4945,8 +4944,8 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertTrue(page.locator("[data-note-outline] [aria-current]").evaluate("el => el === document.activeElement"))
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
-        line = page.evaluate("() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.getLine(cm.getCursor().line); }")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()")
+        line = page.evaluate("() => { const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror; return cm.getLine(cm.getCursor().line); }")
         self.assertEqual(line, "## Part 1")
 
         page.locator(".editor-toolbar button.preview").click()
@@ -4957,7 +4956,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertLess(abs(heading.bounding_box()["y"] - page.locator(".editor-preview-active").bounding_box()["y"]), 40)
 
         # An underlined heading and equal titles do not move the target.
-        page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(
             'Extra\\n=====\\n\\n## **Same**\\n\\nfirst\\n\\n## **Same**\\n\\nsecond')""")
         opener.evaluate("el => el.click()")
         rows.nth(1).click()
@@ -4965,7 +4964,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => document.activeElement.nextElementSibling.textContent"), "second")
 
         # The text of a footnote is shown at the end.
-        page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(
             'Text[^a]\\n\\n[^a]: ## Footnote\\n\\n## Main\\n\\nmain text')""")
         opener.evaluate("el => el.click()")
         rows.nth(0).click()
@@ -4973,7 +4972,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "Main")
 
         # A note without headings: Escape still closes, and the focus goes to a tool that is visible.
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('text')")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue('text')")
         opener.evaluate("el => el.click()")
         page.locator("[data-notes-find]:focus").wait_for()
         page.keyboard.press("Escape")
@@ -4982,14 +4981,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
     def test_tab_leaves_the_editor_and_arrows_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"
-        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", note)
+        page.evaluate("text => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(text)", note)
         status = page.locator(".work-notes-pane [data-prks-role='editor-status']")
         page.wait_for_function("() => /saved/i.test(document.querySelector('.work-notes-pane [data-prks-role=editor-status]').textContent)")
         saved = status.text_content()
         toolbar = page.locator(".work-notes-editor-wrap .editor-toolbar")
         toolbar.locator("button.bold").focus()
-        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
-        focused = "() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"
+        value = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue()"
+        focused = "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()"
 
         page.keyboard.press("Tab")
         page.wait_for_function(focused)
@@ -5004,29 +5003,29 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
         page.keyboard.press("Tab")
         page.wait_for_function(focused)
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor({ line: 1, ch: 4 })")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setCursor({ line: 1, ch: 4 })")
         page.keyboard.press(LEVEL_KEYS + "ArrowRight")
         self.assertRegex(page.evaluate(value), r"^- first\n\s+- second$")
         preview = toolbar.locator("button.preview")
         preview.click()
         page.wait_for_selector(".editor-preview-active li li")
         preview.click()
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.focus()")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.focus()")
         page.keyboard.press(LEVEL_KEYS + "ArrowLeft")
         self.assertEqual(page.evaluate(value), note)
 
     def test_headings_lists_quotes_and_tables_look_like_what_they_are(self):
         page = self._open_notes()
-        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", "\n\n".join((
+        page.evaluate("text => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(text)", "\n\n".join((
             "# One", "## Two", "### Three", "Text", "- a\n  - b", "1. c", "> quote", "```\ncode\n```",
             "| x | y |\n| --- | --- |\n| 1 | 2 |",
         )))
         size = "selector => Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)"
-        one, two, three = (page.evaluate(size, f".CodeMirror .cm-header-{level}") for level in (1, 2, 3))
+        one, two, three = (page.evaluate(size, f".cm-editor .cm-header-{level}") for level in (1, 2, 3))
         self.assertGreater(24, one)
         self.assertGreater(one, two)
         self.assertGreater(two, three)
-        self.assertEqual(three, page.evaluate(size, ".CodeMirror pre"))
+        self.assertEqual(three, page.evaluate(size, ".cm-editor .cm-line"))
 
         page.locator(".editor-toolbar button.preview").click()
         page.wait_for_selector(".editor-preview-active table")
@@ -5087,9 +5086,9 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               cm.setValue('Shore');
-              cm.setCursor(0, 0);
+              cm.setCursor({ line: 0, ch: 0 });
             }"""
         )
         more = page.locator(".prks-notes-more")
@@ -5104,8 +5103,8 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector(".editor-toolbar > button[tabindex='0']")
         more.press("Enter")
         page.locator(".work-notes-more-tools").get_by_role("button", name="Heading", exact=True).click()
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue() === '# Shore'")
-        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue() === '# Shore'")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.hasFocus()")
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
@@ -5119,14 +5118,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 120 }, (_, i) => 'Line ' + (i + 1) + ' ' + words).join('\\n'));
               cm.setCursor({ line: 79, ch: 0 });
-              cm.scrollTo(null, cm.heightAtLine(77, 'local'));
+              cm.showTopLine({ line: 77, fraction: 0 });
             }"""
         )
-        top = "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.lineAtHeight(cm.getScrollInfo().top, 'local'); }"
+        top = "() => { const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror; return cm.topLine().line; }"
         self.assertEqual(page.evaluate(top), 77)
         toggle = page.locator("[data-prks-role='work-notes-focus']")
         toggle.click()
@@ -5140,11 +5139,11 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         start = page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
               cm.focus();
-              cm.execCommand('goDocEnd');
+              cm.setCursor({ line: 9, ch: cm.getLine(9).length });
               return cm.getScrollInfo().top;
             }"""
         )
@@ -5152,10 +5151,10 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         toggle = page.locator("[data-prks-role='work-notes-focus']")
         toggle.click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
-        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), 0)
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getScrollInfo().top"), 0)
         toggle.click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
-        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getScrollInfo().top"), start)
 
     def test_restoring_the_split_keeps_an_edit_in_a_later_paragraph_in_view(self):
         page = self._open_notes()
@@ -5164,20 +5163,18 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
-              cm.scrollTo(null, 0);
+              document.querySelector('.cm-scroller').scrollTop = 0;
               cm.focus();
               cm.setCursor({ line: 7, ch: 20 });
               cm.replaceSelection('new text ');
             }"""
         )
         caret_in_view = """() => {
-          const cm = document.querySelector('.CodeMirror').CodeMirror;
-          const { top, clientHeight } = cm.getScrollInfo();
-          const caret = cm.cursorCoords(null, 'local');
-          return caret.top >= top && caret.bottom <= top + clientHeight;
+          const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+          return cm.caretInView();
         }"""
         self.assertTrue(page.evaluate(caret_in_view))
         toggle.click()
@@ -5188,11 +5185,11 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         start = page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
               cm.setCursor({ line: 0, ch: 0 });
-              cm.scrollTo(null, cm.heightAtLine(6, 'local'));
+              cm.showTopLine({ line: 6, fraction: 0 });
               return cm.getScrollInfo().top;
             }"""
         )
@@ -5202,13 +5199,13 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
         toggle.click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
-        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getScrollInfo().top"), start)
 
     def test_a_round_trip_keeps_the_markdown_preview_passage(self):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
@@ -5236,7 +5233,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const long = 'wrapped research note text '.repeat(10);
               cm.setValue(Array.from({ length: 64 }, (_, i) => '- Item ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
             }"""
@@ -5264,7 +5261,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const short = Array.from({ length: 40 }, (_, i) => '- Sibling ' + (i + 1));
               cm.setValue(['- Opening ' + 'wrapped research note text '.repeat(17), '  - Child bullet', ...short].join('\\n'));
             }"""
@@ -5285,7 +5282,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const long = 'wrapped research note text '.repeat(11);
               cm.setValue(Array.from({ length: 78 }, (_, i) => 'Line ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
             }"""
@@ -5328,7 +5325,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """(repeat) => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const rows = Array.from({ length: 120 }, (_, i) => '| ' + (i + 1) + ' | ' +
                 (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(repeat) : 'short') + ' |');
               cm.setValue(['| Page | Note |', '| --- | --- |', ...rows].join('\\n'));
@@ -5378,7 +5375,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
               cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
@@ -5394,12 +5391,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         preview.wait_for(state="detached")
         page.evaluate(
             """() => {
-              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'inserted research note text '.repeat(14);
               const added = Array.from({ length: 40 }, (_, i) => 'Inserted ' + (i + 1) + ' ' + words).join('\\n\\n');
               cm.replaceRange(added + '\\n\\n', { line: 0, ch: 0 });
               cm.setCursor({ line: 0, ch: 0 });
-              cm.scrollTo(null, 0);
+              document.querySelector('.cm-scroller').scrollTop = 0;
             }"""
         )
         button.click()
@@ -5420,7 +5417,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
     def test_following_a_pdf_link_from_notes_only_shows_the_pdf(self):
         page = self._open_notes()
-        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('Draft [[pdf:ann-1]]')")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue('Draft [[pdf:ann-1]]')")
         self._notes_only(page)
         page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
         link = page.locator(".editor-preview-active a.wiki-link-pdf-ann")
@@ -5435,7 +5432,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         link.click()
         self._assert_pdf_shown(page)
         self.assertEqual(page.evaluate("() => window.__jumped"), ["ann-1", 2])
-        self.assertIn("[[pdf:ann-1]]", page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()"))
+        self.assertIn("[[pdf:ann-1]]", page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getValue()"))
 
     def test_find_from_a_focused_tile_in_notes_only_shows_the_pdf(self):
         page = self._open_notes()
@@ -5533,12 +5530,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.set_viewport_size(viewport)
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-editor").tap()
         page.evaluate("""height => {
-            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
             cm.focus();
-            cm.setCursor(cm.lineCount() - 1, 4);
+            cm.setCursor({ line: cm.lineCount() - 1, ch: 4 });
             const v = window.visualViewport;
             Object.defineProperty(v, 'height', {value: height, configurable: true});
             v.dispatchEvent(new Event('resize'));
@@ -5548,12 +5545,10 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
     def _wait_caret_above_the_keyboard(self, page, visible_height):
         page.wait_for_function("""height => {
-            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
-            const caret = cm.cursorCoords(null, 'window');
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
-            const shown = cm.getWrapperElement().getBoundingClientRect();
-            return toolbar.bottom <= height && caret.top >= shown.top
-                && caret.bottom <= Math.min(shown.bottom, toolbar.top);
+            const shown = document.querySelector('.work-notes-pane .cm-scroller').getBoundingClientRect();
+            return toolbar.bottom <= height && shown.bottom <= toolbar.top && cm.caretInView();
         }""", arg=visible_height)
 
     def test_the_end_of_a_long_note_stays_above_the_keyboard_toolbar(self):
@@ -5603,14 +5598,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.set_viewport_size({"width": 390, "height": 844})
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-editor").wait_for()
         page.evaluate("""() => {
-            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             const lines = Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1));
             lines[0] = '# Survey';
             lines[119] = 'Kelp forest';
             cm.setValue(lines.join('\\n'));
-            cm.setCursor(0, 0);
+            cm.setCursor({ line: 0, ch: 0 });
         }""")
         page.locator("[data-notes-find-open]").tap()
         page.wait_for_selector("[data-notes-find] [data-note-outline]:focus")
@@ -5619,8 +5614,8 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         # The keyboard opens for the field, after Find.
         self._set_visible_height(page, 420)
         match_shown = """() => {
-            const hit = document.querySelector('.work-notes-editor-wrap .CodeMirror .notes-find-hit');
-            const shown = document.querySelector('.work-notes-editor-wrap .CodeMirror-scroll').getBoundingClientRect();
+            const hit = document.querySelector('.work-notes-editor-wrap .cm-editor .notes-find-hit');
+            const shown = document.querySelector('.work-notes-editor-wrap .cm-scroller').getBoundingClientRect();
             if (!hit) return false;
             const box = hit.getBoundingClientRect();
             return box.top >= shown.top && box.bottom <= shown.bottom;
@@ -5636,19 +5631,21 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.set_viewport_size({"width": 390, "height": 844})
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-editor").wait_for()
         page.evaluate("""() => {
-            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
-            cm.setCursor(0, 0);
+            cm.setCursor({ line: 0, ch: 0 });
         }""")
         scroll_top = """() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
-            resolve(document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getScrollInfo().top))))"""
+            resolve(prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getScrollInfo().top))))"""
         toggle = page.locator("[data-notes-find-open]")
         for close in ("Escape", "Close"):
             with self.subTest(close=close):
-                page.evaluate("""() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.scrollTo(null, 1000)""")
-                self.assertEqual(page.evaluate(scroll_top), 1000)
+                page.evaluate("""() => document.querySelector('.cm-scroller').scrollTop = 1000""")
+                # Coming lines get their real height, which can move the text a little.
+                start = page.evaluate(scroll_top)
+                self.assertAlmostEqual(start, 1000, delta=20)
                 toggle.tap()
                 field = page.locator("[data-notes-find] input")
                 field.tap()
@@ -5658,9 +5655,9 @@ class ResearchNotesLayoutTests(_BrowserE2E):
                 else:
                     toggle.tap()
                 page.locator("[data-notes-find]").wait_for(state="detached")
-                self.assertEqual(page.evaluate(scroll_top), 1000)
+                self.assertAlmostEqual(page.evaluate(scroll_top), start, delta=2)
                 self._set_visible_height(page, 380)
-                self.assertEqual(page.evaluate(scroll_top), 1000)
+                self.assertAlmostEqual(page.evaluate(scroll_top), start, delta=2)
 
     def _set_visible_height(self, page, height):
         page.evaluate("""height => {
@@ -11409,7 +11406,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         work_b = server.ids["work_b"]
 
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.evaluate(
             """(id) => window.prksNavigate('#/works/' + id, { target: 'new-tab', activate: false })""",
             arg=work_b,
@@ -11429,7 +11426,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.wait_for_function("id => location.hash.indexOf('/works/' + id) !== -1", arg=work_b)
         page.locator(".prks-workspace-tab").nth(0).locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("id => location.hash.indexOf('/works/' + id) !== -1", arg=work_a)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.wait_for_function(
             """(text) => {
                 const ctx = window.prksGetFocusedTabContext();
@@ -12028,14 +12025,14 @@ class WorkspaceTabsTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         person_id = server.ids["person"]
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.evaluate(
             """(pid) => window.prksNavigate('#/people/' + pid, { target: 'new-tab', activate: false })""",
             arg=person_id,
         )
         page.wait_for_function("() => document.querySelectorAll('.prks-workspace-tab').length === 2")
         unique = "FAST-SWITCH-NOTE-%s" % int(time.time() * 1000)
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(unique)
         page.locator('[data-prks-role="editor-status"]', has_text="Drafting").wait_for()
@@ -12045,7 +12042,7 @@ class WorkspaceTabsTests(_BrowserE2E):
             page.locator(".prks-workspace-tab").nth(1).locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
         page.locator(".prks-workspace-tab").nth(0).locator(".prks-workspace-tab__activate").click()
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.wait_for_function(
             """(text) => {
                 const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
@@ -12061,7 +12058,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         person_id = server.ids["person"]
         work_a = server.ids["work_a"]
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.evaluate(
             """(pid) => window.prksNavigate('#/people/' + pid, { target: 'new-tab', activate: false })""",
             arg=person_id,
@@ -12079,7 +12076,7 @@ class WorkspaceTabsTests(_BrowserE2E):
 
         page.on("request", on_request)
         unique = "DEBOUNCE-SAVE-NOTE-%s" % int(time.time() * 1000)
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(unique)
         page.locator('[data-prks-role="editor-status"]', has_text="Drafting").wait_for()
@@ -13157,7 +13154,7 @@ def _open_work_work_split(page, server):
     _wait_pdf_tab(page, ids["mainTabId"])
     _wait_pdf_tab(page, ids["secondaryTabId"])
     page.wait_for_selector(".prks-splitter")
-    page.wait_for_function("() => document.querySelectorAll('.CodeMirror').length === 2")
+    page.wait_for_function("() => document.querySelectorAll('.cm-editor').length === 2")
     return work_a, work_b, ids
 
 
@@ -14848,10 +14845,10 @@ class WorkspaceTilingTests(_BrowserE2E):
 
         unique_a = "TILE-NOTE-A-%s" % int(time.time() * 1000)
         unique_b = "TILE-NOTE-B-%s" % int(time.time() * 1000)
-        page.locator(".prks-tile--main .CodeMirror").click()
+        page.locator(".prks-tile--main .cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(unique_a)
-        page.locator(".prks-tile--secondary .CodeMirror").click()
+        page.locator(".prks-tile--secondary .cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(unique_b)
         page.wait_for_function(
@@ -16782,8 +16779,8 @@ class WorkspaceTilingTests(_BrowserE2E):
             """(id) => window.prksNavigate('#/works/' + id, { target: 'tile' })""",
             arg=work_b,
         )
-        page.wait_for_function("() => document.querySelectorAll('.CodeMirror').length === 2")
-        page.locator(".prks-tile--main .CodeMirror").click()
+        page.wait_for_function("() => document.querySelectorAll('.cm-editor').length === 2")
+        page.locator(".prks-tile--main .cm-editor").click()
         page.keyboard.insert_text("STATUS-A")
         page.wait_for_function(
             """() => !!document.querySelector('.prks-workspace-tab.is-main .prks-workspace-tab__status--drafting')"""
@@ -18447,9 +18444,9 @@ class WorkspacePersistenceTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         work_a = server.ids["work_a"]
         _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         unique = "WS-PERSIST-NOTES-%s" % int(time.time() * 1000)
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(unique)
         page.locator('[data-prks-role="editor-status"]', has_text="All changes saved").wait_for(timeout=15000)
@@ -18462,7 +18459,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         )
         self.assertNotIn(unique, stored)
         _reload_workspace(page)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         page.wait_for_function(
             """(text) => {
                 const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
@@ -21217,7 +21214,7 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
             chosen: root.getAttribute('data-theme'),
             chrome: document.querySelector('meta[name="theme-color"]').content,
             page: color('body'),
-            note: color('.CodeMirror'),
+            note: color('.note-editor__text'),
             route: location.hash,
             tabs: document.querySelectorAll('.prks-workspace-tab').length,
         };
@@ -21230,7 +21227,7 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.wait_for_function("() => { const f = document.getElementById('meta-title'); return f && !f.disabled; }")
         page.fill("#meta-title", "Not saved yet")
-        page.locator(".CodeMirror").first.wait_for()
+        page.locator(".cm-editor").first.wait_for()
         page.evaluate("() => { window.e2eSamePage = true; }")
         light = page.evaluate(self._THEME)
         _open_settings(page)

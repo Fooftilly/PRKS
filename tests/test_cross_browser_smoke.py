@@ -73,7 +73,7 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         failures = (
             ("[data-prks-folder-library-view]", "folders"),
             (".work-detail", "work_detail"),
-            (".CodeMirror", "notes_editor"),
+            (".cm-editor", "notes_editor"),
             ("button.settings-btn", "settings_focus"),
         )
         for failed_selector, expected_stage in failures:

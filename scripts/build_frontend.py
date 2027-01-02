@@ -87,7 +87,7 @@ ISLANDS = (
         "tools/frontend-vendor",
         tuple(
             f"frontend/vendor/{name}"
-            for name in ("dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
+            for name in ("dompurify", "katex", "lucide", "citeproc", "idb", "swagger-ui",
                          "barcode-detector", "mediabunny", "openseadragon")
         ),
     ),
@@ -245,6 +245,21 @@ def remove_outputs(root: Path, rels: tuple[str, ...]) -> None:
             path.unlink()
 
 
+def remove_former_outputs(root: Path, record: object) -> None:
+    """Delete what the last build of an island wrote, by its record in the stamp."""
+    files = record.get("files") if isinstance(record, dict) else None
+    frontend = (root / "frontend").resolve()
+    for rel in files if isinstance(files, dict) else ():
+        path = root / rel
+        if not path.resolve().is_relative_to(frontend):
+            continue
+        path.unlink(missing_ok=True)
+        folder = path.parent
+        while folder.resolve() != frontend and folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+            folder = folder.parent
+
+
 def run_island_build(root: Path, island: Island, npm: str) -> None:
     prefix = str(root / island.directory)
     install = [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", prefix]
@@ -260,6 +275,16 @@ def node_version(node: str) -> str:
     return subprocess.run(  # nosec B603 - fixed argv
         [node, "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
+
+
+def recorded_outputs(root: Path) -> set[str]:
+    """Every file that the islands wrote in the last build, by the stamp."""
+    islands = (read_stamp(root) or {}).get("islands")
+    records = islands.values() if isinstance(islands, dict) else ()
+    return {
+        rel for record in records if isinstance(record, dict) and isinstance(record.get("files"), dict)
+        for rel in record["files"]
+    }
 
 
 def _git_status(root: Path) -> dict[str, str | None] | None:
@@ -353,6 +378,8 @@ def build(root: Path, islands: tuple[Island, ...], npm: str, node: str, *, clean
         if current:
             print(f"up to date: {island.name}", flush=True)
             continue
+        # The artifact gate refuses files of a package that the island no longer brings.
+        remove_former_outputs(root, record)
         # A failed build leaves the island out of the stamp, so a check fails.
         records.pop(island.name, None)
         stamp["final"] = {}
@@ -423,11 +450,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         islands = tuple(island for island in ISLANDS if not args.island or island.name in args.island)
         before = _git_status(root)
+        former = recorded_outputs(root)
         built = build(root, islands, npm, node, clean=args.clean)
         after = _git_status(root)
         changed = sorted(
             rel for rel in (before or {}).keys() | (after or {}).keys()
             if (before or {}).get(rel, "") != (after or {}).get(rel, "")
+            # An output that the sources dropped is no longer ignored when its file is deleted.
+            and not (rel in former and rel not in (after or {}) and not (root / rel).exists())
         )
         if changed:
             print("The build changed files that Git tracks or does not ignore:", file=sys.stderr)
