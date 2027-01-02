@@ -3,6 +3,7 @@ import {
   ChangeSet, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension,
 } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { liveText, refreshLive, type ShowPiece, type Span } from './live'
 import { codeBlockAt, codeSpanAt, formatsAt, isHeadingAt, isLinkAt, marksOf } from './syntax'
 import type {
   CodeBlock, LineWidget, Mark, MarkedFormat, NoteFormat, NoteText, NoteTextEvent, Position, TopLine,
@@ -44,6 +45,12 @@ const markField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 })
 
+/** A found place is shown with its marks, as it can stand in them. */
+function markedPlaces(state: EditorState): Span[] {
+  const places: Span[] = []
+  for (const at = state.field(markField).iter(); at.value; at.next()) if (at.from < at.to) places.push({ from: at.from, to: at.to })
+  return places
+}
 
 const MEASURES = 3
 
@@ -59,6 +66,7 @@ export class EditorText implements NoteText {
   private locked = false
   private covered = false
   private readonly direction = new Compartment()
+  private readonly live = new Compartment()
   private way: 'ltr' | 'rtl' = 'ltr'
   private readonly heard: Record<NoteTextEvent, Set<() => void>> = {
     change: new Set(), focus: new Set(), cursorActivity: new Set(),
@@ -73,6 +81,7 @@ export class EditorText implements NoteText {
     this.past.of(history()),
     this.readOnly.of([]),
     this.direction.of([]),
+    this.live.of([]),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         this.generation += 1
@@ -272,6 +281,15 @@ export class EditorText implements NoteText {
   setCovered(on: boolean): void {
     this.covered = on
     this.lockKeys()
+  }
+
+  /** Shows the text formatted, with `show` for its links and pictures, or as it is written. */
+  setLive(show: ShowPiece | null): void {
+    this.view.dispatch({ effects: this.live.reconfigure(show ? liveText(show, markedPlaces) : []) })
+  }
+
+  refreshNames(): void {
+    refreshLive(this.view)
   }
 
   private lockKeys(): void {

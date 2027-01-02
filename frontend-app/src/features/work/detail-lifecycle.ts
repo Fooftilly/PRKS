@@ -142,7 +142,7 @@ export async function mountWorkDetail(
   if (!isCurrent()) return false
   /* Research Notes setup runs after awaits and a deferred timer. Capture the
    * owner ticket when this mount begins so a cold park, route change, or
-   * replaced owner rejects the late EasyMDE. */
+   * replaced owner rejects the late editor. */
   const notesTicket = typeof ctx.resourceTicket === 'function' ? ctx.resourceTicket(generation) : null
   const requestedId = String(request?.workId || (work && work.id) || '')
 

@@ -45,7 +45,7 @@ it('paints an open preview again when another reader already brought the new Con
   wrap.innerHTML = '<div class="editor-preview-active">[[concept:Care]]</div>'
   const work = { id: 'W1', research_refs: { concepts: [{ id: 'C1', name: 'Care' }] } }
   const ctx = { getEntity: () => work, getResource: () => null, query: () => wrap }
-  const notes = { editor: { value: () => '[[concept:Care]]', previewHtml: () => '<a>Care</a>' } }
+  const notes = { editor: { value: () => '[[concept:Care]]', refreshNames: () => undefined, previewHtml: () => '<a>Care</a>' } }
   await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
   expect(wrap.querySelector('a')?.textContent).toBe('Care')
   expect(read).not.toHaveBeenCalled()
