@@ -125,7 +125,7 @@ _RECORD_CLAIMS = """
                 log.push({ kind: 'status', family, text, owner, shown, state });
             });
     }
-    // Editor edits mutate the CodeMirror DOM too, so a body change alone rescans.
+    // Editor edits mutate the editor's DOM too, so a body change alone rescans.
     new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
     const subscribe = setInterval(() => {
         if (!window.prksSync || typeof window.prksSync.subscribe !== 'function') return;
@@ -223,7 +223,7 @@ class _JourneyPage(unittest.TestCase):
 
     def open_work(self, page, work_id):
         page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", work_id)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         _wait_pdf_viewer(page)
         page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
 
@@ -304,7 +304,7 @@ class ResearchJourneyTests(_JourneyPage):
         work_id = imported.get_attribute("href").rsplit("/", 1)[-1]
         imported.click()
         page.wait_for_function("id => decodeURIComponent(location.hash) === '#/works/' + id", arg=work_id)
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         _wait_pdf_viewer(page)
         page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
 
@@ -365,13 +365,13 @@ class ResearchJourneyTests(_JourneyPage):
         _wait_pdf_annotation_ops_drained(page, work_id)
 
         # A Research Note that links the annotation, through the [[pdf: completion.
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.type("Notes on %s. " % NOTE_WORD)
         page.keyboard.type("[[pdf:")
-        hint = page.locator(".CodeMirror-hints .CodeMirror-hint").first
+        hint = page.locator(".cm-tooltip-autocomplete [role=option]").first
         hint.wait_for(timeout=8000)
         hint.click()
-        page.wait_for_function("() => !document.querySelector('.CodeMirror-hints')")
+        page.wait_for_function("() => !document.querySelector('.cm-tooltip-autocomplete')")
         note = page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()")
         self.assertIn("[[pdf:%s" % ann_id, note)
         page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
@@ -578,7 +578,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
         # The next tab resends the same operation; the server's ledger answers it once.
         tab = context.new_page()
         tab.goto(server.origin + "/#/works/" + work_id, wait_until="domcontentloaded")
-        tab.wait_for_selector(".CodeMirror")
+        tab.wait_for_selector(".cm-editor")
         wait_for_async(tab, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
                        timeout=30000, message="the interrupted save was never settled")
         self.assertEqual(tab.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"), note)
@@ -616,7 +616,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
         server, page, context, work_id, ann_id = self.start_on_work()
         other = context.new_page()
         other.goto(page.url, wait_until="domcontentloaded")
-        other.wait_for_selector(".CodeMirror")
+        other.wait_for_selector(".cm-editor")
         # The writing tab never gets the sync lock, so only the other tab can send its row.
         page.evaluate("""() => {
             const locks = navigator.locks;
@@ -662,7 +662,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
         server, page, context, work_id, ann_id = self.start_on_work()
         other = context.new_page()
         other.goto(page.url, wait_until="domcontentloaded")
-        other.wait_for_selector(".CodeMirror")
+        other.wait_for_selector(".cm-editor")
         other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         # A tab that hears of the newer note takes it, so this one must not hear of it.
         other.route("**/notes-state", lambda route: route.abort())
@@ -698,9 +698,9 @@ class ResearchNoteReadingTests(_JourneyPage):
         title = server.ids["work_b_title"]
         self.open_work(page, work_id)
         self.write_note(page, "")
-        page.locator(".CodeMirror").click()
+        page.locator(".cm-editor").click()
         page.keyboard.type("Compare [[" + title[:8].lower())
-        page.locator(".CodeMirror-hints .CodeMirror-hint", has_text=title).click()
+        page.locator(".cm-tooltip-autocomplete [role=option]", has_text=title).click()
         note = page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()")
         self.assertEqual(note.strip(), "Compare [[work:%s|%s]]" % (target, title))
         page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
@@ -734,7 +734,7 @@ class ResearchNoteReadingTests(_JourneyPage):
         self.assertEqual(corner, (255, 255, 255))
         # The page is the reader's again.
         self.assertEqual(page.locator(".work-print").count(), 0)
-        self.assertTrue(page.locator(".CodeMirror").is_visible())
+        self.assertTrue(page.locator(".cm-editor").is_visible())
 
     def test_paper_gets_the_note_before_its_editor_started(self):
         server, page, _context = self.start()
@@ -747,14 +747,14 @@ class ResearchNoteReadingTests(_JourneyPage):
         page.reload(wait_until="domcontentloaded")
         page.locator(".work-detail").wait_for()
         text = self.printed(page)[1]
-        self.assertEqual(page.locator(".CodeMirror").count(), 0)
+        self.assertEqual(page.locator(".cm-editor").count(), 0)
         self.assertIn("Kept on the server.", text)
 
     def test_paper_gets_only_the_focused_one_of_three_panes(self):
         server, page, _context = self.start()
         page.set_viewport_size({"width": 1700, "height": 900})
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
-        page.wait_for_selector(".CodeMirror")
+        page.wait_for_selector(".cm-editor")
         for number, target in enumerate(("#/people/" + server.ids["person"], "#/folders/" + server.ids["folder"]), 1):
             page.evaluate("h => { prksNavigate(h, { target: 'tile' }); }", target)
             page.wait_for_function("n => document.querySelectorAll('.prks-workspace-canvas .prks-tile').length === n",

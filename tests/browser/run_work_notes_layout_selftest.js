@@ -143,29 +143,15 @@ ctxB.query = function (sel) {
     return ctxB.root.querySelector(sel);
 };
 
-let refreshA = 0;
-let refreshB = 0;
 ctxA.registerResource(ctxA.resourceTicket(), {
     kind: 'workNotes',
-    value: { editor: {
-        codemirror: {
-            refresh: function () {
-                refreshA += 1;
-            },
-        },
-    } },
+    value: { editor: {} },
     suspendable: true,
     dispose: function () {},
 });
 ctxB.registerResource(ctxB.resourceTicket(), {
     kind: 'workNotes',
-    value: { editor: {
-        codemirror: {
-            refresh: function () {
-                refreshB += 1;
-            },
-        },
-    } },
+    value: { editor: {} },
     suspendable: true,
     dispose: function () {},
 });
@@ -310,8 +296,6 @@ testNotesToolbarNavigation();
 sandbox.prksReapplyWorkNotesSplitLayout(ctxA);
 assert('A workspace side width set', !!wsA._vars['--work-notes-width']);
 assert('B workspace untouched', !wsB._vars['--work-notes-width'] && !wsB._vars['--work-notes-height']);
-assertEq('A editor refreshed', refreshA >= 1, true);
-assertEq('B editor not refreshed', refreshB, 0);
 assertEq('no document.querySelector', bannedQuery, 0);
 assert('A uses stacked-wide side class', wsA._classes.has('work-workspace--side'));
 
@@ -448,7 +432,7 @@ function installDurableSave(pending) {
     };
 }
 
-/* A test editor resource that reads save state from its session, as initEasyMDE's does. */
+/* A test editor resource that reads save state from its session, as prksStartNotesEditor's does. */
 function withSession(fields, ctx) {
     const session = function () { return ctx.ui.workResearchNoteSession; };
     const view = function () { return sandbox.prksNoteSave.noteSaveView(session()); };

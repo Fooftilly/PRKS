@@ -56,7 +56,7 @@ class WorkLayoutTests(unittest.TestCase):
         self.panel = page.locator("#right-panel")
         self.button = page.get_by_role("button", name="Details panel")
         self.layouts = page.get_by_role("group", name="Layout of the file")
-        self.editor = page.locator(".work-notes-pane .CodeMirror")
+        self.editor = page.locator(".work-notes-pane .cm-editor")
         self.open("work_a", WORK_A_TITLE)
         return page
 
@@ -147,7 +147,7 @@ class WorkLayoutTests(unittest.TestCase):
         number.fill("2")
         number.press("Enter")
         expect(number).to_have_value("2")
-        page.evaluate(f"() => {{ const cm = ({_NOTE_EDITOR})(); cm.focus(); cm.setCursor(0, 7); }}")
+        page.evaluate(f"() => {{ const cm = ({_NOTE_EDITOR})(); cm.focus(); cm.setCursor({{ line: 0, ch: 7 }}); }}")
         page.keyboard.type("new ")
         page.keyboard.press("F8")
         self.expect_layout("Read")

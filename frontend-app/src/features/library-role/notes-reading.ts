@@ -1,7 +1,7 @@
 import { t } from '../../i18n'
 
 interface NotesEditor {
-  readonly codemirror: { setOption(name: string, value: unknown): void }
+  readonly codemirror: { setReadOnly(on: boolean): void }
   value(): string
   isPreviewActive(): boolean
   togglePreview(): void
@@ -62,7 +62,7 @@ export function applyNotesRole(ctx: unknown): void {
   const reader = window.prksLibraryReadOnly?.() === true
   const reading = reader || lockedSessions.has(notes)
   if (!reading && !readingSessions.has(notes)) return
-  editor.codemirror.setOption('readOnly', reading)
+  editor.codemirror.setReadOnly(reading)
   // Twice draws an open preview again, now without boxes to tick.
   const again = reading && editor.isPreviewActive()
   if (again || editor.isPreviewActive() !== reading) editor.togglePreview()

@@ -28,7 +28,7 @@ beforeEach(() => {
     'prksBuildWikiWorkMap', 'prksBuildWikiAutocompleteWorkList', 'prksBuildWikiPersonMap',
     'prksBuildWikiAutocompletePersonList', 'prksBuildWikiAutocompleteNoteList',
   ]) vi.stubGlobal(name, (rows: unknown) => rows)
-  vi.stubGlobal('initEasyMDE', initEditor)
+  vi.stubGlobal('prksStartNotesEditor', initEditor)
 })
 afterEach(() => {
   vi.useRealTimers()

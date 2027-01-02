@@ -750,7 +750,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         def fail(route):
             route.fulfill(status=500, content_type='application/json', body='{"error":"rejected"}')
         page.route('**/api/sync/operations', fail)
-        page.locator('.work-notes-editor-wrap .CodeMirror').first.click()
+        page.locator('.work-notes-editor-wrap .cm-editor').first.click()
         page.keyboard.press('Control+A')
         page.keyboard.insert_text('Failed research note')
         page.evaluate("""() => {

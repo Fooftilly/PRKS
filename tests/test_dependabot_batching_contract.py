@@ -60,9 +60,6 @@ class DependabotWeeklyBatchTests(unittest.TestCase):
         self.assertIn(
             "@embedpdf/*", ignored_majors(self.entries[("npm", "/tools/pdf-viewer")])
         )
-        self.assertIn(
-            "codemirror", ignored_majors(self.entries[("npm", "/tools/frontend-vendor")])
-        )
         # typescript-eslint and openapi-typescript do not support TS 6+ yet.
         for directory in ("/frontend-app", "/tools/pdf-viewer"):
             self.assertIn("typescript", ignored_majors(self.entries[("npm", directory)]))
