@@ -9,7 +9,7 @@ FRONTEND_JS = ROOT / "frontend" / "js"
 
 STATE_OF_ONE_TAB = re.compile(
     r"window\.(?:currentWork|currentFolder|currentPerson|currentPersonGroup"
-    r"|currentPlaylist|currentPdfViewer|workNotesEasyMDE|saveNotesTimeout"
+    r"|currentPlaylist|currentPdfViewer|saveNotesTimeout"
     r"|annotationSyncInterval|__prks(?:RouteGen|RouteAbortController"
     r"|LastResolvedHash|RouteSidebar|WorkAnnotationSyncState"
     r"|PdfAnnotationEditorState|WikiTitleMap|WikiWorkList"

@@ -461,7 +461,7 @@ body {
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], [data-prks-role="research-text-save"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
+        .live, .source, .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
         .prks-task-list, .prks-outdent, .prks-indent),
     .work-notes-more-tools > button:not(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen),
     .prks-notes-more:not(:has(+ .work-notes-more-tools > button:is(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen)))
@@ -17321,6 +17321,12 @@ a.prks-project-link__title:focus-visible {
     z-index: var(--z-overlay);
 }
 
+/* The full-screen editor stands above the PDF beside it. */
+.document-view--work .work-workspace .work-notes-pane:has(.note-editor__text--fullscreen) {
+    position: relative;
+    z-index: var(--z-overlay);
+}
+
 /* Fit the active editor above the keyboard while keeping the PDF mounted. */
 .document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-notes-keyboard] {
     position: fixed;
@@ -17563,7 +17569,7 @@ a.prks-project-link__title:focus-visible {
     unicode-bidi: plaintext;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
     background: var(--surface-muted);
     font-size: 0.92em;
 }
@@ -17615,7 +17621,7 @@ a.prks-project-link__title:focus-visible {
     text-decoration: line-through;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) mark {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) mark {
     padding-inline: 0.1em;
     background: var(--note-mark);
     color: inherit;
@@ -17639,18 +17645,18 @@ a.prks-project-link__title:focus-visible {
     cursor: pointer;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--block {
+:is(.research-md, .note-live, .work-notes-editor-wrap .editor-preview) .note-math--block {
     display: block;
     max-width: 100%;
     overflow: auto hidden;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--error {
+:is(.research-md, .note-live, .work-notes-editor-wrap .editor-preview) .note-math--error {
     color: var(--text-danger);
     font-family: var(--font-family-mono);
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) code {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) code {
     padding: 1px 4px;
 }
 
@@ -17685,20 +17691,20 @@ a.prks-project-link__title:focus-visible {
     background: var(--surface-muted);
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) img {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) img {
     max-width: 100%;
 }
 
-:is(.research-md, .work-notes-editor-wrap .editor-preview) img[role="button"] {
+:is(.research-md, .note-live__piece, .work-notes-editor-wrap .editor-preview) img[role="button"] {
     cursor: zoom-in;
 }
 
-/* The look a reader chose for the preview (`NotesLookMenu.vue`). Paper keeps the default. */
-.work-notes-pane[data-notes-font="serif"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
+/* The look a reader chose for the preview and Live (`NotesLookMenu.vue`). Paper keeps the default. */
+.work-notes-pane[data-notes-font="serif"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side, .note-live .cm-scroller) {
     font-family: var(--font-family-serif);
 }
 
-.work-notes-pane[data-notes-font="mono"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
+.work-notes-pane[data-notes-font="mono"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side, .note-live .cm-scroller) {
     font-family: var(--font-family-mono);
 }
 
@@ -17710,7 +17716,7 @@ a.prks-project-link__title:focus-visible {
     --notes-scale: 1.2;
 }
 
-.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
+.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side, .note-live) {
     font-size: calc(0.95rem * var(--notes-scale));
 }
 
@@ -17731,8 +17737,16 @@ a.prks-project-link__title:focus-visible {
     padding-inline: max(10px, calc((100% - 56ch) / 2));
 }
 
+.work-notes-pane[data-notes-width="text"] .note-live .cm-content {
+    padding-inline: max(0px, calc((100% - 56ch) / 2));
+}
+
 .work-notes-pane[data-notes-width="text"][data-notes-font="mono"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     padding-inline: max(10px, calc((100% - 72ch) / 2));
+}
+
+.work-notes-pane[data-notes-width="text"][data-notes-font="mono"] .note-live .cm-content {
+    padding-inline: max(0px, calc((100% - 72ch) / 2));
 }
 
 .note-editor .note-editor__text .cm-header-1 {
@@ -17743,7 +17757,156 @@ a.prks-project-link__title:focus-visible {
     font-size: 1.0625rem;
 }
 
+/* The modes of the editor are one group at the start of its toolbar. */
+.document-view--work .work-notes-editor-wrap .editor-toolbar button:is(.live, .source, .preview) {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-inline-start-width: 0;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar button.live {
+    border-inline-start-width: 1px;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar button:is(.live, .source, .preview).active {
+    background: var(--surface-selected);
+}
+
+/* Live: the note formatted while it is written (`frontend-app/src/note-editor/live.ts`). */
+.note-editor .note-live {
+    line-height: 1.55;
+}
+
+.note-editor .note-live :is([class*="note-live__heading-"], .cm-header) {
+    font-size: calc(var(--text-lg) * var(--notes-scale, 1));
+    font-weight: var(--weight-semibold);
+    line-height: 1.3;
+}
+
+.note-editor .note-live :is(.note-live__heading-1, .cm-header-1) {
+    font-size: calc(var(--text-2xl) * var(--notes-scale, 1));
+}
+
+.note-editor .note-live :is(.note-live__heading-2, .cm-header-2) {
+    font-size: calc(var(--text-xl) * var(--notes-scale, 1));
+}
+
+/* The line of signs under a heading takes the room of a line of text. */
+.note-editor .note-live .note-live__underline .cm-header {
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.note-live .cm-line.note-live__quote {
+    padding-inline-start: var(--space-md);
+    border-inline-start: 3px solid var(--border-strong);
+}
+
+.note-editor .note-live .cm-quote {
+    font-style: normal;
+}
+
+.note-editor .note-live .cm-comment {
+    font-family: monospace;
+    font-size: 0.92em;
+}
+
+/* The editor itself stands on `--surface-muted` in the dark theme. */
+.note-live .note-live__code,
+.note-editor .note-live .cm-comment {
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.note-editor .note-live .note-live__code .cm-comment {
+    background: none;
+}
+
+.note-live .cm-marked {
+    padding-inline: 0.1em;
+    background: var(--note-mark);
+    color: inherit;
+}
+
+.note-live .cm-line[class*="note-live__item-"] {
+    --note-step: 1.6em;
+    --note-sign: var(--note-step);
+    --note-room: calc((var(--note-depth) - 1) * var(--note-step) + var(--note-sign));
+    padding-inline-start: calc(var(--note-room) + 4px);
+}
+
+.note-live .note-live__item-1 { --note-depth: 1; }
+.note-live .note-live__item-2 { --note-depth: 2; }
+.note-live .note-live__item-3 { --note-depth: 3; }
+.note-live .note-live__item-4 { --note-depth: 4; }
+.note-live .note-live__item-5 { --note-depth: 5; }
+.note-live .note-live__item-6 { --note-depth: 6; }
+
+.note-live .cm-line.note-live__todo { --note-sign: 2.4em; }
+.note-live .cm-line.note-live__todo--numbered { --note-sign: 4em; }
+.work-notes-pane[data-notes-font="serif"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 1.9em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 2.5em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line.note-live__todo { --note-sign: 3.7em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line.note-live__todo--numbered { --note-sign: 6.1em; }
+
+/* The sign stands before the words, so a written mark in its place moves nothing. */
+.note-live__mark {
+    display: inline-block;
+    min-width: var(--note-sign);
+    margin-inline-start: calc(-1 * var(--note-sign));
+    color: var(--text-secondary);
+}
+
+.note-live__mark--written {
+    min-width: var(--note-room);
+    margin-inline-start: calc(-1 * var(--note-room));
+    white-space: pre;
+}
+
+.note-live__task .note-task__box {
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0;
+    vertical-align: -0.12em;
+    accent-color: var(--accent);
+}
+
+.note-live__task .note-task__box:not(:disabled) {
+    cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+    .note-live .note-live__task .note-task__box:not(:disabled) {
+        width: 1.5em;
+        height: 1.5em;
+        min-width: 24px;
+        min-height: 24px;
+    }
+}
+
+.note-live .note-task__text--done {
+    color: var(--text-secondary);
+    text-decoration: line-through;
+}
+
+.note-live__rule {
+    display: inline-block;
+    width: 100%;
+    border-top: 1px solid var(--border-strong);
+    vertical-align: middle;
+}
+
+/* Else a wide formula makes the whole text as wide as itself. */
+.note-live .cm-content {
+    min-width: 0;
+}
+
+.note-live__piece img {
+    height: auto;
+    vertical-align: bottom;
+}
+
 /* Wiki links in the preview */
+.note-live .wiki-link-internal,
 .editor-preview-side .wiki-link-internal,
 .editor-preview .wiki-link-internal {
     color: var(--accent-text);
@@ -17752,11 +17915,13 @@ a.prks-project-link__title:focus-visible {
     font-weight: 500;
 }
 
+.note-live .wiki-link-internal:hover,
 .editor-preview-side .wiki-link-internal:hover,
 .editor-preview .wiki-link-internal:hover {
     text-decoration-thickness: 2px;
 }
 
+.note-live .wiki-link-unresolved,
 .editor-preview-side .wiki-link-unresolved,
 .editor-preview .wiki-link-unresolved {
     color: var(--text-danger);
@@ -17764,7 +17929,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* A page or a moment of a file ([[work:W-…#page=12|page 12]]) */
-:is(.editor-preview, .editor-preview-side) .prks-place {
+:is(.editor-preview, .editor-preview-side, .note-live) .prks-place {
     padding: 0 0.35em;
     border-radius: var(--radius-sm);
     background: var(--accent-soft);
@@ -17773,7 +17938,7 @@ a.prks-project-link__title:focus-visible {
     box-decoration-break: clone;
 }
 
-:is(.editor-preview, .editor-preview-side) .prks-place:hover {
+:is(.editor-preview, .editor-preview-side, .note-live) .prks-place:hover {
     text-decoration: underline;
 }
 
@@ -17813,6 +17978,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* PDF annotation links from research notes ([[pdf:…]]) */
+.note-live .wiki-link-pdf-ann,
 .editor-preview-side .wiki-link-pdf-ann,
 .editor-preview .wiki-link-pdf-ann,
 :is(.research-md, .prks-project-text) .wiki-link-pdf-ann {
@@ -17822,6 +17988,7 @@ a.prks-project-link__title:focus-visible {
     border-bottom: 1px dashed currentColor;
 }
 
+.note-live .wiki-link-pdf-ann:hover,
 .editor-preview-side .wiki-link-pdf-ann:hover,
 .editor-preview .wiki-link-pdf-ann:hover,
 :is(.research-md, .prks-project-text) .wiki-link-pdf-ann:hover {

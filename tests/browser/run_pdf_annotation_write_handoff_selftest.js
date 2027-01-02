@@ -31,19 +31,14 @@ const {
     prksWaitOutAnnotationMaterialization: waitOut,
     prksBeginAnnotationMaterializationGate: beginGate,
     prksEndAnnotationMaterializationGate: endGate,
-    prksAnnotationMaterializationReclaimed: reclaimed,
+    prksAnnotationEditMustWait: mustWait,
     prksAnnotationMutationWaitDeadline: waitDeadline,
+    prksWaitForAnnotationEdit: waitOnce,
 } = require('./pdf_module_loader.js').loadManagedWrite();
 
-// The user-edit wait in works-pdf.js (comment save, deletes). `between`
-// stands for another task that runs after a wait returns and before the
-// edit resumes: here, the next materialization pass taking the gate.
-async function waitForUserEdit(pdf, until, between) {
-    do {
-        const waited = waitOut(pdf, { deadline: until });
-        if (between) waited.then(between);
-        await waited;
-    } while (reclaimed(pdf, until));
+// The user-edit wait in works-pdf.js (comment save, meaning, deletes).
+async function waitForEdit(pdf, until = waitDeadline()) {
+    while (mustWait(pdf, until)) await waitOnce(pdf, until);
 }
 
 // The next pass takes the gate once, between a wait and the edit, and holds it `ms`.
@@ -119,9 +114,13 @@ async function main() {
     // The user-edit loop waits that pass out too.
     const looped = {};
     assert.equal(beginGate(looped), true);
-    setTimeout(() => endGate(looped), 60);
-    const loopedFor = await elapsed(() =>
-        waitForUserEdit(looped, waitDeadline(), nextPassBetween(looped, 120)));
+    const between = nextPassBetween(looped, 120);
+    setTimeout(() => {
+        const released = looped._annotationMaterializationGate;
+        endGate(looped);
+        released.then(between);
+    }, 60);
+    const loopedFor = await elapsed(() => waitForEdit(looped));
     assert.equal(looped._annotationMaterializing, false, 'the edit runs only once no pass holds the gate');
     assert.ok(loopedFor >= 170, `the edit must wait out both passes, returned after ${loopedFor}ms`);
 
@@ -129,12 +128,37 @@ async function main() {
     // destroyed, the caller's own capability checks decide.
     const stuck = {};
     assert.equal(beginGate(stuck), true);
-    const stuckFor = await elapsed(() => waitForUserEdit(stuck, Date.now() + 80));
+    const stuckFor = await elapsed(() => waitForEdit(stuck, Date.now() + 80));
     assert.ok(stuckFor < 500, `the edit wait must end at its deadline, took ${stuckFor}ms`);
-    assert.equal(reclaimed(stuck, Date.now() + 1000), true);
+    assert.equal(mustWait(stuck, Date.now() + 1000), true);
     stuck._destroyed = true;
-    assert.equal(reclaimed(stuck, Date.now() + 1000), false);
+    assert.equal(mustWait(stuck, Date.now() + 1000), false);
     endGate(stuck);
+
+    // Between two attempts of a catch-up no gate is held, and edits are still blocked.
+    const attempts = { _annotationCatchUpBlocksMutation: true };
+    assert.equal(beginGate(attempts), true);
+    setTimeout(() => {
+        attempts._annotationStaleSnapshotRetryScheduled = true;
+        endGate(attempts);
+    }, 60);
+    setTimeout(() => {
+        attempts._annotationStaleSnapshotRetryScheduled = false;
+        assert.equal(beginGate(attempts), true);
+    }, 160);
+    setTimeout(() => {
+        attempts._annotationCatchUpBlocksMutation = false;
+        endGate(attempts);
+    }, 260);
+    const attemptsFor = await elapsed(() => waitForEdit(attempts));
+    assert.ok(attemptsFor >= 250, `the edit must wait for the next attempt, returned after ${attemptsFor}ms`);
+
+    // A block that no attempt will end is not waited for, and an attempt that never comes ends at the deadline.
+    const blockedFor = await elapsed(() => waitForEdit({ _annotationCatchUpBlocksMutation: true }));
+    assert.ok(blockedFor < 100, `nothing is to come, waited ${blockedFor}ms`);
+    const never = { _annotationCatchUpBlocksMutation: true, _annotationCatchUpRetryScheduled: true };
+    const neverFor = await elapsed(() => waitForEdit(never, Date.now() + 80));
+    assert.ok(neverFor >= 70 && neverFor < 500, `the wait must end at its deadline, took ${neverFor}ms`);
 
     console.log(`PDF annotation write/handoff selftest: ${checks} checks passed`);
 }
