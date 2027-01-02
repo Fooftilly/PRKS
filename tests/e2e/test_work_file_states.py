@@ -154,7 +154,7 @@ class WorkFileStateTests(unittest.TestCase):
         expect(locked).to_contain_text("This password is wrong. Try again.")
         expect(field).to_have_value("guess")
         # The notes beside it stay usable.
-        notes = page.locator("[data-prks-role='work-notes-editor-region'] .CodeMirror")
+        notes = page.locator("[data-prks-role='work-notes-editor-region'] .cm-editor")
         notes.click()
         page.keyboard.type("Ask the author for the password.")
         expect(notes).to_contain_text("Ask the author")

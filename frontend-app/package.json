@@ -36,12 +36,19 @@
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "4.0.2",
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.3",
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
     "@floating-ui/dom": "1.8.1",
+    "@lezer/markdown": "1.8.3",
     "@tanstack/vue-query": "5.108.9",
     "@vueuse/core": "15.1.0",
     "i18next": "27.2.17",
     "marked": "18.4.4",
     "reka-ui": "2.13.0",
+    "style-mod": "4.1.5",
     "vue": "3.5.48"
   },
   "devDependencies": {

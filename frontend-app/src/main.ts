@@ -40,6 +40,7 @@ import { registerPrivateNotesRecoveryBridge } from './features/work/private-note
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerIdentifierRows } from './features/add-by-identifier/palette'
 import { registerPagePrint } from './features/print/page-print'
+import { registerNoteEditorBridge } from './note-editor/editor'
 import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
@@ -86,6 +87,7 @@ if (setupTarget) {
 
 registerPerformanceDiagnosticsBridge(window)
 registerNoteMarkdownBridge(window)
+registerNoteEditorBridge(window)
 registerSettingsNavigationBridge(window)
 registerProgressBridge(window)
 registerConceptsBridge(window)

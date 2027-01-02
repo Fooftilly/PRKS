@@ -174,7 +174,7 @@ class PassageViewerTests(unittest.TestCase):
             save.click()
 
     def preview(self, page):
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("F9")
 
     def show_point(self, page, index, fx, fy):
@@ -273,7 +273,7 @@ class PassageViewerTests(unittest.TestCase):
 
     def test_a_saved_passage_goes_into_the_note_and_its_link_leads_back(self):
         _server, page, context = self.start()
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("Control+Home")
         before = page.evaluate(_NOTE)
         self.capture(page, keyboard=True)
@@ -282,14 +282,14 @@ class PassageViewerTests(unittest.TestCase):
         # The button that saved is gone; its place in the menu has the focus.
         page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
         page.keyboard.press("Enter")
-        page.wait_for_function("() => document.activeElement?.closest('.CodeMirror')")
+        page.wait_for_function("() => document.activeElement?.closest('.cm-editor')")
         bar.get_by_role("status").get_by_text("Passage added to your notes").wait_for()
         after = page.evaluate(_NOTE)
         self.assertRegex(after, r"^> Hello[^\n]*\n>\n> \(\[\[passage:PS-[0-9A-F]{32}\|[^\]]*p\. 1\]\]\)\n\n")
         self.assertTrue(after.endswith(before))
         page.keyboard.press("Control+z")
         self.assertEqual(page.evaluate(_NOTE), before)
-        page.keyboard.press("Control+Shift+z")
+        page.keyboard.press("Control+Shift+Z")
         self.assertEqual(page.evaluate(_NOTE), after)
 
         page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.goToPage(2)")
@@ -366,7 +366,7 @@ class PassageViewerTests(unittest.TestCase):
         page.locator("[data-prks-role='work-notes-collapse-btn']").click()
         page.locator(".work-workspace--notes-collapsed").wait_for()
         page.locator(".prks-pdf-selection-popup").get_by_role("button", name="Insert in notes").click()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane:not([data-comments]) .CodeMirror").wait_for()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane:not([data-comments]) .cm-editor").wait_for()
 
     def test_the_link_in_the_note_of_another_file_opens_the_passage(self):
         server, page, _context = self.start()
@@ -383,7 +383,7 @@ class PassageViewerTests(unittest.TestCase):
         self.settled(page)
         passage_id = page.evaluate(_SERVER_ROWS, server.ids["work_a"])[0]["id"]
         o._open_work_from_home(page, WORK_B_TITLE)
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("Control+End")
         page.keyboard.insert_text(" See [[passage:%s|the greeting]] and [[passage:PS-%s]]." % (passage_id, "0" * 32))
         self.preview(page)
@@ -413,7 +413,7 @@ class PassageViewerTests(unittest.TestCase):
 
     def test_a_passage_never_goes_into_a_code_sample(self):
         _server, page, _context = self.start()
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("ControlOrMeta+End")
         page.keyboard.insert_text("\n\n```\nfirst\nsecond\n```\n\nAfter")
         for _ in range(4):
@@ -425,7 +425,7 @@ class PassageViewerTests(unittest.TestCase):
         after = page.evaluate(_NOTE)
         self.assertIn("```\nfirst\nsecond\n```\n\n> Hello", after)
         self.assertTrue(after.endswith("\n\nAfter"))
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.press("ControlOrMeta+z")
         self.assertEqual(page.evaluate(_NOTE), before)
 

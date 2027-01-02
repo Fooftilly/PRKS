@@ -56,30 +56,6 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored dompurify", version, hash);
 }
 
-// --- EasyMDE ---
-{
-  const version = pkg.dependencies.easymde;
-  const dest = join(vendorRoot, "easymde");
-  const js = join(root, "node_modules", "easymde", "dist", "easymde.min.js");
-  const css = join(root, "node_modules", "easymde", "dist", "easymde.min.css");
-  copyOne(js, join(dest, "easymde.min.js"));
-  copyOne(css, join(dest, "easymde.min.css"));
-  tryCopyLicense("easymde", dest);
-  const jsHash = sha256(readFileSync(join(dest, "easymde.min.js")));
-  const cssHash = sha256(readFileSync(join(dest, "easymde.min.css")));
-  writeVersion(dest, [
-    version,
-    "source: https://github.com/Ionaru/easy-markdown-editor",
-    "npm: easymde@" + version,
-    "asset: node_modules/easymde/dist/easymde.min.js",
-    "css: node_modules/easymde/dist/easymde.min.css",
-    "sha256-js: " + jsHash,
-    "sha256-css: " + cssHash,
-    "license: MIT",
-  ]);
-  console.log("vendored easymde", version);
-}
-
 // --- KaTeX ---
 {
   const version = pkg.dependencies.katex;
@@ -104,32 +80,6 @@ function tryCopyLicense(pkgName, destDir) {
     "license: MIT",
   ]);
   console.log("vendored katex", version);
-}
-
-// --- CodeMirror 5 ---
-{
-  const version = pkg.dependencies.codemirror;
-  const dest = join(vendorRoot, "codemirror");
-  const lib = join(root, "node_modules", "codemirror", "lib", "codemirror.js");
-  const hintJs = join(root, "node_modules", "codemirror", "addon", "hint", "show-hint.js");
-  const hintCss = join(root, "node_modules", "codemirror", "addon", "hint", "show-hint.css");
-  copyOne(lib, join(dest, "codemirror.js"));
-  copyOne(hintJs, join(dest, "show-hint.js"));
-  copyOne(hintCss, join(dest, "show-hint.css"));
-  tryCopyLicense("codemirror", dest);
-  writeVersion(dest, [
-    version,
-    "source: https://github.com/codemirror/codemirror5",
-    "npm: codemirror@" + version,
-    "lib: node_modules/codemirror/lib/codemirror.js",
-    "show-hint-js: node_modules/codemirror/addon/hint/show-hint.js",
-    "show-hint-css: node_modules/codemirror/addon/hint/show-hint.css",
-    "sha256-lib: " + sha256(readFileSync(join(dest, "codemirror.js"))),
-    "sha256-show-hint-js: " + sha256(readFileSync(join(dest, "show-hint.js"))),
-    "sha256-show-hint-css: " + sha256(readFileSync(join(dest, "show-hint.css"))),
-    "license: MIT",
-  ]);
-  console.log("vendored codemirror", version);
 }
 
 // --- Lucide ---

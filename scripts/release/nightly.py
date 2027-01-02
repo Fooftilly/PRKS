@@ -3,7 +3,7 @@
 
 Commands::
 
-    nightly.py plan --sha SHA [--rehearse]   # what this night builds, publishes and deletes
+    nightly.py plan --sha SHA [--passed SHA | --rehearse]   # what this night builds, publishes and deletes
     nightly.py stamp --version VERSION       # backend/version.py of this checkout says VERSION
     nightly.py page --output FILE            # nightly.json: the newest nightly image
 
@@ -138,7 +138,7 @@ def failed_gate(client: Client, sha: str) -> str | None:
     for workflow in WORKFLOWS:
         newest = next((run for run in dispatched_runs(client, workflow) if run.get("head_sha") == sha), None)
         if newest is None:
-            return f"{workflow} did not run on {sha[:12]}: master moved during the night"
+            return f"GitHub lists no run of {workflow} on {sha[:12]}"
         if newest.get("conclusion") != "success":
             return f"{workflow}: {newest.get('conclusion') or newest.get('status')} on {sha[:12]}"
     return None
@@ -201,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan")
     plan.add_argument("--sha", required=True)
+    plan.add_argument("--passed", default="", help="the commit on which the night saw every gate pass; "
+                      "empty: read the newest run of each gate")
     plan.add_argument("--rehearse", action="store_true", help="build this commit; read no gate and no registry")
     commands.add_parser("stamp").add_argument("--version", required=True)
     commands.add_parser("page").add_argument("--output", type=Path, required=True)
@@ -222,8 +224,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                                       os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-                made = make_plan(args.sha, today, stored_versions(_transport()), failed_gate(client, args.sha),
-                                 read_manifest)
+                made = make_plan(args.sha, today, stored_versions(_transport()),
+                                 None if args.passed == args.sha else failed_gate(client, args.sha), read_manifest)
             lines = (f"build={str(made.build).lower()}\npublish={str(made.publish).lower()}\ntag={made.tag}\n"
                      f"version={made.version}\nfirst={str(made.first).lower()}\ndelete={' '.join(map(str, made.delete))}\n")
             if path := os.environ.get("GITHUB_OUTPUT"):

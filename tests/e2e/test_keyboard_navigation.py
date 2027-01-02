@@ -32,7 +32,7 @@ def tearDownModule():
 _CLIPPED_OUTLINE = """() => {
     const el = document.activeElement;
     // The editor keeps its caret in a hidden text field, and the caret shows the place.
-    if (!el || el === document.body || el.matches('iframe, .CodeMirror textarea')) return null;
+    if (!el || el === document.body || el.matches('iframe, .cm-content')) return null;
     let ring = el;
     for (let up = 0; ring && up < 4 && getComputedStyle(ring).outlineStyle === 'none'; up++) ring = ring.parentElement;
     const name = el.tagName.toLowerCase() + '#' + el.id + '.' + el.className;
@@ -200,7 +200,7 @@ class KeyboardNavigationTests(unittest.TestCase):
                 with self.subTest(page=hash_, **size):
                     self.open(page, hash_, heading)
                     if hash_.startswith("#/works/"):
-                        page.locator(".CodeMirror").wait_for(state="attached")
+                        page.locator(".cm-editor").wait_for(state="attached")
                     page.locator("#main-content").get_by_role("heading", level=1).evaluate(
                         "el => { el.tabIndex = -1; el.focus(); }")
                     found = []

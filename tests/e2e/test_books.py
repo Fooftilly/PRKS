@@ -20,6 +20,8 @@ SELECT = """(words) => {
 }"""
 PAINTED = """(name) => [...CSS.highlights.entries()].filter(([key]) => key.includes(name)).flatMap(([, ranges]) => [...ranges].map(String))"""
 
+NOTES_HOLD = "words => prksGetFocusedTabContext().getResource('workNotes')?.editor.codemirror.getValue().includes(words)"
+
 
 def load_tests(loader, standard_tests, pattern):
     return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
@@ -112,6 +114,13 @@ class BookTests(_Reader):
         expect(self.text.get_by_role("heading", name="The Mountain")).to_be_visible()
         self.text.get_by_role("link", name="page 8").click()
         expect(self.now).to_contain_text("page 8")
+        # A picture that arrives late makes the browser move the text, and its scroll event comes before the sizes are seen.
+        self.text.get_by_role("heading", name="The Harbour").evaluate("""async heading => {
+            heading.after(Object.assign(document.createElement('div'), { style: 'height: 900px' }))
+            heading.getRootNode().querySelector('.scroller').scrollTop
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))
+        }""")
+        expect(self.now).to_contain_text("page 8", timeout=1000)
         page.locator("[data-book-contents]").click()
         page.get_by_label("Printed page").fill("7")
         page.keyboard.press("Enter")
@@ -261,7 +270,7 @@ class BookTests(_Reader):
         self.mark_words("paragraph 3. The harbour of the town was quiet")
         page.locator("[data-book-selection]").get_by_role("button", name="Passage").click()
         page.get_by_role("button", name="Insert in notes").click()
-        expect(page.locator(".CodeMirror")).to_contain_text("Kos 2019, p. 7")
+        page.wait_for_function(NOTES_HOLD, arg="Kos 2019, p. 7")
         passages = page.locator("[data-prks-work-passages]")
         expect(passages).to_contain_text("paragraph 3. The harbour of the town was quiet")
         expect(passages.get_by_role("button", name=re.compile("Page 7$"))).to_be_visible()
@@ -318,7 +327,7 @@ class BookTests(_Reader):
         self.mark_words("Slow water climbs")
         page.locator("[data-book-selection]").get_by_role("button", name="Passage").click()
         page.get_by_role("button", name="Insert in notes").click()
-        expect(page.locator(".CodeMirror")).to_contain_text("Kos 2019, Tides")
+        page.wait_for_function(NOTES_HOLD, arg="Kos 2019, Tides")
 
         key = epub_files.PROTECTED % ("http://www.w3.org/2001/04/xmlenc#aes256-cbc", "OEBPS/text/one.xhtml")
         for name, data, form, reader in (
