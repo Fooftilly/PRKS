@@ -26565,7 +26565,10 @@ export interface operations {
     };
     getAnnotationsSnapshot: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A further PDF of the Work. Left out: its main PDF. */
+                asset_id?: string;
+            };
             header?: {
                 /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
                 "If-None-Match"?: string;
@@ -26599,7 +26602,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No Work with that id. */
+            /** @description No Work with that id, or it has no such PDF. */
             404: {
                 headers: {
                     [name: string]: unknown;

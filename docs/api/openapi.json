@@ -22974,6 +22974,15 @@
         ],
         "parameters": [
           {
+            "name": "asset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A further PDF of the Work. Left out: its main PDF."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -23022,7 +23031,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No Work with that id.",
+            "description": "No Work with that id, or it has no such PDF.",
             "content": {
               "application/json": {
                 "schema": {

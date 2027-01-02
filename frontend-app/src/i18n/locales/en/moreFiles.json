@@ -39,6 +39,7 @@
   "notSaved": "PRKS could not save the change. Check the connection and try again.",
   "notDeleted": "PRKS could not delete the file. Check the connection and try again.",
   "notRead": "PRKS could not open the file. Check the connection and try again.",
+  "oldHighlights": "PRKS could not show the newest highlights of this file. Check the connection and open the file again.",
   "tooLarge": "PRKS shows a file of this kind up to {{size}}. Download it to open it in another program.",
   "onlyDownload": "PRKS does not open a file of this kind. Download it to open it in another program.",
   "leaveOut": "Leave out",

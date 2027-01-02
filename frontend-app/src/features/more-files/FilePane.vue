@@ -55,7 +55,7 @@ async function close(): Promise<void> {
       <a class="prks-btn prks-btn--ghost prks-btn--sm" :href="file.url" :download="file.name" data-file-download><PrksIcon name="download" size="nav" /><span class="file-pane__word">{{ t('moreFiles.download') }}</span></a>
     </header>
     <p v-if="made" class="file-pane__note" data-file-highlights>{{ t('moreFiles.stay', { what: made }) }}</p>
-    <FilePdf v-if="view === 'pdf'" :file="file" />
+    <FilePdf v-if="view === 'pdf'" :work-id="workId" :file="file" />
     <WorkSoundPane v-else-if="view === 'sound'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <WorkVideoFilePane v-else-if="view === 'video'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <FilePicture v-else-if="view === 'picture'" :file="file" />
