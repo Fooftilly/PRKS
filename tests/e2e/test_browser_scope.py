@@ -1443,7 +1443,7 @@ class BrowserScopeTests(_AccountPages):
         page.goto(self.server.origin + "/#/people", wait_until="domcontentloaded")
         dialog = page.locator("#prks-sign-in")
         dialog.wait_for(state="visible")
-        self.assertEqual(dialog.get_attribute("role"), "dialog")
+        self.assertEqual(dialog.get_attribute("role"), "main")
         self.assertEqual(page.evaluate("() => document.activeElement && document.activeElement.id"), "prks-sign-in-login")
         self.assertTrue(page.evaluate(
             "() => Array.from(document.body.children)"
@@ -1455,7 +1455,7 @@ class BrowserScopeTests(_AccountPages):
             for (let x = 5; x < innerWidth; x += 50) {
                 for (let y = 5; y < innerHeight; y += 50) {
                     const top = document.elementFromPoint(x, y);
-                    seen.add(top.closest('#prks-sign-in') ? 'dialog' : top.id);
+                    seen.add(top.closest('#prks-sign-in') ? 'dialog' : (top.closest('#prks-sign-in-backdrop') || top).id);
                 }
             }
             return { on: [...seen].sort(), color: getComputedStyle(cover).backgroundColor };

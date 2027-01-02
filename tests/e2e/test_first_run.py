@@ -100,6 +100,12 @@ class FirstRunSetupTests(unittest.TestCase):
         page.get_by_role("heading", name="Review").wait_for()
         page.get_by_role("button", name="Create Library").click()
 
+    def finish_setup_for_sign_in(self):
+        page = self.new_page(self.new_context())
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        self.finish_setup(page)
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+
     def test_a_lost_enrollment_answer_then_a_passkey_sign_in_retires_the_handed_over_code(self):
         page = self.new_page(self.new_context())
         add_virtual_authenticator(page)
@@ -260,6 +266,7 @@ class FirstRunSetupTests(unittest.TestCase):
         # offers no folder choice (#720).
         self.assertEqual(context.request.get(self.server.origin + "/api/setup").json()["storage"], "fixed")
         self.assertEqual(page.locator("#prks-setup-folder").count(), 0)
+        page.locator(".prks-setup .prks-reading-room__picture").wait_for()
 
         self.finish_setup(page)
 
@@ -312,6 +319,41 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
         self.sign_in(page)
         self.open_library(self.new_page(other))
+
+    def test_the_picture_beside_sign_in_never_moves_or_covers_the_form(self):
+        self.finish_setup_for_sign_in()
+        page = self.new_page(self.new_context())
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        form = page.locator("#prks-sign-in")
+        picture = page.locator(".prks-reading-room__picture")
+        for width, height in ((1440, 900), (820, 1180), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            picture.wait_for(state="visible")
+            with_picture = form.bounding_box()
+            assert with_picture is not None
+            self.assertGreaterEqual(with_picture["y"], 0)
+            self.assertLessEqual(with_picture["y"] + with_picture["height"], height)
+            room = picture.bounding_box()
+            assert room is not None
+            self.assertTrue(any(one[side] + one[size] <= other[side] for one, other in ((room, with_picture), (with_picture, room))
+                                for side, size in (("x", "width"), ("y", "height"))), (width, room, with_picture))
+            page.evaluate("() => { document.querySelector('.prks-reading-room').style.display = 'none'; }")
+            self.assertEqual(form.bounding_box(), with_picture)
+            page.evaluate("() => { document.querySelector('.prks-reading-room').style.display = ''; }")
+        # An open keyboard or a low screen leaves the room to the form.
+        page.set_viewport_size({"width": 390, "height": 480})
+        page.locator(".prks-reading-room").wait_for(state="hidden")
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        self.assertEqual(page.get_by_role("main", name="Sign in to PRKS").get_attribute("id"), "prks-sign-in")
+        page.locator("#prks-sign-in-use-code").focus()
+        page.keyboard.press("Tab")
+        stop = page.locator("#prks-sign-in-backdrop").get_by_role("button", name="Stop animations")
+        self.assertTrue(stop.evaluate("(el) => el === document.activeElement"))
+        self.assertGreater(page.locator(".room-turn").count(), 0)
+        page.keyboard.press("Enter")
+        page.locator(".room-turn").wait_for(state="detached")
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "Animations are stopped.")
 
     def test_a_reload_before_the_passkey_finishes_setup_on_the_sign_in_page(self):
         page = self.new_page(self.new_context())

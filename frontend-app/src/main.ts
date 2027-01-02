@@ -65,6 +65,7 @@ import { registerActivity } from './features/activity/activity'
 import { registerPins } from './features/pins/pins'
 import { registerTriedManifests } from './features/pictures/tried-manifests'
 import { registerReadingPlaces } from './features/work/reading-places'
+import { registerReadingRoom } from './features/reading-room/mount'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
@@ -146,3 +147,4 @@ registerReadingPlaces(window)
 registerTriedManifests(window)
 registerPaletteActions(window)
 registerPageStatePresenter(window)
+registerReadingRoom(window)

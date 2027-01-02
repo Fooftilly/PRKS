@@ -1245,6 +1245,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Shows the moving picture of the sign-in page in `place` (`features/reading-room/`). */
+  prksMountReadingRoom?: (place: HTMLElement) => void
   /** Whether a key without Ctrl or Alt may be a shortcut (`features/shortcuts/shortcuts.ts`). */
   prksSingleKeyShortcuts?: () => boolean
   prksReadNoteForPage?: (

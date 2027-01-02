@@ -15,7 +15,7 @@
     <!-- First-run setup (#612). A web process waiting for setup serves this page
          instead of the application shell; the Vue bundle mounts the setup flow
          here (frontend-app/src/features/setup/); sign-in.js gives it the passkey step. No service worker, no Library. -->
-    <main id="prks-setup-root" class="prks-setup">
+    <main id="prks-setup-root" class="prks-setup prks-front-page">
         <noscript>
             <!-- i18n-exempt: shown only without JavaScript, so the runtime cannot translate it -->
             <p class="prks-inline-message">PRKS setup needs JavaScript. You can also set PRKS up from a terminal
