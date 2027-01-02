@@ -82,9 +82,9 @@ def state(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str,
     return {key: taken[key] for key in STATE_KEYS}
 
 
-def snapshot(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str, Any]]:
-    """Values, revisions and set revisions from one snapshot, ``None`` for a missing Work."""
-    return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id))
+def snapshot(db: Database, ctx: RequestContext, work_id: str, asset_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """Values, revisions and set revisions from one snapshot, ``None`` for a missing Work or a PDF that it does not have."""
+    return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id, asset_id))
 
 
 def locations(db: Database, ctx: RequestContext, annotation_id: str,

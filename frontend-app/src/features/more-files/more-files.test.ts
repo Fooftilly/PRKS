@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MoreFile } from '../../api/more-files'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { readOnly } from '../library-role/role'
@@ -235,6 +235,42 @@ it('reads the main file again after another member replaced it, so that the next
   await choose(wrapper, 'file 1.pdf', 'main')
   expect(requests.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
     { asset_id: id(1), instead_of: id(99), changed: 1 }, { asset_id: id(1), instead_of: id(98), changed: 5 }])
+})
+
+describe('the highlights of a further PDF', () => {
+  const viewer = { destroy: vi.fn() }
+  const project = vi.fn(async () => ({}))
+  const snapshot = (materialized: number, missing: string[] = []) => ({
+    items: [{ id: 'mark-1' }], known_absent: { gone: 3 }, canonical_annotation_set_revision: 4,
+    materialized_pdf_annotation_revision: materialized, pdf_missing_annotation_ids: missing,
+  })
+  async function pane(reply: Response) {
+    answer = () => reply
+    project.mockClear()
+    vi.stubGlobal('prksMountPdfPreview', async () => viewer)
+    vi.stubGlobal('prksReconcileViewerAnnotations', project)
+    const shown = mount(FilePane, { props: { workId: work, file: file(7), title: 'Letters' } })
+    await flushPromises()
+    expect(requests.map(({ path }) => path)).toEqual([`/api/works/${work}/annotations-snapshot?asset_id=${id(7)}`])
+    return shown.find('[data-file-old-highlights]').exists()
+  }
+
+  it.each([['are older', snapshot(2)], ['lack one', snapshot(4, ['mark-1'])]])('come from the server when those in its bytes %s', async (_name, saved) => {
+    expect(await pane(json(saved))).toBe(false)
+    expect(project.mock.calls).toEqual([[viewer, saved.items, { knownAbsent: saved.known_absent }]])
+  })
+
+  it('stay as they are when its bytes hold all of them', async () => {
+    expect(await pane(json(snapshot(4)))).toBe(false)
+    expect(project).not.toHaveBeenCalled()
+  })
+
+  it('are called old when the server does not answer or the reader refuses one', async () => {
+    expect(await pane(json({ error: 'No' }, 404))).toBe(true)
+    requests = []
+    project.mockRejectedValueOnce(new Error('refused'))
+    expect(await pane(json(snapshot(2)))).toBe(true)
+  })
 })
 
 it('goes on in a further recording where the member stopped on another device', () => {
