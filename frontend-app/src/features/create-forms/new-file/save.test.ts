@@ -265,7 +265,6 @@ describe('validateDraft', () => {
 
   it('treats a blank People search as nothing typed', () => {
     expect(validateDraft(draft({ personSearch: '   ' }), rules)).toEqual([])
-    expect(validateDraft(draft({ playlistSearch: 'Lectures' }), rules)).toEqual([])
     const video = { kind: 'video' as const, videoUrl: 'https://www.youtube.com/watch?v=abc', playlistSearch: 'Lectures' }
     expect(validateDraft(draft(video), rules).map(([field]) => field)).toEqual(['playlist'])
     expect(validateDraft(draft({ ...video, playlistId: 'PL1' }), rules)).toEqual([])
@@ -445,8 +444,14 @@ describe('saveNewFile', () => {
     await saveNewFile(r.deps)
     expect(r.requests).toHaveLength(0)
     expect(r.durable[0].fields).toMatchObject({
-      title: 'Tide tables', doc_type: 'book', source: null, isbn: '9780195117899', publisher: 'Coast Press', published_date: '1974-02-01', urldate: '',
+      title: 'Tide tables', doc_type: 'book', source: null, isbn: '9780195117899', publisher: 'Coast Press', published_date: '1974-02-01', urldate: '', playlist_id: '',
     })
+  })
+
+  it('puts an entry that plays on an added site into its playlist', async () => {
+    const r = recorder({}, draft({ kind: 'reference', pdf: null, title: 'Tides', pdfSourceUrl: 'https://tube.example/w/a', playlistId: 'PL1', playlistSearch: 'Lectures' }))
+    await saveNewFile(r.deps)
+    expect(r.durable[0].fields).toMatchObject({ source: null, source_url: 'https://tube.example/w/a', playlist_id: 'PL1' })
   })
 
   it('creates an item of the Internet Archive that plays at its site with its publication fields', async () => {

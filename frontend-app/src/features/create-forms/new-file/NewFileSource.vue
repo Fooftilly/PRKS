@@ -99,10 +99,18 @@ let ownAddress = ''
 const playsAt = ref('')
 
 function clearAddress(): void {
-  if (playsAt.value) props.onItem(null)
+  if (playsAt.value) {
+    props.onItem(null)
+    clearPlaylist()
+  }
   playsAt.value = ''
   if (ownAddress && fieldValue('work-pdf-source-url') === ownAddress) setFieldValue('work-pdf-source-url', '')
   ownAddress = ''
+}
+
+function clearPlaylist(): void {
+  setFieldValue('work-video-playlist-search', '')
+  state.playlistId.value = ''
 }
 
 function clearVideo(): void {
@@ -112,9 +120,8 @@ function clearVideo(): void {
   setFieldValue('work-video-url', '')
   setFieldValue('work-video-channel', '')
   setFieldValue('work-video-published-date', '')
-  setFieldValue('work-video-playlist-search', '')
+  clearPlaylist()
   ownChannel = ''
-  state.playlistId.value = ''
   state.setLastPreviewUrl('')
   state.videoMeta.value = null
   siteName.value = ''

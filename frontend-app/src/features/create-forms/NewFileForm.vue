@@ -20,6 +20,8 @@ import NewFileFolder from './new-file/NewFileFolder.vue'
 import NewFileIdentifier from './new-file/NewFileIdentifier.vue'
 import NewFilePaper from './new-file/NewFilePaper.vue'
 import NewFilePeople from './new-file/NewFilePeople.vue'
+import { isAddedVideo } from '../player-sites/video-work'
+import { playerSites } from '../player-sites/sites'
 import NewFilePlaylist from './new-file/NewFilePlaylist.vue'
 import NewFileSource from './new-file/NewFileSource.vue'
 import NewFileTags from './new-file/NewFileTags.vue'
@@ -62,8 +64,11 @@ const playlist = ref<InstanceType<typeof NewFilePlaylist> | null>(null)
 
 const DISCLOSURES = ['work-upload-biblio-details', 'work-upload-more-details'] as const
 
+/** A video: of a site that PRKS knows, or of one that the Owner added. */
+const takesPlaylist = computed(() => state.kind.value === 'video' || (state.kind.value === 'reference' && state.addedVideo.value))
+
 const moreTitle = computed(() =>
-  state.kind.value === 'video' ? t('createForms.newFile.moreVideo') : t('createForms.newFile.more'),
+  takesPlaylist.value ? t('createForms.newFile.moreVideo') : t('createForms.newFile.more'),
 )
 
 /** The dialog body shell: frozen while Create runs, so nothing can change what it sends. */
@@ -121,6 +126,7 @@ function refreshCounts(): void {
     })
     return n
   }
+  state.addedVideo.value = isAddedVideo(fieldValue('work-pdf-source-url'))
   state.counts.biblio = count('work-upload-biblio-details')
   state.counts.more = count('work-upload-more-details')
   readLookupFields()
@@ -152,7 +158,8 @@ function lookForAlike(): void {
     volume: value('work-volume'),
     issue: value('work-issue'),
     processing_item_id: uploadedItem,
-    video_url: video ? value('work-video-url') : state.kind.value === 'source' ? itemAddress() : '',
+    video_url: video ? value('work-video-url') : state.kind.value === 'source' ? itemAddress()
+      : state.kind.value === 'reference' && state.addedVideo.value ? value('work-pdf-source-url') : '',
   })
 }
 
@@ -178,7 +185,7 @@ function scheduleCounts(): void {
 
 // Tags and the playlist also change without a form event (a quick-create
 // settling): the section counts follow them.
-watch([state.keep, state.part, state.item, () => state.tags.value, () => state.playlistId.value, () => state.roles.value], scheduleCounts)
+watch([state.keep, state.part, state.item, () => state.tags.value, () => state.playlistId.value, () => state.roles.value, playerSites], scheduleCounts)
 
 /** Points at a field: the submit is over, and a control in a closed disclosure opens it first. */
 function focusControl(el: HTMLElement | null): void {
@@ -267,8 +274,8 @@ function readDraft(): NewFileDraft {
     videoUrl: fieldValue('work-video-url'),
     videoChannel: fieldValue('work-video-channel'),
     videoPublished: fieldValue('work-video-published-date'),
-    playlistId: state.playlistId.value,
-    playlistSearch: fieldValue('work-video-playlist-search'),
+    playlistId: takesPlaylist.value ? state.playlistId.value : '',
+    playlistSearch: takesPlaylist.value ? fieldValue('work-video-playlist-search') : '',
     pdfSourceUrl: fieldValue('work-pdf-source-url'),
     pdfPublished: fieldValue('work-date'),
     thumbPage: state.kind.value === 'pdf' ? fieldValue('work-thumb-page') : '',
@@ -866,7 +873,7 @@ useDialogLifecycle({
         </span>
       </summary>
       <div class="work-upload-meta__details-body form-pane form-pane--tight" inert>
-        <NewFilePlaylist ref="playlist" />
+        <NewFilePlaylist ref="playlist" :shown="takesPlaylist" />
         <NewFileTags ref="tags" />
 
         <div class="prks-work-upload-status-field">

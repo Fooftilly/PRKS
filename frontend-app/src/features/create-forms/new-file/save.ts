@@ -70,6 +70,7 @@ export interface NewFileDraft {
   videoUrl: string
   videoChannel: string
   videoPublished: string
+  /** '' for a file that no Playlist takes. */
   playlistId: string
   /** Playlist search text; a query while `playlistId` is empty. */
   playlistSearch: string
@@ -167,7 +168,7 @@ export function validateDraft(
   if (draft.kind !== 'video' && pdfPublished && !deps.parseDate(pdfPublished)) {
     errors.push(['date', BAD_DATE()])
   }
-  if (draft.kind === 'video' && !draft.playlistId && draft.playlistSearch.trim()) {
+  if (!draft.playlistId && draft.playlistSearch.trim()) {
     errors.push(['playlist', PLAYLIST_NOT_PICKED()])
   }
   return errors
@@ -337,7 +338,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
           title: draft.title,
           doc_type: draft.docType || 'article',
           author_text: '',
-          playlist_id: '',
+          playlist_id: draft.playlistId.trim(),
           ...(draft.player
             ? { urldate: deps.today(), thumb_url: draft.player.picture, source: { kind: 'video', url: draft.player.url } as const }
             : { urldate: '', thumb_url: '', source: null, source_url: sourceUrl }),

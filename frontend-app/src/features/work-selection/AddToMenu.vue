@@ -31,7 +31,10 @@ async function onOpen(now: boolean): Promise<void> {
   places.value = null
   const mine = ++reads
   const read = await readPlaces()
-  if (mine === reads) places.value = read
+  if (mine !== reads) return
+  // The sites that this read brought can make videos of some files.
+  opened.value = chosenFiles()
+  places.value = read
 }
 
 function add(place: RecentPlace): Promise<void> {

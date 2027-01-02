@@ -2,6 +2,7 @@ import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
+import { isVideoWork, sitesRead } from '../player-sites/video-work'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
 import { playlistTitleText, workTitleText } from './format'
@@ -424,14 +425,12 @@ export function browserPlaylistIntents(
       const consume = window.prksConsumeApiError
       if (typeof consume === 'function' && consume(errorOwner)) return { status: 'unavailable' }
       works = await effectiveWorkBrowseRows(works)
+      await sitesRead()
       if (signal?.aborted || !ownsDetail(owner, generation, playlistId)) return { status: 'stale' }
       const present = new Set(presentIds)
-      const infer = window.prksInferWorkSourceKind
       const choices = works
         .filter((work) => {
-          if (!work || !work.id || present.has(String(work.id))) return false
-          if (typeof infer !== 'function') return true
-          return infer(work) === 'video'
+          return !!work?.id && !present.has(String(work.id)) && isVideoWork(work)
         })
         .map((work) => ({
           id: String(work.id),

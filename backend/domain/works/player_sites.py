@@ -54,6 +54,9 @@ _SITE_ID_RE = re.compile(r"site-[0-9a-f]{32}")
 _PEERTUBE_PLAYER = re.compile(r"/videos/embed/[A-Za-z0-9-]+")
 _PEERTUBE_PAGE = re.compile(r"/(?:w|videos/watch)/[A-Za-z0-9-]+")
 _PEERTUBE_FORMS = ("/w/{id}", "/videos/watch/{id}")
+#: PeerTube writes the UUID of a video in this base 58 in its short addresses.
+_SHORT_UUID = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+_SHORT_UUID_RE = re.compile(f"[{_SHORT_UUID}]{{22}}")
 
 
 class SiteRefused(Exception):
@@ -252,6 +255,33 @@ def _is_peertube(player_form: str) -> bool:
     return urlsplit(player_form).path == "/videos/embed/{id}"
 
 
+def _one_name(video: str, player_form: str) -> str:
+    """The one name of a video that its site writes in two ways: PeerTube as a UUID and as the same UUID in short."""
+    if not _is_peertube(player_form):
+        return video
+    try:
+        if _SHORT_UUID_RE.fullmatch(video):
+            number = 0
+            for sign in video:
+                number = number * len(_SHORT_UUID) + _SHORT_UUID.index(sign)
+            return str(uuid.UUID(int=number))
+        return str(uuid.UUID(video))
+    except ValueError:
+        return video
+
+
+def _names_of(url: str, host: str, forms: list[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Each video of ``host`` that ``url`` names by one of ``forms`` (page, player)."""
+    try:
+        at = urlsplit(url.strip())
+        if at.scheme not in ("http", "https") or at.netloc.lower().removeprefix("www.") != host:
+            return set()
+    except ValueError:
+        return set()
+    return {(player, _one_name(video, player)) for page, player in forms
+            for form in _page_forms(page, player) if (video := video_at(url.strip(), form))}
+
+
 def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     """Ask the site of ``url`` for its player; :class:`SiteRefused` when it gives none PRKS (at ``origin``) can show."""
     try:
@@ -341,6 +371,13 @@ SELECT player_form FROM prks.player_sites WHERE library_id = %(library_id)s AND 
 _BY_HOST_SQL: LiteralString = """
 SELECT page_form, player_form, own_host FROM prks.player_sites
 WHERE library_id = %(library_id)s AND page_host = %(page_host)s AND enabled
+"""
+_FORMS_SQL: LiteralString = """
+SELECT page_form, player_form FROM prks.player_sites WHERE library_id = %(library_id)s AND page_host = %(page_host)s
+"""
+_LINKS_SQL: LiteralString = """
+SELECT work_id, url FROM prks.manifestations
+WHERE library_id = %(library_id)s AND strpos(lower(url), %(page_host)s) > 0
 """
 # Serializes additions to one Library, so two at once cannot pass the limit together.
 _LOCK_SQL: LiteralString = """
@@ -440,6 +477,20 @@ def frame(db: Database, ctx: RequestContext, site_id: str, video: str, *, autopl
     row = library_query(db, ctx, lambda scope: scope.execute(_GET_SQL, {"id": site_id}).fetchone())
     address = player_address(str(row["player_form"]), video, autoplay=autoplay) if row is not None else None
     return frame_page(address) if address is not None else None
+
+
+def holding(scope: LibraryScope, url: str) -> list[str]:
+    """The Works whose link is the video at ``url``, in any address of its site. A site that is off still names its videos."""
+    try:
+        host = urlsplit(url.strip()).netloc.lower().removeprefix("www.")
+    except ValueError:
+        return []
+    forms = [(str(row["page_form"]), str(row["player_form"])) for row in scope.execute(_FORMS_SQL, {"page_host": host})]
+    asked = _names_of(url, host, forms)
+    if not asked:
+        return []
+    return [str(row["work_id"]) for row in scope.execute(_LINKS_SQL, {"page_host": host})
+            if asked & _names_of(str(row["url"]), host, forms)]
 
 
 def details(db: Database, ctx: RequestContext, url: str) -> Optional[VideoDetails]:

@@ -1221,6 +1221,7 @@ export interface MessageParams {
   'fieldLabel.work.title': never
   'fieldLabel.work.volume': never
   'fieldLabel.work.year': never
+  'folders.attach.clear': never
   'folders.attach.clearFailed': never
   'folders.attach.createFailed': never
   'folders.attach.createNamed': { name: string | number }

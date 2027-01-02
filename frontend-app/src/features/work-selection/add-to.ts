@@ -3,6 +3,7 @@ import { parseServerInstant } from '../../domain/server-time'
 import { formatters, t } from '../../i18n'
 import { projectHref } from '../../routing/route-model'
 import { lookOf, type Look } from '../looks/looks'
+import { sitesRead } from '../player-sites/video-work'
 import { linkWorks, pickPlace, type LinkedWork, type ProjectPlace } from '../projects/add-to-project'
 import { ProjectCatalogUnavailable, projectActionMessage, projectRecords, projectWrite } from '../projects/records'
 import type { ChangeStep } from '../undo/families'
@@ -40,6 +41,7 @@ export async function readPlaces(records = projectRecords()): Promise<Places> {
   const [projects, playlists] = await Promise.all([
     records.list().catch((error: unknown) => error instanceof ProjectCatalogUnavailable ? error.known : []),
     Promise.resolve(window.fetchPlaylists?.()).catch(() => null),
+    sitesRead(),
   ])
   return {
     projects,

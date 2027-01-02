@@ -142,6 +142,13 @@ that address plays is decided when the file is opened, from the Library's list
 (`frontend-app/src/domain/player-sites.ts`), so nothing stored changes when a site
 is added or removed.
 
+Two addresses of one such video are compared by the forms of its site. PeerTube
+writes the id as a UUID (`/videos/watch/…`) and as the same UUID in base 58
+(`/w/…`); both are one video (`player_sites.holding`). A file is a video for a
+Playlist when its address is one of a site that is on
+(`features/player-sites/video-work.ts`). Its membership stays when the site is
+switched off or removed.
+
 So **the raw URL is not the identity** — many URLs denote one video. The id is
 the identity; the URL is one spelling of it. Reconstruction is asymmetric:
 `url -> provider_id` is reliable, `provider_id -> url` is a *choice* of form.

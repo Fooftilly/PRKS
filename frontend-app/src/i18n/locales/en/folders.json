@@ -175,6 +175,7 @@
     "searchHint": "Search for a folder, then set or leave cleared.",
     "searchPlaceholder": "Search folders…",
     "search": "Search folders",
+    "clear": "Remove from folder",
     "set": "Set folder",
     "new": "New...",
     "setDone": "Folder set.",

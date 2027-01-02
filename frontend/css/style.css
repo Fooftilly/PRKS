@@ -14918,6 +14918,10 @@ textarea,
     gap: var(--space-md);
 }
 
+.doc-meta-card[hidden] {
+    display: none;
+}
+
 .doc-meta-card {
     background: var(--surface);
     padding: var(--space-md);

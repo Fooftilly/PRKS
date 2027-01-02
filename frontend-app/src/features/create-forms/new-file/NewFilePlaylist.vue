@@ -12,7 +12,9 @@ import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
 import { PLAYLIST_NOT_PICKED } from './save'
 import { useNewFileState } from './state'
 
-/** New File (YouTube): a searchable Playlist picker with inline create. */
+/** New File (a video): a searchable Playlist picker with inline create. */
+
+defineProps<{ shown: boolean }>()
 
 const state = useNewFileState()
 const rows = ref<PlaylistRow[]>([])
@@ -178,7 +180,7 @@ defineExpose({ reset, close: combobox.close })
 </script>
 
 <template>
-  <div id="work-video-playlist-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
+  <div id="work-video-playlist-row" class="prks-field" :class="{ hidden: !shown }">
     <label for="work-video-playlist-search">{{ t('createForms.playlist.field') }}</label>
     <div class="tag-add-shell combobox-container tag-add-shell--flush prks-file-picker">
       <div class="tag-add-shell__field">

@@ -91,6 +91,8 @@ export function createNewFileState() {
   const part = ref('')
   /** Whether the browser still tries the chosen video. */
   const triesFilm = ref(false)
+  /** The address is a video of a site that the Owner added. */
+  const addedVideo = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -193,6 +195,7 @@ export function createNewFileState() {
     itemFile.value = null
     part.value = ''
     triesFilm.value = false
+    addedVideo.value = false
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -218,6 +221,7 @@ export function createNewFileState() {
     itemAddress,
     item,
     triesFilm,
+    addedVideo,
     keep,
     sourcePdf,
     itemFile,
