@@ -379,7 +379,7 @@ class ResearchJourneyTests(_JourneyPage):
 
         # The link opens the annotation it names.
         page.locator(".work-notes-editor-wrap .editor-toolbar button.preview").click()
-        page.locator(".work-notes-editor-wrap a.wiki-link-pdf-ann[data-pdf-ann-id='%s']" % ann_id).click()
+        page.locator(".editor-preview-active a.wiki-link-pdf-ann[data-pdf-ann-id='%s']" % ann_id).click()
         page.locator('[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="%s"]' % ann_id).wait_for()
 
         # The server holds every step.
@@ -775,7 +775,7 @@ class ResearchNoteReadingTests(_JourneyPage):
         if not look.is_visible():
             page.locator(".prks-notes-more").click()
         look.click()
-        menu = page.get_by_role("group", name="Text of the preview")
+        menu = page.get_by_role("group", name="Text of Live and the preview")
         menu.get_by_role("radio", name="Serif").check()
         menu.get_by_role("radio", name="Large").check()
         after = page.locator(".editor-preview-active").evaluate(style)
@@ -787,7 +787,9 @@ class ResearchNoteReadingTests(_JourneyPage):
 
         page.reload(wait_until="domcontentloaded")
         self.open_work(page, server.ids["work_a"])
-        self.assertEqual(self.preview(page).evaluate(style), after)
+        self.assertEqual(page.locator(".editor-preview-active").evaluate(style), after)
+        page.locator(".editor-toolbar button.live").click()
+        self.assertEqual(page.locator(".note-live .cm-content").evaluate(style), after)
 
 
 if __name__ == "__main__":

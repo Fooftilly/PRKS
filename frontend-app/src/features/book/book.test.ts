@@ -15,7 +15,7 @@ import { useMarking } from './marking'
 import { useReading, type Reading } from './reading'
 import { useBookSearch } from './search'
 import { applyInlineStyles } from './styles'
-import { MOST_PICTURES, openSection, readable, readSection, sectionText, trimmed } from './section'
+import { MOST_PICTURES, openSection, readable, readSection, sectionText, stylesOf, trimmed } from './section'
 import { bookOf, page } from './test-files'
 import WorkBookPane from './WorkBookPane.vue'
 
@@ -530,6 +530,29 @@ it('finds only words that the book shows, at their places in the whole text', as
   await find(book, ['one two three'])
   expect(hits.value.map(({ start, end, before, words }) => [start, end, before, words])).toEqual([[4, 38, 'The ', 'one two three']])
   expect(document.body.children).toHaveLength(0)
+})
+
+it('loads the style sheets that a style sheet of the book names, in their order', async () => {
+  const sheets = {
+    'OEBPS/style/main.css': '@charset "utf-8"; /* @import "no.css"; */ @import "parts/a.css"; @import url(b.css) screen;\n@import \'print.css\' print; @import "https://tracker.example/x.css"; @import "lost.css"; p { color: red }',
+    'OEBPS/style/parts/a.css': '@import url("../b.css"); @import "../main.css"; .a {}',
+    'OEBPS/style/b.css': '.b {}',
+    'OEBPS/style/print.css': '.print {}',
+    'OEBPS/style/no.css': '.no {}',
+  }
+  const styled = new DOMParser().parseFromString('<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../style/main.css"/><style>@import "../style/b.css"; .own {}</style></head></html>', 'application/xhtml+xml')
+  const { book } = await sectionOf(ONE, sheets)
+  const last = (await stylesOf(book, 'OEBPS/text/one.xhtml', styled)).map((text) => /([.\w]+) \{[^}]*\}$/.exec(text)?.[1])
+  expect(last).toEqual(['.b', '.a', '.b', 'p', '.b', '.own'])
+})
+
+it('ends with style sheets that load each other again and again', async () => {
+  const files = Object.fromEntries(Array.from({ length: 30 }, (_, at) => [`OEBPS/text/${at}.css`, `@import "${at + 1}.css"; @import "./${at + 1}.css"; .s${at} {}`]))
+  const styled = new DOMParser().parseFromString('<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="0.css"/></head></html>', 'application/xhtml+xml')
+  const { book } = await sectionOf(ONE, files)
+  const read = vi.spyOn(book.zip, 'bytes')
+  expect((await stylesOf(book, 'OEBPS/text/one.xhtml', styled)).length).toBeLessThanOrEqual(64)
+  expect(read.mock.calls.length).toBeLessThan(200)
 })
 
 it('finds no words of a book without styles that are hidden by their attribute', async () => {

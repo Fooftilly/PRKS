@@ -5428,10 +5428,12 @@ export interface MessageParams {
   'work.notes.tools.image': never
   'work.notes.tools.italic': never
   'work.notes.tools.link': never
+  'work.notes.tools.live': never
   'work.notes.tools.numbers': never
   'work.notes.tools.preview': never
   'work.notes.tools.quote': never
   'work.notes.tools.sideBySide': never
+  'work.notes.tools.source': never
   'work.notes.unavailable': never
   'work.notes.unconfirmed': never
   'work.notes.unknownBase': never
