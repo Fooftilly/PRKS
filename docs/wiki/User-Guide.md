@@ -57,7 +57,7 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 ## Folders and browse views
 
-**Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. The layout is shared with linked files on a person’s profile.
+**Cards** shows covers and **List** lines up file details for comparison. Switching views preserves the selection and filters. A file without a picture has a cover that PRKS draws: its colour shows the document type, its pattern belongs to the title, and an entry without a file has a dashed frame. The layout is shared with linked files on a person’s profile.
 
 On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar.
 

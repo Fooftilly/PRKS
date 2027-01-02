@@ -6538,7 +6538,6 @@ i.prks-icon[data-lucide="x"]::before {
     background-size: 200% 100%;
     animation: prks-work-thumb-shimmer 1.1s ease-in-out infinite;
     pointer-events: none;
-    z-index: 1;
 }
 
 .work-card__thumb--loading img {
@@ -6558,93 +6557,62 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-/* No applicable preview (no URL / offline suppress): kind label, dashed frame. */
-.work-card__thumb--empty::before {
-    content: "PDF";
+/* The drawn cover stands under the picture: it shows while the picture loads, when it fails, and without one. */
+.drawn-cover {
+    --cover-inset: var(--space-md);
     position: absolute;
     inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--text-tertiary);
-    font-size: var(--text-sm);
-    border: 2px dashed color-mix(in srgb, var(--border) 70%, transparent);
-    border-radius: var(--radius-sm);
-    margin: var(--space-sm);
-    background: transparent;
+    width: auto;
+    height: calc(100% - 2 * var(--cover-inset));
+    aspect-ratio: 120 / 156;
+    margin: auto;
+    outline: 1px solid var(--border);
+    transition: transform 0.2s;
+}
+.drawn-cover text { font-family: var(--font-family); }
+.drawn-cover__frame { stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.work-card__thumb--ready .drawn-cover { display: none; }
+/* A picture that comes at once shows no other cover before it. The light of the skeleton stays under the text. */
+.work-card__thumb--loading .drawn-cover { z-index: 1; animation: prks-cover-wait 0.2s 0.3s backwards; }
+@keyframes prks-cover-wait { from { opacity: 0; } }
+.project-card--work-card:not(.is-selected):hover .drawn-cover,
+.work-card__link:focus-visible .drawn-cover { transform: translateY(-5px) rotate(-1.2deg); }
+
+.work-browse-collection--cards .work-card__thumb--video:not(.work-card__thumb--ready) {
+    background: var(--cover-mat, var(--surface-muted));
+    border: 0;
+    border-bottom: 1px solid var(--border);
 }
 
-.work-card__thumb--empty.work-card__thumb--video::before {
-    content: "VIDEO";
+@media (prefers-reduced-motion: reduce) {
+    :root:not([data-prks-animations="on"]) .project-card--work-card .drawn-cover { transform: none; }
 }
-.work-card__thumb--none::before { content: ""; }
+:root[data-prks-animations="reduced"] .project-card--work-card .drawn-cover { transform: none; }
 
-/* Load failed: distinct from empty — solid muted panel + Unavailable. */
+/* In a list the cover is too small for text: the pattern fills it. */
+.work-browse-collection--list .drawn-cover { --cover-inset: 3px; }
+.work-browse-collection--list .drawn-cover__text { display: none; }
+.work-browse-collection--list .drawn-cover__art { transform: translate(-36px, -94px) scale(1.6); }
+.work-browse-collection--list g.drawn-cover__art { transform: translate(-36px, -104px) scale(1.6); }
+
 .work-card__thumb--error::before {
     content: "Unavailable";
     position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-tertiary);
+    inset: auto auto 0 0;
+    z-index: 1;
+    max-width: 100%;
+    padding-inline: var(--space-sm);
+    background: var(--cover-badge);
+    color: var(--text-inverse);
     font-size: var(--text-xs);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    margin: var(--space-sm);
-    background: color-mix(in srgb, var(--surface-muted) 80%, var(--border));
+    font-weight: 600;
+    line-height: 1.5rem;
 }
-
-.work-card__thumb--error.work-card__thumb--video::before {
-    content: "Unavailable";
-}
-
-/* A missing scan still has a title. Keep the failure label distinct from
-   a record without a file in the compact list. */
-.work-browse-collection--list .work-card__thumb--empty::before,
 .work-browse-collection--list .work-card__thumb--error::before {
-    margin: 1px;
+    padding-inline: 0;
+    inset-inline-end: 0;
     font-size: var(--text-2xs);
-    letter-spacing: -0.02em;
     text-align: center;
-    overflow-wrap: anywhere;
-    line-height: var(--line-compact);
-}
-/* The badge on the cover names the format. */
-.work-browse-collection--cards .work-card__thumb--empty::before { content: none; }
-/* No file: an outline in place of a page. */
-.work-browse-collection--cards .work-card__thumb--pdf.work-card__thumb--empty.work-card__thumb--none:not(.work-card__thumb--sound)[data-cover-title]::after {
-    background: none;
-    border: 2px dashed var(--border-strong);
-    color: var(--text-secondary);
-}
-.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::after {
-    content: attr(data-cover-title);
-    position: absolute;
-    inset: 7% 26% 20%;
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    padding: 12% 5% 0;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-inline-start: 4px solid var(--accent);
-    color: var(--text-primary);
-    text-align: center;
-    font: 500 var(--text-md)/1.25 Georgia, serif;
-    overflow-wrap: anywhere;
-}
-.work-browse-collection--cards .work-card__thumb--pdf[data-cover-title]:is(.work-card__thumb--empty, .work-card__thumb--error)::before {
-    inset: 80% 0 0;
-    margin: 0;
-    border: none;
-    background: none;
-    font-size: var(--text-2xs);
 }
 :is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn {
     position: absolute;

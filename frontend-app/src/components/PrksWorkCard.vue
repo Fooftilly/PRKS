@@ -4,28 +4,29 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { newDomId } from './dom-id'
 import PrksIcon from './PrksIcon.vue'
 import PrksDocType from './PrksDocType.vue'
+import PrksDrawnCover from './PrksDrawnCover.vue'
 import PrksStatusBadge from './PrksStatusBadge.vue'
 import PrksIconButton from './PrksIconButton.vue'
 import { formatters, t } from '../i18n'
 import { folderDrag, useFileDrag } from '../features/folder-drag/folder-drag'
 import { openWorkPreview } from './work-preview'
 import { keepsBrowserMenu, onHold, workMenu, type WorkMenuRequest } from './work-menu'
+import { workFormat } from '../domain/work-format'
 import {
   WORK_THUMB_PLACEHOLDER,
   workCardCreditText,
   workCardEmptyThumbTitle,
   workCardFormatLabel,
-  workCardHasCover,
   workCardHasPdf,
   workCardHref,
   workCardId,
   workCardIsVideoKind,
-  workCardSourceKind,
   workCardResolvedThumbPage,
   workCardStatus,
   workCardThumbUrl,
   workCardTitle,
   workCardYearPlain,
+  workCreditName,
   type PrksWorkCardOptions,
   type PrksWorkCardWork,
 } from './work-card'
@@ -58,8 +59,14 @@ const facts = computed(() => [
 const formatLabel = computed(() => workCardFormatLabel(props.work))
 const moreFiles = computed(() => Number(props.work.more_file_count) || 0)
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
-const hasFile = computed(() => isVideoKind.value || workCardHasCover(props.work))
-const isSound = computed(() => workCardSourceKind(props.work) === 'audio')
+const drawn = computed(() => ({
+  title: title.value,
+  type: String(props.work.doc_type ?? ''),
+  credit: workCreditName(props.work),
+  year: year.value,
+  video: isVideoKind.value,
+  noFile: ['none', 'paper'].includes(workFormat(props.work)),
+}))
 const thumbKindClass = computed(() => (isVideoKind.value ? 'work-card__thumb--video' : 'work-card__thumb--pdf'))
 const thumbSrc = computed(() => workCardThumbUrl(props.work, options.value))
 const thumbPage = computed(() =>
@@ -157,22 +164,23 @@ function onPreviewKey(event: KeyboardEvent): void {
         :key="thumbSrc"
         class="work-card__thumb work-card__thumb--loading"
         :class="thumbKindClass"
-        :data-cover-title="title"
         data-prks-thumb-state="loading"
         :data-prks-thumb-preview-kind="isVideoKind ? 'video' : 'pdf'"
         :data-prks-thumb-page="thumbPage || undefined"
       >
+        <PrksDrawnCover v-bind="drawn" />
         <img loading="lazy" alt="" draggable="false" :src="WORK_THUMB_PLACEHOLDER" data-prks-thumb-lazy="1" />
       </div>
       <div
         v-else
         class="work-card__thumb work-card__thumb--empty"
-        :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile, 'work-card__thumb--sound': isSound }]"
-        :data-cover-title="title"
+        :class="thumbKindClass"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"
-      ></div>
+      >
+        <PrksDrawnCover v-bind="drawn" />
+      </div>
       <span :id="`${id}-format`" class="work-card__format">{{ formatLabel }}</span>
       <div class="work-card__body">
         <div class="card-title" :title="title">{{ title }}</div>
