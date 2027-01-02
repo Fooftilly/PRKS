@@ -94,7 +94,7 @@ def annotations_snapshot(req: Request) -> Response:
 
     # One snapshot: items + revisions + materialization revisions.
     return revalidated(req, "work-annotations-snapshot",
-                       annotation_commands.snapshot(*req.actor, req.params["work_id"]))
+                       annotation_commands.snapshot(*req.actor, req.params["work_id"], req.query_value("asset_id") or None))
 
 
 def pdf_materialization(req: Request) -> Response:
@@ -336,7 +336,8 @@ ROUTES = (
         "Each annotation's revision and the kept tombstones.", {404: _NO_WORK})),
     route("GET", _WORK + "/annotations-snapshot", annotations_snapshot, contract=revalidated_read(
         "getAnnotationsSnapshot", "A Work's annotations with their revisions, in one snapshot", _TAG,
-        AnnotationsSnapshot, "The annotations, their revisions and the set revisions.", {404: _NO_WORK})),
+        AnnotationsSnapshot, "The annotations, their revisions and the set revisions.", {404: error("No Work with that id, or it has no such PDF.")},
+        params=(Param("asset_id", description="A further PDF of the Work. Left out: its main PDF."),))),
     route("GET", _WORK + "/pdf-materialization", pdf_materialization, contract=Operation(
         "getPdfMaterialization", "Whether a Work's PDF bytes hold its current annotations", _TAG,
         {200: ok(Materialization, "The set revisions."), 404: _NO_WORK})),
