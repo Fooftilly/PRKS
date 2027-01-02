@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { toggleLink } from './formatting'
+import { setHeading, toggleLines, toggleLink } from './formatting'
 import { openNoteEditor } from './test-support/open-note-editor'
 import type { NoteEditor, NoteEditorOptions, NoteSuggestions } from './types'
 
@@ -317,10 +317,41 @@ describe('keys', () => {
     ['> one', '> one\n> '],
     ['one', 'one\n'],
     ['- one\n- ', '- one\n\n'],
+    ['- [ ] see `a`', '- [ ] see `a`\n- [ ] '],
+    ['1. [x] one', '1. [x] one\n2. [ ] '],
+    ['1. a\n2. [ ] ', '1. a\n\n'],
+    ['> [ ] a', '> [ ] a\n> '],
   ])('goes on with the list %j on Enter', (before, after) => {
     const { codemirror } = start(before)
     codemirror.setCursor({ line: codemirror.lastLine(), ch: 99 })
     press('Enter')
+    expect(codemirror.getValue()).toBe(after)
+  })
+
+  it('makes no list item inside a code span or a code block', () => {
+    const { codemirror } = start('- `a b`\n\n```\n- c\n```')
+    codemirror.setCursor({ line: 3, ch: 3 })
+    press('Enter')
+    codemirror.setCursor({ line: 0, ch: 4 })
+    press('Enter')
+    expect(codemirror.getValue()).toBe('- `a\n b`\n\n```\n- c\n\n```')
+  })
+
+  it('formats no line that the selection only reaches', () => {
+    const { codemirror } = start('First\nSecond')
+    codemirror.setSelection({ line: 0, ch: 0 }, { line: 1, ch: 0 })
+    setHeading(codemirror, 2)
+    expect(codemirror.getValue()).toBe('## First\nSecond')
+    toggleLines(codemirror, 'quote')
+    expect(codemirror.getValue()).toBe('> ## First\nSecond')
+  })
+
+  it.each([
+    ['ordered-list', 'Read\nWrite'], ['unordered-list', '* Read\n* Write'],
+  ] as const)('knows numbers with a parenthesis when %s is chosen', (format, after) => {
+    const { codemirror } = start('1) Read\n2) Write')
+    codemirror.setSelection({ line: 0, ch: 3 }, { line: 1, ch: 4 })
+    toggleLines(codemirror, format)
     expect(codemirror.getValue()).toBe(after)
   })
 

@@ -1,14 +1,14 @@
+import { selectedLines } from '../note-markdown/tasks'
 import type { CodeBlock, NoteFormat, NoteText } from './types'
 
-const LIST = /^(\s*)(?:\*|-|\+|\d*\.)(\s+)/
+const LIST = /^(\s*)(?:[*+-]|\d+[.)])(\s+)/
 
 function replaceLine(text: NoteText, line: number, next: string): void {
   text.replaceRange(next, { line, ch: 0 }, { line, ch: Infinity })
 }
 
 function eachLine(text: NoteText, change: (source: string, at: number) => string): void {
-  const first = text.getCursor('from').line
-  const last = text.getCursor('to').line
+  const { from: first, to: last } = selectedLines(text)
   text.operation(() => {
     for (let line = first; line <= last; line += 1) replaceLine(text, line, change(text.getLine(line), line - first))
   })
@@ -75,7 +75,7 @@ const START: Readonly<Record<'quote' | 'unordered-list' | 'ordered-list', (at: n
 
 /** Which list a line starts, when the caret stands before its mark. */
 function listOf(line: string): NoteFormat | null {
-  if (/^\s*\d+\.\s/.test(line)) return 'ordered-list'
+  if (/^\s*\d+[.)]\s/.test(line)) return 'ordered-list'
   return /^\s*[*\-+]\s/.test(line) ? 'unordered-list' : null
 }
 
@@ -142,24 +142,25 @@ function takeBlock(text: NoteText, { first, last, fences }: CodeBlock): void {
   }
 }
 
-const ITEM = /^(\s*)(>[> ]*|[*+-] \[[xX ]\]\s|[*+-]\s|(\d+)([.)])(?=\s))(\s*)/
-const EMPTY_ITEM = /^\s*(?:>[> ]*|[*+-] \[[xX ]\]|[*+-]|\d+[.)])$/
+const ITEM = /^(\s*)(>[> ]*|[*+-](?=\s)|(\d+)([.)])(?=\s))(\s*)(\[[xX ]\]\s+)?/
+const EMPTY_ITEM = /^\s*(?:>[> ]*|(?:[*+-]|\d+[.)])(?:\s+\[[xX ]\])?)$/
 
 /** Enter in a list or a quote starts the next item. In an empty item it ends the list. False: no item stands here. */
 export function continueList(text: NoteText): boolean {
   const caret = text.getCursor()
   const line = text.getLine(caret.line)
   const item = ITEM.exec(line)
-  if (!item || text.getSelection() || !line.slice(0, caret.ch).trim() || text.formatsAt(caret).has('code')) return false
+  if (!item || text.getSelection() || !line.slice(0, caret.ch).trim() || text.inCodeSpan(caret) || text.codeBlockAt(caret.line)) return false
   text.operation(() => {
     if (EMPTY_ITEM.test(line.trimEnd())) {
       replaceLine(text, caret.line, '')
       text.replaceSelection('\n', 'type')
       return
     }
-    const [, indent, mark, number, sign, space] = item
-    const next = number ? `${Number(number) + 1}${sign}` : mark!.replace(/x/i, ' ')
-    text.replaceSelection(`\n${indent}${next}${space}`, 'type')
+    const [, indent, mark, number, sign, space, task] = item
+    const next = number ? `${Number(number) + 1}${sign}` : mark
+    const box = task && !mark!.startsWith('>') ? '[ ] ' : ''
+    text.replaceSelection(`\n${indent}${next}${space}${box}`, 'type')
     if (number) countOn(text, caret.line + 1, indent!, Number(number) + 1)
   })
   return true
