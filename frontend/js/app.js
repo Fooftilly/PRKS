@@ -222,6 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConceptDetailReturnRefresh();
     initPrksRefusedEditRepaint();
     initPrksWorkPlacementSettle();
+    initPrksFolderShelfRefresh();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -606,6 +607,43 @@ function initPrksWorkPlacementSettle() {
     });
 }
 
+/* A Folder Library that still loads may hold the counts from before the change, so it refreshes once it has painted. */
+function prksRefreshFolderShelf(ctx) {
+    const route = ctx.lastResolvedRoute || ctx.route;
+    if (!route || route.name !== 'folders') return;
+    if (!ctx.lastResolvedRoute) ctx.__prksShelfChangedDuring = ctx.generation;
+    else void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+}
+
+function prksFlushFolderShelfRefresh(ctx, generation) {
+    const changedDuring = ctx.__prksShelfChangedDuring;
+    ctx.__prksShelfChangedDuring = null;
+    if (changedDuring === generation) prksRefreshFolderShelf(ctx);
+}
+
+/** An open Folder Library follows a status that another pane changed, or that PRKS took or refused. */
+function initPrksFolderShelfRefresh() {
+    if (window.__prksFolderShelfRefreshBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksFolderShelfRefreshBound = true;
+    let known = null;
+    async function check(event) {
+        const sent = (event && event.relayed) || event;
+        const taken = !!sent && !!sent.acknowledged && !!sent.op && prksUnsentStatusChanges([{ ...sent.op, status: 'pending' }]).length > 0;
+        const ops = await prksReadDurableOperations();
+        // A page painted while the queue cannot be read has no shelves: the next read paints them.
+        const unsent = ops ? prksUnsentStatusChanges(ops).map(op => op.op_id).sort().join() : 'unread';
+        const before = known;
+        known = unsent;
+        if ((!taken && (before === null || before === unsent)) || typeof prksForEachLiveTabContext !== 'function') return;
+        prksForEachLiveTabContext(prksRefreshFolderShelf);
+    }
+    let last = Promise.resolve();
+    const next = event => { last = last.then(() => check(event)).catch(function () {}); };
+    prksSync.subscribe(next);
+    next();
+}
+
 /* The pages that show a value Undo can restore. A loaded page loses its open
  * editors, so the pages with drafts of their own are not in the list. */
 const PRKS_UNDO_ROUTES = [
@@ -619,6 +657,7 @@ async function prksRepaintAfterUndo(except) {
     const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
+        if (ctx.tabId !== except && !route) return prksRefreshFolderShelf(ctx);
         if (ctx.tabId === except || !route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') shown.push(prksReloadPlaylistDetail(ctx, route.params.playlistId));
@@ -1035,13 +1074,15 @@ async function prksOfflineListFetch(listKey, path, signal, options) {
         return { value: null, source: 'unavailable', cachedAt: null };
     }
     const opts = options && typeof options === 'object' ? options : {};
-    return await prksOfflineReadList(listKey, path, {
+    const read = {
         signal: signal,
         domain: opts.domain,
         validate: opts.validate,
         preferCacheWhenOffline: opts.preferCacheWhenOffline === true,
         requestPolicy: opts.routeDisplay === true ? { offlineFallback: true } : undefined,
-    });
+    };
+    if (opts.fresh === true) read.requestPolicy = Object.assign({}, read.requestPolicy, { dedupe: false });
+    return await prksOfflineReadList(listKey, path, read);
 }
 
 // Server projection bounds; keep aligned with backend/domain/research/research_graph.py.
@@ -1607,10 +1648,32 @@ function prksApplyReadWorkOperations(ops) {
     return true;
 }
 
-/** The Folder hierarchy this device holds, with pending intent applied. */
+/** The Folder hierarchy this device holds, with pending intent applied. `ops` is null when the queue could not be read. */
 async function prksEffectiveFolderRows(rows, ops) {
     if (!Array.isArray(rows) || typeof prksEffectiveFolders !== 'function') return rows;
-    return prksEffectiveFolders(rows, ops || await prksDurableOperationsOrNone());
+    const pending = ops === undefined ? await prksReadDurableOperations() : ops;
+    return prksWithoutChangedStatusCounts(prksEffectiveFolders(rows, pending || []), pending);
+}
+
+function prksUnsentStatusChanges(ops) {
+    return ops.filter(op => op && op.operation === 'SET_WORK_METADATA_FIELD' && op.payload &&
+        op.payload.field === 'status' && op.status !== 'acknowledged' && op.status !== 'discarded');
+}
+
+/** The status counts are the server's: a Folder whose Work has an unsent status has none, and no Folder has them while the queue cannot tell. */
+async function prksWithoutChangedStatusCounts(rows, ops) {
+    if (!ops) return rows.map(row => row && row.status_counts !== undefined ? { ...row, status_counts: undefined } : row);
+    const works = new Set(prksUnsentStatusChanges(ops).map(op => op.entity_id));
+    if (!works.size || !rows.some(row => row && row.status_counts !== undefined)) return rows;
+    const held = await Promise.all([...works].map(id => prksOfflinePeekEntity('work', id).catch(() => null)));
+    const folders = new Set(held.map(work => work ? work.folder_id : undefined));
+    // null is a Work without a Folder; without the field, its Folder is not known.
+    const unknown = folders.has(undefined);
+    return rows.map(row => {
+        if (!row || row.status_counts === undefined || (!unknown && !folders.has(row.id))) return row;
+        const { status_counts: _counts, ...rest } = row;
+        return rest;
+    });
 }
 
 /** A server Folder detail as this device shows it: pending filings, moves and edits applied.
@@ -2575,7 +2638,9 @@ function prksIsFolderSummaryShape(row) {
     return prksHasUsableRowId(row) &&
         prksIsOptionalString(row.title) && prksIsOptionalString(row.description) &&
         prksIsFolderParentId(row) &&
-        prksIsFolderCount(row.work_count) && prksIsFolderCount(row.child_count);
+        prksIsFolderCount(row.work_count) && prksIsFolderCount(row.child_count) &&
+        (row.status_counts === undefined ||
+            (!!row.status_counts && typeof row.status_counts === 'object' && Object.values(row.status_counts).every(prksIsFolderCount)));
 }
 
 function prksIsFoldersIndexShape(value) {
@@ -3736,16 +3801,17 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'folders': {
                 const offlineFolders = await prksOfflineListFetch(
                     PRKS_FOLDERS_LIST_KEY, '/api/folders', routeSignal,
-                    { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
+                    // A read that another page began can hold the counts from before a status change.
+                    { routeDisplay: true, fresh: true, domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape }
                 );
                 if (stale()) return;
                 const cachedFolders = prksResolveOfflineFoldersIndex(offlineFolders);
-                const folderOps = await prksDurableOperationsOrNone();
+                const folderOps = await prksReadDurableOperations();
                 if (stale()) return;
                 /* A device that created a folder here and holds no hierarchy at
                  * all still has folders: its own. */
                 const effective = cachedFolders === null &&
-                    prksPendingFolderCreates(folderOps).length
+                    prksPendingFolderCreates(folderOps || []).length
                     ? await prksEffectiveFolderRows([], folderOps)
                     : await prksEffectiveFolderRows(cachedFolders, folderOps);
                 if (stale()) return;
@@ -5586,6 +5652,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         }
         prksPlayPageEnterAnimation(contentDiv);
     }
+    prksFlushFolderShelfRefresh(ctx, generation);
     prksFlushDeferredRefusalRepaints(ctx, generation);
 }
 

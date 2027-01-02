@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 export type AnimationChoice = 'system' | 'on' | 'reduced'
 
@@ -26,6 +26,16 @@ system?.addEventListener?.('change', (event) => { systemReduced.value = event.ma
 
 export const animationChoice = computed(() => choice.value)
 export const animationsReduced = computed(() => choice.value === 'reduced' || (choice.value === 'system' && systemReduced.value))
+
+/** Movement of a component that comes into the page. A choice to stop animations ends it at once. Call it in a hook of the component. */
+export function playEntrance(start: () => Animation[]): void {
+  if (animationsReduced.value) return
+  const moving = start()
+  const stop = watch(animationsReduced, () => {
+    for (const one of moving) one.finish()
+    stop()
+  }, { flush: 'sync' })
+}
 
 function apply(next: AnimationChoice): void {
   choice.value = next

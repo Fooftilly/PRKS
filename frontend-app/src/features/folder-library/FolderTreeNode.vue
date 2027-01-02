@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { t } from '../../i18n'
 import { useTreeTabStop } from '../../components/tree-keys'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -36,6 +36,13 @@ function onToggle(event: Event): void {
   event.stopPropagation()
   emit('toggle', props.node.id)
 }
+
+const shelfText = computed(() => {
+  const { shelf } = props.node
+  if (!shelf) return ''
+  const files = t('folders.tree.files', { count: shelf.files })
+  return t(shelf.below ? 'folders.shelf.below' : 'folders.shelf.own', { files, statuses: shelf.text })
+})
 
 const treeItem = props.role === 'treeitem'
 const tabStop = useTreeTabStop()
@@ -92,6 +99,14 @@ const takesFiles = useFolderDrop(row, () => ({
       <!-- The icon library replaces the placeholder: another symbol needs a new element. -->
       <span :key="node.symbol" class="prks-folder-tree__icon"><FolderIcon :name="node.symbol || 'folder'" /></span>
       <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
+      <!-- A narrow row hides the picture, not its numbers. -->
+      <span v-if="node.shelf" class="prks-sr-only" data-shelf-text>{{ node.shelf.below ? shelfText : node.shelf.text }}</span>
+      <span v-if="node.shelf" class="prks-folder-shelf" :title="shelfText">
+        <svg :width="node.shelf.width" height="28" :viewBox="`0 0 ${node.shelf.width} 28`" aria-hidden="true" focusable="false">
+          <path v-for="group in node.shelf.books" :key="group.status" class="prks-folder-shelf__books" :data-status="group.status" :d="group.path" />
+          <path class="prks-folder-shelf__board" :d="`M0 26h${node.shelf.width}`" />
+        </svg>
+      </span>
       <span v-if="node.meta" class="prks-folder-tree__meta">{{ node.meta }}</span>
     </a>
     <PrksIcon v-if="takesFiles" class="prks-folder-tree__take" name="folder-plus" size="nav" />

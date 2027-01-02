@@ -2605,7 +2605,23 @@
                 for (const spec of SUMMARY_ENTITIES) {
                     if (!await reconcileSummaryKind(result, spec, op)) return false;
                 }
-                return true;
+                return result.field !== 'status' || forgetStatusCounts();
+            }
+
+            /** The Folder list counts Works by status. The acknowledgement names neither the
+             * status from before nor the Folder, which another device can have changed, so all
+             * counts go until the next read. The write also keeps out a read that another tab
+             * began before, so it happens without counts too. */
+            async function forgetStatusCounts() {
+                const token = advanceDomainGeneration(DOMAIN_FOLDERS);
+                const cached = await requireStore().getList(FOLDERS_LIST_KEY).catch(function () { return null; });
+                if (!cached || !isRows(cached.value)) return dropUnprovenList(FOLDERS_LIST_KEY);
+                return cachePatchedList(FOLDERS_LIST_KEY, cached.value.map(function (row) {
+                    if (!row || row.status_counts === undefined) return row;
+                    const next = Object.assign({}, row);
+                    delete next.status_counts;
+                    return next;
+                }), DOMAIN_FOLDERS, token, cached);
             }
 
             /**

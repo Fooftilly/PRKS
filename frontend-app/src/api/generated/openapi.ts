@@ -6210,6 +6210,13 @@ export interface components {
             /** Private Notes */
             private_notes: string | null;
             /**
+             * Status Counts
+             * @description The Works of the Folder itself by reading status; a status without a Work is left out.
+             */
+            status_counts: {
+                [key: string]: number;
+            };
+            /**
              * Symbol
              * @enum {string}
              */

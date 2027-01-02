@@ -31627,6 +31627,14 @@
           "child_count": {
             "title": "Child Count",
             "type": "integer"
+          },
+          "status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The Works of the Folder itself by reading status; a status without a Work is left out.",
+            "title": "Status Counts",
+            "type": "object"
           }
         },
         "required": [
@@ -31640,7 +31648,8 @@
           "created_at",
           "updated_at",
           "work_count",
-          "child_count"
+          "child_count",
+          "status_counts"
         ],
         "type": "object"
       },

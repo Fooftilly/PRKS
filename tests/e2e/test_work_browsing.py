@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 
 from backend.storage.config import StorageConfig
@@ -1363,6 +1364,23 @@ class CardMenuTests(unittest.TestCase):
         page.get_by_role("alertdialog").get_by_role("button", name="Delete file").click()
         expect(self.card(page, 71)).to_have_count(0)
         expect(self.card(page, 72).locator(".work-card__link")).to_be_focused()
+
+    def test_the_shelf_of_a_folder_follows_the_status_of_its_files(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        folder = self.server.ids["folder"]
+        for number in (1, 2):
+            card = self.card(page, number)
+            card.click(button="right")
+            self.menu.locator("[data-work-menu='status']").hover()
+            page.locator("[data-work-menu-status='Completed']").click()
+            expect(card.locator(".status-badge")).to_have_text("Completed")
+            page.evaluate("async () => { await prksSync.settled(5000); prksNavigate('#/folders'); }")
+            shelf = page.locator(f".prks-folder-library [data-folder-id='{folder}'] .prks-folder-shelf")
+            expect(shelf).to_have_attribute("title", f"90 files: {number} completed, {90 - number} not started")
+            page.evaluate("route => { prksNavigate(route); }", "#/folders/" + folder)
+            self.cards.first.wait_for()
 
     def test_a_retry_after_half_a_save_takes_back_a_tag_that_was_saved(self):
         from playwright.sync_api import expect

@@ -171,6 +171,7 @@ class FolderCard(Folder):
 
     work_count: int
     child_count: int
+    status_counts: dict[str, int] = Field(description="The Works of the Folder itself by reading status; a status without a Work is left out.")
 
 
 class FolderChild(BaseModel):

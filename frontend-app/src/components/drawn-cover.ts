@@ -22,7 +22,7 @@ export function seedOf(text: string): number {
 }
 
 /** Mulberry32: numbers from 0 to 1 that depend on the seed alone. */
-function numbers(seed: number): () => number {
+export function numbers(seed: number): () => number {
   let state = seed
   return () => {
     state = (state + 0x6d2b79f5) | 0

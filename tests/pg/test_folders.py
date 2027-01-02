@@ -261,6 +261,28 @@ class WorkFilingTests(FolderTestCase):
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["folder_title"], None)
         self.assertEqual(self.filed(), [])
 
+    def test_the_catalog_counts_the_files_of_a_folder_by_status(self) -> None:
+        folder_id = self.add("A")
+        self.add("Inside", folder_id)
+        for title, status in (("One", "Completed"), ("Two", "Completed"), ("Three", "Paused")):
+            work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, title)
+            work_commands.update_metadata(self.db, self.ctx, work_id, {"status": status})
+            folder_commands.file_work(self.db, self.ctx, folder_id, work_id)
+        self.assertEqual([(row["title"], row["status_counts"]) for row in folder_commands.catalog(self.db, self.ctx)],
+                         [("A", {"Completed": 2, "Paused": 1}), ("Inside", {})])
+        other = self.other_actor().context
+        self.assertEqual(folder_commands.catalog(self.db, other), [])
+        theirs = folder_commands.create(self.db, other, "A")
+        work_id = works_fixtures.add_work(self.db, other, self.storage, "Four")
+        work_commands.update_metadata(self.db, other, work_id, {"status": "Planned"})
+        folder_commands.file_work(self.db, other, theirs, work_id)
+        self.assertEqual([(row["id"], row["status_counts"]) for row in folder_commands.catalog(self.db, other)], [(theirs, {"Planned": 1})])
+        self.assertEqual([row["status_counts"] for row in folder_commands.catalog(self.db, self.ctx)], [{"Completed": 2, "Paused": 1}, {}])
+        for ctx, folder, counts in ((self.ctx, folder_id, {"Completed": 2, "Paused": 1}), (other, theirs, {"Planned": 1})):
+            tag_id = tag_commands.create(self.db, ctx, "Shelf")["id"]
+            tag_commands.tag_folder(self.db, ctx, folder, tag_id)
+            self.assertEqual([(row["id"], row["status_counts"]) for row in folder_commands.tagged(self.db, ctx, "Shelf")], [(folder, counts)])
+
     def test_a_missing_work_or_folder_is_refused(self) -> None:
         folder_id, work_id = self.add("A"), works_fixtures.add_work(self.db, self.ctx, self.storage, "Paper")
         missing_work, missing_folder = generate("W"), generate("F")
@@ -665,7 +687,7 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
     @staticmethod
     def row(label: str, title: str, parent: Optional[str] = None, **fields: Any) -> dict[str, Any]:
         return {"child_count": 0, "color": "", "created_at": "<s>", "description": "", "id": label, "parent_id": parent,
-                "private_notes": "", "symbol": "", "title": title, "updated_at": "<s>", "work_count": 0, **fields}
+                "private_notes": "", "symbol": "", "title": title, "updated_at": "<s>", "work_count": 0, "status_counts": {}, **fields}
 
     def test_create_read_and_list(self) -> None:
         db, ctx = self.db, self.actor.context
@@ -775,8 +797,8 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
             role_commands.add(self.db, self.ctx, person, work, "Author")
         folder_commands.move_work(db, ctx, first, uncategorized)
         folder_commands.move_work(db, ctx, second, talks)
-        self.answer(self.catalog(), [self.row("<F Talks>", "Talks", work_count=1),
-                                     self.row("<F Uncategorized>", "Uncategorized", work_count=1)])
+        self.answer(self.catalog(), [self.row("<F Talks>", "Talks", work_count=1, status_counts={"Not Started": 1}),
+                                     self.row("<F Uncategorized>", "Uncategorized", work_count=1, status_counts={"Not Started": 1})])
         related = {"color": "", "symbol": "", "created_at": "<s>", "description": "", "parent_id": None, "private_notes": "", "updated_at": "<s>"}
         # A Work's related Folders hold its authors' other Works.
         self.answer(folder_commands.related(db, ctx, first), [{**related, "id": "<F Talks>", "title": "Talks"}])

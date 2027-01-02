@@ -1472,6 +1472,13 @@ export interface MessageParams {
   'folders.recent.newFile': never
   'folders.recent.noMatch': never
   'folders.recent.unavailable': never
+  'folders.shelf.below': { files: string | number; statuses: string | number }
+  'folders.shelf.completed': { count: number }
+  'folders.shelf.inProgress': { count: number }
+  'folders.shelf.notStarted': { count: number }
+  'folders.shelf.own': { files: string | number; statuses: string | number }
+  'folders.shelf.paused': { count: number }
+  'folders.shelf.planned': { count: number }
   'folders.tagRemoveFailed': never
   'folders.tree.collapse': never
   'folders.tree.create': { name: string | number }
