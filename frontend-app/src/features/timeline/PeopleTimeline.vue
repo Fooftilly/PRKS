@@ -391,7 +391,7 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
       </div>
 
       <div v-if="missing.length" class="timeline__missing" role="group" :aria-labelledby="`${id}-missing`">
-        <h3 :id="`${id}-missing`">{{ t('timeline.missing.title') }} <span class="research-entity__section-count">{{ missing.length }}</span></h3>
+        <h3 :id="`${id}-missing`">{{ t('timeline.missing.title') }} <span class="research-entity__section-count">{{ formatters().number(missing.length) }}</span></h3>
         <p class="meta-row">{{ t('timeline.missing.help') }}</p>
         <ul>
           <li v-for="line in missing" :key="line.key"><a :href="line.href" dir="auto">{{ line.text }}</a> <span dir="auto">{{ line.date }}</span></li>

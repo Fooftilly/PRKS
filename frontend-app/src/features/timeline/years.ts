@@ -1,5 +1,5 @@
 import { isoDay, isoYear, readDate, type Calendar } from '../../domain/dates'
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 
 /** A date as text holds it. `year` counts as a calendar does: 0 is 1 BC, -398 is 399 BC. */
 export interface YearOf {
@@ -44,7 +44,8 @@ export function readYear(value: string): YearOf | null {
 }
 
 export function yearText(year: number): string {
-  return year > 0 ? String(year) : t('people.date.bc', { year: String(1 - year) })
+  const digits = (value: number): string => formatters().number(value, { useGrouping: false })
+  return year > 0 ? digits(year) : t('people.date.bc', { year: digits(1 - year) })
 }
 
 export function dateYearText(date: YearOf): string {

@@ -18,7 +18,7 @@ import unittest
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (PERSON_B_LAST, PERSON_DISPLAY, PERSON_GROUP_NAME,
                                 seed_people_library)
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 
 
@@ -981,6 +981,7 @@ class DurablePersonGroupTests(unittest.TestCase):
             service_workers='block', viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
         self.addCleanup(context.close)
         page = context.new_page()
+        self.addCleanup(PageCollector(page, server.origin).assert_clean)
         page.goto(server.origin + '/')
         page.wait_for_function("() => typeof prksNavigate === 'function'")
         self.detail(page, server.ids['person_group'])
@@ -990,6 +991,7 @@ class DurablePersonGroupTests(unittest.TestCase):
         expect(marks).to_have_count(0)
 
         other = context.new_page()
+        self.addCleanup(PageCollector(other, server.origin).assert_clean)
         other.goto(server.origin + '/')
         other.wait_for_function('() => window.prksSync?.store && window.prksSaveWorkFieldDurably')
         other.evaluate('''id => prksSaveWorkFieldDurably(id, 'year', '1950')''', server.ids['work_a'])
