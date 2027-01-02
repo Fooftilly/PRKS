@@ -212,13 +212,13 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[s
                   tuple(found["missing"] or ()), found["content_sha256"], found["source_sha256"])
 
 
-def read_target(scope: LibraryScope, work_id: str, *, books: bool = False) -> Optional[Target]:
-    """The Work's annotation target in this snapshot; None when there is no such Work.
+def read_target(scope: LibraryScope, work_id: str, named: Optional[str] = None, *, books: bool = False) -> Optional[Target]:
+    """The Work's annotation target in this snapshot; None when there is no such Work. ``named``: as for :func:`lock_target`.
 
     Only a caller that never writes or reads PDF bytes may ask for ``books``."""
     if scope.execute(_WORK_EXISTS, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=False, books=books)
+    return _resolve(scope, work_id, lock=False, named=named, books=books)
 
 
 def lock_target(scope: LibraryScope, work_id: str, named: Optional[str] = None, *, books: bool = False) -> Optional[Target]:
@@ -371,10 +371,13 @@ def bump_set(scope: LibraryScope, target: Target) -> int:
     return int(row["canonical"])
 
 
-def snapshot(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
-    """``get_work_annotations_snapshot``: values, revisions and set revisions from one snapshot."""
-    target = read_target(scope, work_id, books=True)
-    if target is None:
+def snapshot(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """``get_work_annotations_snapshot``: values, revisions and set revisions from one snapshot.
+
+    ``named``: a PDF of the Work in place of the main one; None when the Work has no such PDF.
+    """
+    target = read_target(scope, work_id, named, books=True)
+    if target is None or (named is not None and target.asset_id is None):
         return None
     items: list[dict[str, Any]] = []
     present: list[dict[str, Any]] = []
