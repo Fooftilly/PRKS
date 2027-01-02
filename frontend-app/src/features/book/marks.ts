@@ -62,7 +62,7 @@ export interface Found {
 export function findWords(letters: string, words: string, most: number): Found[] {
   const wanted = plainLetters(words).replaceAll(NO_LETTER, '').trim()
   if (!wanted) return []
-  const pattern = new RegExp(wanted.split(/ +/).map((word) => word.replace(/[^]/gu, (letter) => `${letter.replace(/[\\^$.*+?()[\]{}|]/, '\\$&')}\\0*`)).join(' +'), 'g')
+  const pattern = new RegExp(wanted.split(/ +/).map((word) => word.replace(/[^]/gu, (letter) => `${letter.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\0*`)).join(' +'), 'g')
   const found: Found[] = []
   for (const match of letters.matchAll(pattern)) {
     if (found.push({ start: match.index, end: match.index + match[0].length }) === most) break
