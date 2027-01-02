@@ -73,8 +73,6 @@ CDN_RUNTIME_MARKERS = (
 CDN_LOADER_MARKERS = (
     "fonts.googleapis.com",
     "fonts.gstatic.com",
-    "cdn.jsdelivr.net/npm/easymde",
-    "cdn.jsdelivr.net/npm/codemirror",
     "cdn.jsdelivr.net/npm/lucide",
     "cdn.jsdelivr.net/npm/@embedpdf/snippet",
     "cdn.jsdelivr.net/npm/cytoscape",
@@ -127,11 +125,6 @@ CSL_VENDOR_FILES = tuple(
 REGISTERED_VENDOR_RUNTIME_FILES = (
     "inter/inter.css",
     "inter/InterVariable.woff2",
-    "easymde/easymde.min.css",
-    "easymde/easymde.min.js",
-    "codemirror/codemirror.js",
-    "codemirror/show-hint.js",
-    "codemirror/show-hint.css",
     "dompurify/purify.min.js",
     "lucide/lucide.min.js",
     "cytoscape/cytoscape.min.js",
@@ -477,8 +470,6 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
 
     checks = [
         ("dompurify", "dompurify", ["purify.min.js"], "sha256"),
-        ("easymde", "easymde", ["easymde.min.js", "easymde.min.css"], None),
-        ("codemirror", "codemirror", ["codemirror.js", "show-hint.js", "show-hint.css"], None),
         ("lucide", "lucide", ["lucide.min.js"], "sha256"),
         ("citeproc", "citeproc", ["citeproc.js"], "sha256"),
         ("idb", "idb", ["idb.min.js"], "sha256"),
@@ -529,11 +520,8 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
             for key in (
                 f"sha256-{filename}",
                 f"sha256-{stem}",
-                "sha256-js" if filename.endswith(".js") and "show-hint" not in filename else None,
-                "sha256-css" if filename.endswith(".css") and "show-hint" not in filename else None,
-                "sha256-lib" if filename == "codemirror.js" else None,
-                "sha256-show-hint-js" if filename == "show-hint.js" else None,
-                "sha256-show-hint-css" if filename == "show-hint.css" else None,
+                "sha256-js" if filename.endswith(".js") else None,
+                "sha256-css" if filename.endswith(".css") else None,
                 "sha256" if primary_sha_key == "sha256" and filename.endswith(".js") else None,
             ):
                 if key and key in meta:
@@ -645,22 +633,6 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
     # Derive versions from authoritative sources where possible.
     fv = load_json(root / "tools" / "frontend-vendor" / "package.json")["dependencies"]
     add("dompurify", fv["dompurify"], ["dompurify/purify.min.js"], "npm:tools/frontend-vendor")
-    add(
-        "easymde",
-        fv["easymde"],
-        ["easymde/easymde.min.js", "easymde/easymde.min.css"],
-        "npm:tools/frontend-vendor",
-    )
-    add(
-        "codemirror",
-        fv["codemirror"],
-        [
-            "codemirror/codemirror.js",
-            "codemirror/show-hint.js",
-            "codemirror/show-hint.css",
-        ],
-        "npm:tools/frontend-vendor",
-    )
     add("lucide", fv["lucide"], ["lucide/lucide.min.js"], "npm:tools/frontend-vendor")
     add("citeproc", fv["citeproc"], ["citeproc/citeproc.js"], "npm:tools/frontend-vendor")
     add("idb", fv["idb"], ["idb/idb.min.js"], "npm:tools/frontend-vendor")

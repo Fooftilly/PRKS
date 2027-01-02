@@ -721,10 +721,10 @@ ce.isContentEditable = true;
 ce.setAttribute('contenteditable', 'true');
 document.body.appendChild(ce);
 const cm = document.createElement('div');
-cm.className = 'CodeMirror';
+cm.className = 'note-editor';
 document.body.appendChild(cm);
 const linux = root.navigator.platform;
-for (const [name, target] of [['textarea', textarea], ['input', inputEl], ['contenteditable', ce], ['CodeMirror', cm]]) {
+for (const [name, target] of [['textarea', textarea], ['input', inputEl], ['contenteditable', ce], ['notes editor', cm]]) {
     document.activeElement = target;
     for (const [platform, mods, opens] of [
         ['Linux x86_64', { ctrl: true }, true],

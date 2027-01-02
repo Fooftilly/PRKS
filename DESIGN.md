@@ -22,7 +22,7 @@ It governs:
 It does not govern:
 
 - EmbedPDF rendering, selection, or annotation mechanics
-- EasyMDE/CodeMirror editor internals beyond the PRKS-owned chrome around them
+- CodeMirror internals of the notes editor beyond the PRKS-owned chrome around them
 - Cytoscape graph node/edge palettes (domain visualization)
 - illustrated logo/icon artwork
 
@@ -501,11 +501,11 @@ All controls share height, border, background, text, focus ring, disabled state,
 
 Example text has one colour in every field, theme and browser: the global `::placeholder` rule (`--text-tertiary`, full opacity). Do not set it for one field.
 
-Preserve specialized EasyMDE, combobox, and segmented controls; their outer visual treatment must conform.
+Preserve the specialized notes editor, combobox, and segmented controls; their outer visual treatment must conform.
 
 `.prks-field__label` is `text-xs` / 600. Do not uppercase it.
 
-Migrated Vue forms wrap ordinary labeled native `input` / `select` / `textarea` in `PrksField`. The native control binds slot props `labelledBy` and `describedBy`: the label id, then help and error ids composed in that order (not replaced). Comboboxes, segmented status, EasyMDE, and search-advanced rows stay specialized and do not go through `PrksField`. Projects and the Argument editor use `PrksChoiceGroup` for short single-choice lists. Each group uses native radio inputs and adapts to its pane. For larger verdict lists or a saved verdict outside the catalog, the Argument editor keeps its compact label and select as direct flex children of `.prks-arg-row`. The `required` prop of `PrksField` adds the required marker below and passes `aria-required` to the control.
+Migrated Vue forms wrap ordinary labeled native `input` / `select` / `textarea` in `PrksField`. The native control binds slot props `labelledBy` and `describedBy`: the label id, then help and error ids composed in that order (not replaced). Comboboxes, segmented status, the notes editor, and search-advanced rows stay specialized and do not go through `PrksField`. Projects and the Argument editor use `PrksChoiceGroup` for short single-choice lists. Each group uses native radio inputs and adapts to its pane. For larger verdict lists or a saved verdict outside the catalog, the Argument editor keeps its compact label and select as direct flex children of `.prks-arg-row`. The `required` prop of `PrksField` adds the required marker below and passes `aria-required` to the control.
 
 `.prks-field__required` is the required marker: the word `Required` in `text-2xs` tertiary text after a label (or a section title when the whole section is required). Required is never communicated by color, an asterisk, or placeholder text alone. Pair it with `aria-required="true"` on a native control; when the marker sits inside a `<label>`, mark the span `aria-hidden="true"` so the accessible name stays the field name. Optional groups use the matching `Optional` wording on their disclosure.
 
@@ -757,7 +757,7 @@ Do not add a third in-pane title row. Right-panel Details may still show the Tit
 
 ### File notes presentation
 
-File notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation only:
+File notes remain TabContext-owned (drafts, sync, editor). Presentation only:
 
 | State | Presentation |
 | --- | --- |
@@ -1510,11 +1510,11 @@ Profile pages separate summary metadata (lifespan, aliases, groups) from long-fo
 
 ## Third-party integration boundaries
 
-### EasyMDE
+### CodeMirror
 
-PRKS owns: outer border, surface, toolbar colors, focus relationship, theme overrides, spacing around the editor.
+PRKS owns: the toolbar, the preview, the keys, the look of the text, the suggestion list (`frontend-app/src/note-editor/`).
 
-EasyMDE owns: editor mechanics.
+CodeMirror owns: the text, the selection, undo, input methods, and which lines are drawn.
 
 ### EmbedPDF
 
@@ -1579,7 +1579,7 @@ Each exception states the component, the rule being broken, why, and whether it 
 | --- | --- | --- | --- |
 | PDF canvas / EmbedPDF pane | Surface tokens; square chrome only around the viewer | The canvas background is owned by the PDF renderer; light-theme pane chrome `--pdf-pane-chrome-light` is a documented PDF-integration surface, not a generic page gray | Permanent |
 | PDF toolbar buttons in a reader 520px wide or narrower | Touch target of 44 × 44 px | The buttons are 40 × 44 px on a touch screen, so that the toolbar fits one row down to a 360px phone | Permanent |
-| EasyMDE / CodeMirror internals | UI type scale, focus ring, square chrome | Editor mechanics and generated markup are third-party; PRKS styles the wrap, toolbar, and theme tokens only | Permanent |
+| CodeMirror internals | UI type scale, focus ring, square chrome | Editor mechanics and generated markup are third-party; PRKS styles the wrap, toolbar, and theme tokens only | Permanent |
 | User-selected tag color | Generic accent palette | Tag color is user/domain data via `--tag-accent` | Permanent |
 | Document-type colors | Generic accent palette | Type identity is domain data via `--doc-type-color` | Permanent |
 | Research Graph node/edge palette | Generic accent palette; no decorative color | Graph categories are domain visualization inside Cytoscape, not UI chrome | Permanent |

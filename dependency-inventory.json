@@ -387,37 +387,6 @@
       "dependabot_monitored": true
     },
     {
-      "name": "easymde",
-      "scope": "vendor",
-      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.easymde",
-      "manifest": "tools/frontend-vendor/package.json",
-      "lockfile": "tools/frontend-vendor/package-lock.json",
-      "generated_assets": [
-        "frontend/vendor/easymde/easymde.min.js",
-        "frontend/vendor/easymde/easymde.min.css",
-        "frontend/vendor/easymde/VERSION"
-      ],
-      "version_metadata": "frontend/vendor/easymde/VERSION",
-      "exact_installed_version_check": false,
-      "dependabot_monitored": true
-    },
-    {
-      "name": "codemirror",
-      "scope": "vendor",
-      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.codemirror",
-      "manifest": "tools/frontend-vendor/package.json",
-      "lockfile": "tools/frontend-vendor/package-lock.json",
-      "generated_assets": [
-        "frontend/vendor/codemirror/codemirror.js",
-        "frontend/vendor/codemirror/show-hint.js",
-        "frontend/vendor/codemirror/show-hint.css",
-        "frontend/vendor/codemirror/VERSION"
-      ],
-      "version_metadata": "frontend/vendor/codemirror/VERSION",
-      "exact_installed_version_check": false,
-      "dependabot_monitored": true
-    },
-    {
       "name": "lucide",
       "scope": "vendor",
       "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.lucide",
@@ -486,6 +455,104 @@
         "frontend/vue/BUILD-MANIFEST.json"
       ],
       "version_metadata": "frontend/vue/BUILD-MANIFEST.json -> tanstackVueQuery",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@codemirror/autocomplete",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@codemirror/autocomplete",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@codemirror/commands",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@codemirror/commands",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@codemirror/language",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@codemirror/language",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@codemirror/state",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@codemirror/state",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@codemirror/view",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@codemirror/view",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "@lezer/markdown",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.@lezer/markdown",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "style-mod",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.style-mod",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
       "exact_installed_version_check": false,
       "dependabot_monitored": true
     },

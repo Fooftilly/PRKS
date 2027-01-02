@@ -51,7 +51,7 @@ class AccessibilityTests(unittest.TestCase):
 
         page.evaluate("id => window.prksNavigate('#/works/' + id)", server.ids["work_a"])
         page.locator(".work-detail").first.wait_for(state="visible", timeout=20000)
-        page.locator(".CodeMirror").first.wait_for(state="visible", timeout=30000)
+        page.locator(".cm-editor").first.wait_for(state="visible", timeout=30000)
         _wait_pdf_viewer(page)
         findings += describe("Work and its PDF viewer", scan(page, ".work-detail"))
 

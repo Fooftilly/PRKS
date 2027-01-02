@@ -16,7 +16,7 @@
  * Physical placement may differ from the semantic section:
  *   .prks-btn, .prks-icon-btn — B4 Vue primitives; canonical rules in 05;
  *     .prks-btn--quiet-danger is physically in 12.
- *   .prks-field — B4 Vue primitive; 06. Combobox/EasyMDE stay specialized.
+ *   .prks-field — B4 Vue primitive; 06. Combobox and notes editor stay specialized.
  *   .prks-tab, .prks-tabs — shared/retained; Vue Arguments + Folder Library
  *     and classic callers. Canonical rules in 07. Not dead, not classic-only.
  *   .prks-list-row — shared; 08. Work cards stay B5 feature CSS.
@@ -17047,11 +17047,8 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* 13 Third-party integrations */
-/* EasyMDE: work detail only (single block, flush in notes pane) */
-.document-view--work .work-notes-editor-wrap .EasyMDEContainer {
-    border: none;
-    border-radius: 0;
-    background: transparent;
+/* The notes editor (`frontend-app/src/note-editor/`): its text is CodeMirror. */
+.document-view--work .work-notes-editor-wrap .note-editor {
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -17059,64 +17056,186 @@ a.prks-project-link__title:focus-visible {
     overflow: hidden;
 }
 
+/* A file's notes and a Note show a preview with the same class. */
+.editor-toolbar {
+    position: relative;
+    user-select: none;
+}
+
+.editor-toolbar button {
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+}
+
+.editor-toolbar button:is(:hover, .active) {
+    background: #fcfcfc;
+    border-color: #95a5a6;
+}
+
+.editor-toolbar.disabled-for-preview button:not(.no-disable) {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.editor-toolbar.fullscreen {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 9;
+    box-sizing: border-box;
+    height: 50px;
+    padding: 10px;
+}
+
 .document-view--work .work-notes-editor-wrap .editor-toolbar {
-    border: none;
     border-bottom: 1px solid var(--border);
-    border-radius: 0;
     background: var(--surface-muted);
     flex-shrink: 0;
 }
 
 .document-view--work .work-notes-editor-wrap .editor-toolbar button {
-    border-radius: 0 !important;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 6px;
     color: var(--text-primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
-.document-view--work .work-notes-editor-wrap .editor-toolbar button i:not(.separator) {
+.document-view--work .work-notes-editor-wrap .editor-toolbar button i {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-style: normal;
 }
 
-.document-view--work .work-notes-editor-wrap .CodeMirror {
-    border: none;
-    border-radius: 0;
+.document-view--work .work-notes-editor-wrap .note-editor__text {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 10px;
+    overflow: hidden;
+    background: var(--surface);
+    color: var(--text-primary);
     font-family: 'Inter', sans-serif;
     font-size: 0.95rem;
-    flex: 1 !important;
-    min-height: 0 !important;
-    height: auto !important;
 }
 
-/* EasyMDE's link, URL and quote grays are 3.5:1 or less on its white editor. */
-.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-link,
-.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-url,
-.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-quote {
+.document-view--work .work-notes-editor-wrap .note-editor__text--fullscreen {
+    position: fixed;
+    inset: 50px 0 0;
+    z-index: 8;
+}
+
+.document-view--work .work-notes-editor-wrap .note-editor__text--sided {
+    width: 50%;
+}
+
+.note-editor .note-editor__text .cm-editor {
+    flex: 1;
+    /* One line stays in the lowest pane. */
+    min-height: 2.5em;
+}
+
+/* The caret shows the focus. */
+.note-editor .note-editor__text .cm-editor.cm-focused {
+    outline: none;
+}
+
+.note-editor .note-editor__text .cm-scroller {
+    font-family: inherit;
+    line-height: inherit;
+}
+
+.note-editor .note-editor__text .cm-content {
+    caret-color: currentColor;
+}
+
+.note-editor .note-editor__text .cm-line {
+    padding: 0 4px;
+}
+
+.note-editor .note-editor__text .cm-cursor {
+    border-left-color: currentColor;
+}
+
+.note-editor .note-editor__text .cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+.note-editor .note-editor__text :is(.cm-header, .cm-strong) {
+    font-weight: bold;
+}
+
+.note-editor .note-editor__text .cm-em {
+    font-style: italic;
+}
+
+.note-editor .note-editor__text .cm-strikethrough {
+    text-decoration: line-through;
+}
+
+.note-editor .note-editor__text .cm-comment {
+    background: rgba(0, 0, 0, 0.05);
+}
+
+.note-editor .note-editor__text .cm-quote {
+    font-style: italic;
+}
+
+.note-editor .note-editor__text .cm-link {
+    text-decoration: underline;
+}
+
+.note-editor .note-editor__text .cm-link,
+.note-editor .note-editor__text .cm-url,
+.note-editor .note-editor__text .cm-quote {
     color: var(--text-secondary);
 }
 
-.document-view--work .work-notes-editor-wrap .CodeMirror-wrap {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+.editor-preview-full {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
 }
 
-.document-view--work .work-notes-editor-wrap .CodeMirror-scroll {
-    min-height: 0;
-    flex: 1;
+.editor-preview-side {
+    position: fixed;
+    inset: 50px 0 0 auto;
+    z-index: 9;
+    width: 50%;
+    border: 1px solid #ddd;
+    overflow-wrap: break-word;
+}
+
+.editor-preview {
+    box-sizing: border-box;
+    padding: 10px;
+    overflow: auto;
+    background: #fafafa;
+}
+
+.editor-preview:not(.editor-preview-active, .editor-preview-active-side) {
+    display: none;
 }
 
 .document-view--work .work-notes-editor-wrap .editor-statusbar {
-    border: none;
-    border-top: 1px solid var(--border);
-    border-radius: 0;
     flex-shrink: 0;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 12px;
+    text-align: right;
+}
+
+.editor-statusbar span {
+    display: inline-block;
+    min-width: 4em;
+    margin-left: 1em;
 }
 
 .work-notes-editor-wrap {
@@ -17131,10 +17250,6 @@ a.prks-project-link__title:focus-visible {
 .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
     display: flex;
     padding: 0;
-}
-
-.work-notes-editor-wrap .editor-toolbar .separator {
-    display: none;
 }
 
 .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) > button {
@@ -17201,7 +17316,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* Tiles isolate their children, so raise the active tile above the ribbon too. */
-.prks-tile:has(.work-notes-pane[data-notes-keyboard], .work-notes-pane .CodeMirror-fullscreen) {
+.prks-tile:has(.work-notes-pane[data-notes-keyboard], .work-notes-pane .note-editor__text--fullscreen) {
     position: relative;
     z-index: var(--z-overlay);
 }
@@ -17256,7 +17371,7 @@ a.prks-project-link__title:focus-visible {
     grid-column: 6;
 }
 
-.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror {
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .note-editor__text {
     padding-block: var(--space-xs);
 }
 
@@ -17280,38 +17395,32 @@ a.prks-project-link__title:focus-visible {
     display: none;
 }
 
-/* EasyMDE sets its minHeight inline on the scroller; above the keyboard it must shrink to the frame. */
-.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror-scroll {
-    min-height: 0 !important;
+/* Above the keyboard the text must shrink to the frame. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .note-editor__text .cm-editor {
+    min-height: 0;
 }
 
 @media (any-pointer: coarse) {
-    .document-view--work .work-notes-editor-wrap .CodeMirror { font-size: max(1rem, 16px); }
+    .document-view--work .work-notes-editor-wrap .note-editor__text { font-size: max(1rem, 16px); }
 }
 
-/* EasyMDE normally pins fullscreen controls and both columns to the
+/* Full screen pins the controls and both columns to the
  * layout viewport. Keep them inside the smaller writing area instead. */
-.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.CodeMirror-fullscreen) {
+.work-notes-pane[data-notes-keyboard] .note-editor:has(.note-editor__text--fullscreen) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
 }
 
-.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.editor-preview-active-side) {
+.work-notes-pane[data-notes-keyboard] .note-editor:has(.editor-preview-active-side) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.work-notes-pane[data-notes-keyboard] .EasyMDEContainer :is(.CodeMirror-fullscreen, .editor-preview-active-side) {
+.work-notes-pane[data-notes-keyboard] .note-editor :is(.note-editor__text--fullscreen, .editor-preview-active-side) {
     position: relative !important;
     inset: auto;
     width: auto !important;
     min-width: 0;
-}
-
-.work-notes-pane[data-notes-keyboard] .editor-toolbar .separator,
-.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::before,
-.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::after {
-    display: none;
 }
 
 .document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .editor-toolbar {
@@ -17334,10 +17443,15 @@ a.prks-project-link__title:focus-visible {
     height: 44px;
 }
 
-/* Suggestions after [[. The add-on puts the list in the body, above a full-screen editor.
- * `body >` wins over the add-on's sheet, which loads later. */
-body > .CodeMirror-hints {
+/* Suggestions after [[. The list stands in the body, above a full-screen editor. `:root body` wins over the styles of CodeMirror. */
+:root body .cm-tooltip.cm-tooltip-autocomplete {
     z-index: 10050;
+    border: 0;
+    background: transparent;
+}
+
+:root body .cm-tooltip.cm-tooltip-autocomplete > ul {
+    min-width: 0;
     width: max-content;
     max-width: min(28rem, calc(100vw - 2 * var(--space-sm)));
     /* Eight rows with a second line. */
@@ -17352,13 +17466,7 @@ body > .CodeMirror-hints {
     box-shadow: none;
 }
 
-body > .CodeMirror-hints .CodeMirror-hint {
-    border-radius: 0;
-    color: inherit;
-    white-space: normal;
-}
-
-body > .CodeMirror-hints .prks-note-hint {
+:root body .cm-tooltip.cm-tooltip-autocomplete > ul > .prks-note-hint {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--space-sm);
@@ -17367,21 +17475,16 @@ body > .CodeMirror-hints .prks-note-hint {
     min-height: var(--control-height-md);
     padding: var(--space-xs) var(--space-md);
     line-height: 1.3;
+    white-space: normal;
 }
 
-.prks-note-hint > .prks-icon {
+.prks-note-hint__icon {
     grid-row: 1;
     align-self: center;
     color: var(--text-secondary);
 }
 
-/* CodeMirror takes the padding off a row when the list gets a scrollbar. */
-.prks-note-hint__name,
-.prks-note-hint__detail {
-    padding-right: var(--space-sm);
-}
-
-.prks-note-hint__name {
+.prks-note-hint .cm-completionLabel {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -17398,19 +17501,18 @@ body > .CodeMirror-hints .prks-note-hint {
     white-space: nowrap;
 }
 
-body > .CodeMirror-hints .CodeMirror-hint-active {
+:root body .cm-tooltip.cm-tooltip-autocomplete > ul > .prks-note-hint[aria-selected] {
     background: var(--surface-selected);
     color: var(--text-primary);
 }
 
 @media (any-pointer: coarse) {
-    body > .CodeMirror-hints .prks-note-hint {
+    :root body .cm-tooltip.cm-tooltip-autocomplete > ul > .prks-note-hint {
         min-height: 44px;
     }
 }
 
-/* The global reset takes the browser's own look off lists, quotes and tables: rendered Markdown gets one here.
- * The pane in the selector wins over EasyMDE's sheet, which loads later. */
+/* The global reset takes the browser's own look off lists, quotes and tables: rendered Markdown gets one here. */
 :is(.research-md, .work-notes-editor-wrap .editor-preview) {
     line-height: 1.55;
     overflow-wrap: break-word;
@@ -17633,21 +17735,15 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     padding-inline: max(10px, calc((100% - 72ch) / 2));
 }
 
-/* EasyMDE scales the headings of the source with the window: up to three times the text of the note. */
-.work-notes-editor-wrap .cm-s-easymde :is(.cm-header-1, .cm-header-2, .cm-header-3, .cm-header-4, .cm-header-5, .cm-header-6) {
-    font-size: 1em;
-    line-height: inherit;
-}
-
-.work-notes-editor-wrap .cm-s-easymde .cm-header-1 {
+.note-editor .note-editor__text .cm-header-1 {
     font-size: 1.25rem;
 }
 
-.work-notes-editor-wrap .cm-s-easymde .cm-header-2 {
+.note-editor .note-editor__text .cm-header-2 {
     font-size: 1.0625rem;
 }
 
-/* Wiki links in EasyMDE preview */
+/* Wiki links in the preview */
 .editor-preview-side .wiki-link-internal,
 .editor-preview .wiki-link-internal {
     color: var(--accent-text);
@@ -17729,7 +17825,7 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     border-bottom-color: transparent;
 }
 
-/* EasyMDE dark theme (explicit dark + system dark) */
+/* The notes editor in the dark theme (explicit dark + system dark) */
 :root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar {
     background: var(--surface-muted) !important;
     border-color: var(--border) !important;
@@ -17747,27 +17843,13 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     color: var(--text-primary) !important;
 }
 
-/* Keep separator text hidden (EasyMDE uses "|" inside i.separator); do not inherit button color. */
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar i.separator {
-    color: transparent !important;
-    border-left-color: var(--border) !important;
-    border-right-color: var(--surface-muted) !important;
-}
-
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-toolbar button {
         border-color: var(--border) !important;
         color: var(--text-primary) !important;
     }
-
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-toolbar i.separator {
-        color: transparent !important;
-        border-left-color: var(--border) !important;
-        border-right-color: var(--surface-muted) !important;
-    }
 }
 
-/* EasyMDE default ties .active to #fcfcfc; without this, dark theme keeps a white tile and light icons vanish. */
 :root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar button:hover,
 :root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar button.active {
     background: var(--surface) !important;
@@ -17794,57 +17876,35 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     }
 }
 
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar.fullscreen,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .EasyMDEContainer .editor-toolbar.fullscreen {
+:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-toolbar.fullscreen {
     background: var(--surface-muted) !important;
     border-color: var(--border) !important;
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-toolbar.fullscreen,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .EasyMDEContainer .editor-toolbar.fullscreen {
+    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-toolbar.fullscreen {
         background: var(--surface-muted) !important;
         border-color: var(--border) !important;
     }
 }
 
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .CodeMirror,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .CodeMirror-scroll,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .cm-s-easymde {
-    background-color: var(--surface-muted) !important;
-    color: var(--text-primary) !important;
+:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .note-editor__text {
+    background: var(--surface-muted);
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .CodeMirror,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .CodeMirror-scroll,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .cm-s-easymde {
-        background-color: var(--surface-muted) !important;
-        color: var(--text-primary) !important;
+    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .note-editor__text {
+        background: var(--surface-muted);
     }
 }
 
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .CodeMirror-cursor {
-    border-left-color: var(--text-primary) !important;
+:root[data-theme="dark"] .note-editor .note-editor__text .cm-header {
+    color: var(--text-secondary);
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .CodeMirror-cursor {
-        border-left-color: var(--text-primary) !important;
-    }
-}
-
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-header,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-string,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-link {
-    color: var(--text-secondary) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-header,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-string,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-link {
-        color: var(--text-secondary) !important;
+    :root:not([data-theme="light"]) .note-editor .note-editor__text .cm-header {
+        color: var(--text-secondary);
     }
 }
 

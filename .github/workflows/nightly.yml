@@ -13,6 +13,10 @@ on:
         description: "Publish the image and delete the old ones"
         required: true
         type: boolean
+      passed:
+        description: "The commit on which the caller saw every gate pass"
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       publish:
@@ -59,6 +63,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          PASSED: ${{ inputs.passed }}
         run: |
           set -euo pipefail
           if [[ "$EVENT" == "pull_request" ]]; then
@@ -67,7 +72,7 @@ jobs:
           fi
           [[ "$REF" == "refs/heads/master" ]] || { echo "::error::A nightly image comes from master, not $REF."; exit 1; }
           printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-          python3 scripts/release/nightly.py plan --sha "$GITHUB_SHA"
+          python3 scripts/release/nightly.py plan --sha "$GITHUB_SHA" --passed "$PASSED"
 
   image:
     name: Image

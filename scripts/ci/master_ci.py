@@ -296,8 +296,11 @@ def _withdraw(client: Client, workflow: str, run: dict[str, Any], tested: str, f
 
 
 def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: bool = False,
-            sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, list[str]]:
+            sleep: Callable[[float], None] = time.sleep, now: datetime | None = None,
+            passed_on: dict[str, str] | None = None) -> tuple[bool, list[str]]:
     """Bring every workflow up to date with master's head, then wait for all. Returns (passed, messages).
+
+    ``passed_on`` receives the commit that each passed workflow tested.
 
     The head is read live once, not from the scheduled run's own commit,
     because a dispatch always runs on the branch's current head: deciding and
@@ -319,6 +322,8 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
         if conclusion != "success":
             passed = False
             annotate(finished[workflow])
+        elif passed_on is not None:
+            passed_on[workflow] = tested
 
     held: list[str] = []
     failed_to_start: set[str] = set()
@@ -347,6 +352,8 @@ def run_all(client: Client, workflows: tuple[str, ...] = WORKFLOWS, *, dry_run: 
             message, run = f"{workflow}: could not start: {error}", None
             failed_to_start.add(workflow)
             annotate(message)
+        if run is None and workflow not in failed_to_start and not dry_run and passed_on is not None:
+            passed_on[workflow] = tested or head
         if run is not None and tested is not None and run.get("head_sha") != tested:
             # The dispatch takes master's head when GitHub receives it, so it can move after the last read.
             cancelled, message = _withdraw(client, workflow, run, tested, AFTER[workflow])
@@ -485,6 +492,12 @@ def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
     return passed, messages[0]
 
 
+def passed_commit(passed_on: dict[str, str]) -> str:
+    """The commit on which every workflow in ``WORKFLOWS`` passed, or an empty text."""
+    commits = {passed_on.get(workflow, "") for workflow in WORKFLOWS}
+    return commits.pop() if len(commits) == 1 else ""
+
+
 def start_weekly(client: Client, workflow: str, *, dry_run: bool = False,
                  sleep: Callable[[float], None] = time.sleep) -> str:
     """Start the weekly master run of an advisory scan, unless one is in progress."""
@@ -522,7 +535,11 @@ def main(argv: list[str] | None = None) -> int:
             today = datetime.now(ZoneInfo(WEEKLY_ZONE)).date()
             passed, messages = True, weekly_scans(client, today, any_day=args.any_day, dry_run=args.dry_run)
         else:
-            passed, messages = run_all(client, dry_run=args.dry_run)
+            passed_on: dict[str, str] = {}
+            passed, messages = run_all(client, dry_run=args.dry_run, passed_on=passed_on)
+            if output := os.environ.get("GITHUB_OUTPUT"):
+                with open(output, "a", encoding="utf-8") as fh:
+                    fh.write(f"passed={passed_commit(passed_on)}\n")
     finally:
         github_api.emit_usage(client.usage, "master_ci")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
