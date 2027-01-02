@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from itertools import product
 from pathlib import Path
 
 import psycopg
@@ -168,8 +169,243 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
 
+    def caret(self, page, line, ch):
+        page.evaluate("""([line, ch]) => {
+            const { codemirror } = prksGetFocusedTabContext().getResource('workNotes').editor;
+            codemirror.focus();
+            codemirror.setCursor({ line, ch });
+        }""", [line, ch])
+
+    def test_live_hides_the_marks_until_the_caret_comes_and_writes_the_same_markdown(self):
+        server, page = self.start("# Tides\n\nThe **moon** pulls.\n\n- one\n- two")
+        line = page.locator(".cm-line").nth(2)
+        bullet = page.locator(".cm-line").nth(4)
+        self.assertEqual(page.locator(".cm-line").first.inner_text(), "Tides")
+        self.assertEqual(line.inner_text(), "The moon pulls.")
+        before = [page.locator(".cm-line").nth(at).bounding_box() for at in range(6)]
+        self.caret(page, 2, 3)
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(line.inner_text(), "The **moon** pulls.")
+        self.caret(page, 4, 2)
+        self.assertEqual(bullet.inner_text(), "•one")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(bullet.inner_text(), "- one")
+        self.assertEqual([page.locator(".cm-line").nth(at).bounding_box() for at in range(6)], before)
+        self.caret(page, 2, 10)
+        page.keyboard.type("light")
+        self.assertEqual(line.inner_text(), "The **moonlight** pulls.")
+        page.keyboard.press("End")
+        self.assertEqual(line.inner_text(), "The moonlight pulls.")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "(id) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content.includes('moonlight'))",
+            arg=server.ids["work_a"], timeout=20000, message="the note was not saved")
+        self.assertEqual(self.server_note(server), "# Tides\n\nThe **moonlight** pulls.\n\n- one\n- two")
+
+    def test_the_words_of_an_item_stay_where_they_are_when_its_mark_is_written(self):
+        _server, page = self.start("- one\n  - two\n    more\n      - deep\n- [ ] task\n  - [x] inner\n\n10. ten\n    11. more\n\n12. [x] done\n\nend")
+        words = """(line) => {
+            const row = document.querySelectorAll('.cm-line')[line];
+            const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            let last;
+            while (texts.nextNode()) last = texts.currentNode;
+            const range = document.createRange();
+            range.selectNodeContents(last);
+            const { left, top } = range.getBoundingClientRect();
+            return [last.data, Math.round(left), Math.round(top)];
+        }"""
+        places = ((0, 1), (1, 1), (1, 3), (2, 2), (3, 7), (4, 3), (5, 4), (7, 1), (8, 5), (10, 3), (10, 5))
+        for font, (line, ch) in product(("inter", "serif", "mono"), places):
+            with self.subTest(font=font, line=line, ch=ch):
+                page.locator(".work-notes-pane").evaluate("(pane, font) => { pane.dataset.notesFont = font; }", font)
+                self.caret(page, 12, 0)
+                before = page.evaluate(words, line)
+                self.caret(page, line, ch)
+                self.assertEqual(page.evaluate("line => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getLine(line)", line),
+                                 page.locator(".cm-line").nth(line).evaluate("row => row.textContent"))
+                self.assertEqual(page.evaluate(words, line), before)
+
+    def test_a_wide_formula_in_live_scrolls_in_its_own_box(self):
+        _server, page = self.start("words\n\n$$" + " + ".join(f"a_{{{number}}}" for number in range(80)) + "$$\n\nend")
+        formula = page.locator(".note-live .note-math--block")
+        formula.locator(".katex-html").wait_for(timeout=15000)
+        self.assertTrue(formula.evaluate("box => box.scrollWidth > box.clientWidth"))
+        self.assertTrue(page.locator(".note-live .cm-scroller").evaluate("box => box.scrollWidth <= box.clientWidth"))
+
+    def test_a_heading_with_a_line_under_it_moves_nothing_when_its_mark_is_shown(self):
+        _server, page = self.start("Title\n=====\n\nSmaller\n---\n\nend")
+        tops = "() => [...document.querySelectorAll('.cm-line')].map((row) => Math.round(row.getBoundingClientRect().top))"
+        self.caret(page, 6, 0)
+        before = page.evaluate(tops)
+        for line, mark in ((0, "====="), (1, "====="), (3, "---")):
+            with self.subTest(line=line):
+                self.caret(page, line, 0)
+                self.assertEqual(page.locator(".cm-line").nth(line if line == 1 else line + 1).text_content(), mark)
+                self.assertEqual(page.evaluate(tops), before)
+
+    def test_a_picture_from_another_site_shows_when_the_note_that_names_it_is_saved(self):
+        _server, page = self.start("words\n\nend")
+        asked = []
+
+        def answer(route):
+            asked.append(route.request.url)
+            if len(asked) == 1:
+                route.fulfill(status=404, body="")
+            else:
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+
+        page.route("**/api/remote-images**", answer)
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+            .replaceRange('![kelp](https://kelp.example/a.png)', { line: 1, ch: 0 })""")
+        picture = page.locator(".note-live__piece img")
+        picture.wait_for(state="attached")
+        page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
+        self.assertEqual(len(asked), 2)
+
+    def test_a_picture_that_fails_only_after_the_save_shows_too(self):
+        _server, page = self.start("words\n\nend")
+        asked = []
+
+        def answer(route):
+            asked.append(route)
+            if len(asked) > 1:
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+
+        page.route("**/api/remote-images**", answer)
+        page.evaluate("""() => {
+            window.noteSaved = new Promise((resolve) => prksSync.subscribe((event) => { if (event?.acknowledged) resolve(); }));
+            prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+                .replaceRange('![kelp](https://kelp.example/a.png)', { line: 1, ch: 0 });
+        }""")
+        page.locator(".note-live__piece img").wait_for(state="attached")
+        page.evaluate("() => window.noteSaved")
+        self.assertEqual(len(asked), 1)
+        asked[0].fulfill(status=404, body="")
+        page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
+        self.assertEqual(len(asked), 2)
+
+    def test_an_older_save_does_not_use_up_the_second_try_of_a_picture(self):
+        _server, page = self.start("words\n\nend")
+        held = []
+        saves = []
+
+        def save(route):
+            saves.append(route.request.post_data)
+            if len(saves) == 1:
+                held.append(route)
+            else:
+                route.continue_()
+
+        def answer(route):
+            if any("kelp.example" in text for text in saves):
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+            else:
+                route.fulfill(status=404, body="")
+
+        page.route("**/api/sync/operations", save)
+        page.route("**/api/remote-images**", answer)
+        write = """(text) => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+            .replaceRange(text, { line: 1, ch: 0 })"""
+        with page.expect_request("**/api/sync/operations"):
+            page.evaluate(write, "first ")
+        with page.expect_response("**/api/remote-images**"):
+            page.evaluate(write, "![kelp](https://kelp.example/a.png)")
+        self.assertEqual(len(saves), 1)
+        held[0].continue_()
+        page.wait_for_function("() => document.querySelector('.note-live__piece img')?.naturalWidth === 40", timeout=15000)
+
+    def test_live_moves_nothing_under_a_pressed_pointer(self):
+        _server, page = self.start("The **moon** pulls the sea")
+        line = page.locator(".cm-line").first
+        bold = page.locator(".cm-line .cm-strong").bounding_box()
+        x, y = bold["x"] + bold["width"] - 1, bold["y"] + bold["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.locator(".cm-editor.cm-focused").wait_for()
+        self.assertEqual(line.inner_text(), "The moon pulls the sea")
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.cm-line').innerText === 'The **moon** pulls the sea'")
+        page.keyboard.type("s")
+        self.assertEqual(page.evaluate(VALUE), "The **moons** pulls the sea")
+
+    def test_a_click_on_a_formula_in_live_shows_how_it_is_written(self):
+        wide = "$$" + " + ".join(f"x_{{{n}}}" for n in range(60)) + "$$"
+        _server, page = self.start(f"first\n\n$$x^2$$\n\nin $a+b$ line\n\n{wide}\n\nend")
+        pieces = page.locator(".note-live__piece")
+        page.locator(".note-live__piece .katex").nth(2).wait_for()
+        self.assertEqual(pieces.count(), 3)
+        lines = page.locator(".cm-line")
+        for at, line, written in ((0, 2, "$$x^2$$"), (1, 4, "in $a+b$ line"), (2, 6, wide)):
+            with self.subTest(line=line):
+                lines.first.click()
+                page.wait_for_function("() => document.querySelectorAll('.note-live__piece').length === 3")
+                pieces.nth(at).click()
+                page.wait_for_function("([at, text]) => document.querySelectorAll('.cm-line')[at].innerText === text", arg=[line, written])
+                self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getCursor().line"), line)
+
+    def test_live_opens_a_link_ticks_a_task_and_keeps_the_chosen_mode(self):
+        server, page = self.start(TASKS)
+        link = "[[work:%s|The other file]]" % server.ids["work_b"]
+        box = page.locator(".cm-content").get_by_role("checkbox", name="Check page 214", exact=True)
+        box.click()
+        done = TASKS.replace("[ ] Check", "[x] Check")
+        self.assertEqual(page.evaluate(VALUE), done)
+        page.evaluate("link => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.replaceRange(link, { line: 4, ch: 3 })", " " + link)
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "([id, text]) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content === text)",
+            arg=[server.ids["work_a"], done + " " + link], timeout=20000, message="the note was not saved")
+        self.assertEqual(page.locator(".cm-content a").get_attribute("tabindex"), "-1")
+        page.locator(".cm-content a").click()
+        page.wait_for_url("**/works/" + server.ids["work_b"])
+
+        for mode, seen in (("source", "- [x] Read chapter 2"), ("live", "Read chapter 2")):
+            page.locator(".editor-toolbar button." + mode).click()
+            page.reload()
+            self.open_work(page, server)
+            page.wait_for_function("seen => document.querySelector('.cm-line')?.innerText === seen", arg=seen)
+        self.preview(page)
+        page.reload()
+        self.open_work(page, server)
+        self.box(page, "Check page 214").wait_for()
+        self.assertEqual(self.server_note(server), done + " " + link)
+
+    def test_side_by_side_covers_the_page_beside_it(self):
+        _server, page = self.start("one")
+        page.locator(".prks-pdf-toolbar").wait_for()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.toggleSideBySide()")
+        outside = page.evaluate("""() => {
+            const found = [];
+            for (let x = 5; x < innerWidth; x += 20) for (let y = 5; y < innerHeight; y += 20) {
+                const at = document.elementFromPoint(x, y);
+                if (!at.closest('.note-editor')) found.push([x, y, at.className]);
+            }
+            return found;
+        }""")
+        self.assertEqual(outside, [])
+
+    def test_find_shows_a_place_that_live_hides(self):
+        _server, page = self.start("See [the survey](https://example.org/kelp) now")
+        self.assertEqual(page.locator(".cm-line").first.inner_text(), "See the survey now")
+        page.locator("[data-notes-find-open]").click()
+        page.get_by_role("searchbox").or_(page.locator(".work-notes-find input")).first.fill("kelp")
+        page.locator(".cm-line .notes-find-hit").wait_for()
+        self.assertEqual(page.locator(".notes-find-hit").inner_text(), "kelp")
+
+    def test_an_input_method_writes_into_formatted_text(self):
+        _server, page = self.start("**one** two")
+        self.caret(page, 0, 5)
+        keys = page.context.new_cdp_session(page)
+        for typed in ("に", "にほ"):
+            keys.send("Input.imeSetComposition", {"text": typed, "selectionStart": len(typed), "selectionEnd": len(typed)})
+        keys.send("Input.insertText", {"text": "日本"})
+        page.wait_for_function(f"() => ({VALUE})() === '**one日本** two'")
+        page.keyboard.press("End")
+        page.wait_for_function("() => document.querySelector('.cm-line').innerText === 'one日本 two'")
+
     def test_links_and_quotes_of_the_source_can_be_read_in_both_themes(self):
         _server, page = self.start("See [words](https://example.org)\n\n> A quote")
+        page.locator(".editor-toolbar button.source").click()
         for theme in ("light", "dark"):
             page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
             for part in (".cm-link", ".cm-url", ".cm-quote"):
@@ -340,6 +576,8 @@ class NoteMarkdownTests(unittest.TestCase):
         page.locator(PREVIEW + " .note-task").first.wait_for()
         boxes = page.locator(PREVIEW + " input[type=checkbox]")
         self.assertEqual(boxes.evaluate_all("all => all.map((el) => el.disabled)"), [True, True, True])
+        for mode in ("live", "source", "preview"):
+            self.assertFalse(page.locator(f".editor-toolbar .{mode}").is_visible(), mode)
 
 
 if __name__ == "__main__":

@@ -191,6 +191,7 @@ class CommentMarginTests(unittest.TestCase):
         page.get_by_text("No comments on these pages.").wait_for()
         self._mark(0, "1")
         self._write("First thought")
+        app._wait_pdf_marks_saved(page, self.work_id)
         self._mark(1, "4")
         self._write("Second thought")
 
@@ -224,6 +225,7 @@ class CommentMarginTests(unittest.TestCase):
         page.wait_for_function(
             "() => { const [card] = (%s)(); return Math.abs(card.top - card.line + %d) < 1.5; }" % (_PLACES, _LIFT))
 
+        app._wait_pdf_marks_saved(page, self.work_id)
         # This mark ends in the middle of the letters. Its line still runs below them.
         page.evaluate("""() => {
             const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
@@ -241,6 +243,7 @@ class CommentMarginTests(unittest.TestCase):
         self._comments()
         self._mark(0, "1")
         self._write("First thought")
+        app._wait_pdf_marks_saved(page, self.work_id)
         self._mark(1, "4")
         self._write("Second thought")
         self._cards("First thought", "Second thought")
