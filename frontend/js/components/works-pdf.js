@@ -4,11 +4,11 @@
 
 import {
     createPdfExportCoordinator,
-    prksAnnotationMaterializationReclaimed,
+    prksAnnotationEditMustWait,
     prksAnnotationMutationWaitDeadline,
     prksManagedPdfApiPath,
     prksViewerBoundToManagedPath,
-    prksWaitOutAnnotationMaterialization,
+    prksWaitForAnnotationEdit,
 } from '/js/pdf-managed-write.js';
 import { createPdfAnnotationCatchUp } from '/js/pdf-annotation-catch-up.js';
 import { createPdfAnnotationEdits } from '/js/pdf-annotation-edits.js';
@@ -730,9 +730,7 @@ window.deletePdfAnnotationFromList = async function (ctx, annId) {
     if (!confirmed) return false;
     if (owner && owner.destroyed) return false;
     const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
     if (owner && owner.destroyed) return false;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
     if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
@@ -950,9 +948,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     if (owner && owner.destroyed) return;
     try {
         const until = prksAnnotationMutationWaitDeadline();
-        do {
-            await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-        } while (prksAnnotationMaterializationReclaimed(pdf, until));
+        while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
         if (owner && owner.destroyed) return;
         if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
         if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
@@ -977,9 +973,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
 /** Waits until PRKS wrote its own annotations into the viewer. False when the popup of `ticket` may not write then. */
 async function prksAnnotationPopupMayWrite(owner, pdf, ticket) {
     const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
     if (owner && owner.destroyed) return false;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
     if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) return false;

@@ -269,7 +269,7 @@ class PictureTests(unittest.TestCase):
 
         page.locator("[data-region-insert]").first.click()
         page.locator(".editor-toolbar .preview").click()
-        link = page.locator(".work-notes-pane .prks-place--region", has_text="page 1, region 1")
+        link = page.locator(".work-notes-pane .editor-preview .prks-place--region", has_text="page 1, region 1")
         self.assertEqual(link.get_attribute("data-prks-place"), f"page=1&region={first['id']}")
         page.get_by_role("button", name="Next page").click()
         self.shows("green")
