@@ -112,8 +112,18 @@ describe('Live', () => {
     expect(lines()[2]).toBe('**a**')
     editor.value('`$$`\n**a**\n`$$`\n')
     expect(lines()[1]).toBe('a')
+    editor.value('```a$$\nb\n```\n**a** $$\n')
+    expect(lines()[3]).toBe('a $$')
     editor.value('x $$ y\n\n**a** $$ z\n')
     expect(lines()[2]).toBe('a $$ z')
+  })
+
+  it('marks no words when a third sign follows, also at the greatest length', () => {
+    const words = 'a'.repeat(1996)
+    start(`==${words}===`)
+    expect(lines()[0]).toBe(`==${words}===`)
+    editor.value(`==${words}==`)
+    expect(lines()[0]).toBe(words)
   })
 
   it('shows the marks of what the caret is at, and hides them behind it', () => {
@@ -179,7 +189,7 @@ describe('Live', () => {
     editor.codemirror.undo()
     expect(editor.value()).toBe('- [ ] read\n- [ ] check')
     editor.codemirror.setReadOnly(true)
-    expect(box().every(({ disabled }) => disabled)).toBe(true)
+    expect(box().map(({ disabled }) => disabled)).toEqual([true, true])
   })
 
   it('shows the marks around a found place', () => {

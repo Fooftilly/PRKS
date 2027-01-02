@@ -49,8 +49,9 @@ const noteMarks: MarkdownConfig = {
     before: 'Emphasis',
     parse(cx, next, pos) {
       // A longer piece is no marked word, and a search to the end from each sign would take long.
-      const found = next === 61 && MARKED.exec(cx.slice(pos, Math.min(cx.end, pos + LONGEST_MARKED)))
-      if (!found) return -1
+      const found = next === 61 && MARKED.exec(cx.slice(pos, Math.min(cx.end, pos + LONGEST_MARKED + 1)))
+      // The pattern needs the sign behind the piece.
+      if (!found || found[0].length > LONGEST_MARKED) return -1
       const end = pos + found[0].length
       return cx.addElement(cx.elt('MarkedText', pos, end, [
         cx.elt('MarkedMark', pos, pos + 2), ...cx.parser.parseInline(found[1]!, pos + 2), cx.elt('MarkedMark', end - 2, end),
@@ -121,7 +122,7 @@ export function longFormulasOf(state: EditorState): readonly { from: number; to:
   for (let match = formula.exec(text); match; match = formula.exec(text)) {
     const from = match.index
     const to = formula.lastIndex
-    const inText = !/^(?:Escape|InlineCode|FencedCode|CodeText|CodeBlock)$/.test(tree.resolveInner(from, 1).name)
+    const inText = !/^(?:Escape|InlineCode|FencedCode|CodeInfo|CodeText|CodeBlock)$/.test(tree.resolveInner(from, 1).name)
     // An empty line ends a formula that stands between words.
     const isWhole = !/\n[ \t]*\n/.test(match[0]) ||
       (/^[\s>]*$/.test(text.slice(state.doc.lineAt(from).from, from)) && /^[ \t]*$/.test(text.slice(to, state.doc.lineAt(to).to)))
