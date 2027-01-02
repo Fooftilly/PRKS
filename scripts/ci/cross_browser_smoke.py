@@ -172,13 +172,13 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
         page.locator(".work-detail").first.wait_for(state="visible", timeout=20000)
         stage = "notes_editor"
         # A visible wrapper alone does not mean the async editor has mounted.
-        page.locator(".CodeMirror").first.wait_for(state="visible", timeout=30000)
+        page.locator(".cm-editor").first.wait_for(state="visible", timeout=30000)
         stage = "notes_save_reload"
         # Real keyboard edit, not a programmatic value assignment. Use a
         # different synthetic value per browser so an unchanged backend body
         # cannot pass the second run against the shared disposable server.
         note_text = f"PRKS cross-browser synthetic notes ({engine})"
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(note_text)
         # A green UI label is insufficient: require independent server state.
@@ -198,10 +198,10 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
             timeout=30000,
         )
         # A fresh document must load the committed value, not merely keep an
-        # unsaved draft in the current CodeMirror instance.
+        # unsaved draft in the current editor.
         page.reload(wait_until="domcontentloaded")
         page.locator(".work-detail").first.wait_for(state="visible", timeout=20000)
-        page.locator(".CodeMirror").first.wait_for(state="visible", timeout=30000)
+        page.locator(".cm-editor").first.wait_for(state="visible", timeout=30000)
         page.wait_for_function(
             """({id, text}) => {
                 const ctx = window.prksGetFocusedTabContext &&
@@ -269,7 +269,7 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
         page.locator(".prks-tile--secondary .work-detail").wait_for(
             state="visible", timeout=30000,
         )
-        page.locator(".prks-tile--secondary .CodeMirror").wait_for(
+        page.locator(".prks-tile--secondary .cm-editor").wait_for(
             state="visible", timeout=30000,
         )
         _wait_pdf_page_image(page, ".prks-tile--secondary")
@@ -509,7 +509,7 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
         _wait_sw_active(page)
         step = "open_work"
         page.evaluate("id => window.prksNavigate('#/works/' + id)", work_id)
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
+        page.locator(".work-notes-editor-wrap .cm-editor").first.wait_for(
             state="visible", timeout=30000
         )
         # A reload offline needs the Work in the offline store first.
@@ -522,7 +522,7 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
         step = "type"
         note_text = f"PRKS cross-browser offline notes ({engine})"
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.locator(".work-notes-editor-wrap .cm-editor").first.click()
         page.keyboard.press("Control+A")
         page.keyboard.insert_text(note_text)
         page.wait_for_function(
@@ -541,7 +541,7 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
             raise AssertionError("an offline edit reached the server")
         step = "reload"
         page.reload(wait_until="domcontentloaded")
-        page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
+        page.locator(".work-notes-editor-wrap .cm-editor").first.wait_for(
             state="visible", timeout=30000
         )
         step = "reload_editor"

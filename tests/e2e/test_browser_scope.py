@@ -2117,16 +2117,16 @@ class ReaderRoleTests(_AccountPages):
         route = "#/works/%s" % self.work_id
         self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
         page = self.open_as("editor", route=route)
-        editor = page.locator(".work-notes-editor-wrap .CodeMirror")
+        editor = page.locator(".work-notes-editor-wrap .cm-editor")
         editor.wait_for()
         page.route("**/api/works/*/notes**", lambda r: r.abort() if r.request.method != "GET" else r.continue_())
         self.hold_sync(page)
-        page.evaluate("() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.setValue('Words of mine')")
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue('Words of mine')")
         self.set_role("reader")
         self.wait_role(page, "reader")
         page.locator(".work-notes-editor-wrap .editor-preview-active").wait_for()
         self.assertTrue(page.evaluate(
-            "() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getOption('readOnly')"))
+            "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.isReadOnly()"))
         notice = page.locator("[data-prks-role='notes-read-only']")
         notice.get_by_role("button").click()
         wait_for_async(page, "async () => (await navigator.clipboard.readText()) === 'Words of mine'",
@@ -2136,7 +2136,7 @@ class ReaderRoleTests(_AccountPages):
     def test_a_hidden_tab_follows_the_role_when_it_is_shown_again(self):
         route = "#/works/%s" % self.work_id
         page = self.open_as("editor", route=route)
-        page.locator(".work-notes-editor-wrap .CodeMirror").wait_for()
+        page.locator(".work-notes-editor-wrap .cm-editor").wait_for()
         page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('pdf')?.viewer")
         page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab', activate: true }); }")
         page.wait_for_selector(".prks-folder-library")
@@ -2146,7 +2146,7 @@ class ReaderRoleTests(_AccountPages):
         page.locator("#prks-workspace-tabs [role='tab']").first.click()
         page.locator(".work-notes-editor-wrap .editor-preview-active").wait_for()
         self.assertTrue(page.evaluate(
-            "() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getOption('readOnly')"))
+            "() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.isReadOnly()"))
 
     def test_an_open_form_closes_for_a_new_reader_and_typed_text_stays(self):
         page = self.open_as("editor", route="#/works/%s" % self.work_id)

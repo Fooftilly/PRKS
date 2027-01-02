@@ -986,7 +986,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
             await putArgumentSources(ids.argument_a,[]);
         }""", ids)
         o._open_work_from_home(page, o.WORK_A_TITLE)
-        page.locator('.work-notes-editor-wrap .CodeMirror').first.click()
+        page.locator('.work-notes-editor-wrap .cm-editor').first.click()
         page.keyboard.press('Control+A')
         page.keyboard.insert_text('Changed research notes')
         page.locator('[data-prks-role="editor-status"]', has_text='All changes saved').wait_for()

@@ -6,7 +6,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { useNoteDetail } from '../notes/records'
-import type { NoteEditor } from '../work/note-find'
+import type { LineWidget, NoteEditor } from '../../note-editor/types'
 import { placeNotesPopover } from '../work/notes-popover'
 import type { NoteTemplateSource } from '../work/research-note-session'
 import NoteTemplateChoices from './NoteTemplateChoices.vue'
@@ -52,7 +52,7 @@ const start = document.createElement('div')
 start.contentEditable = 'false'
 start.setAttribute('data-prks-edit', '')
 const empty = ref(false)
-let widget: { clear(): void; changed(): void } | null = null
+let widget: LineWidget | null = null
 
 function showStart(on: boolean): void {
   if (on === !!widget) return
