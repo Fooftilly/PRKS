@@ -12,7 +12,6 @@ const conceptsPath = path.join(__dirname, '../../frontend/js/components/concepts
 function loadApi(root) {
     const prevWindow = global.window;
     const prevDocument = global.document;
-    const prevEasyMDE = global.EasyMDE;
     root.prksI18n = root.prksI18n || globalThis.prksI18n;
     global.window = root;
     global.document = {
@@ -20,7 +19,6 @@ function loadApi(root) {
         body: { appendChild: () => {} },
         documentElement: { appendChild: () => {} },
     };
-    global.EasyMDE = undefined;
     try {
         const resolved = require.resolve(conceptsPath);
         delete require.cache[resolved];
@@ -28,7 +26,6 @@ function loadApi(root) {
     } finally {
         global.window = prevWindow;
         global.document = prevDocument;
-        global.EasyMDE = prevEasyMDE;
         delete require.cache[require.resolve(conceptsPath)];
     }
 }

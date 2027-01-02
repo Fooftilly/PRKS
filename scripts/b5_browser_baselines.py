@@ -263,7 +263,7 @@ RESOURCE_PROBE_JS = r"""
     pdfHosts: document.querySelectorAll("[data-prks-role='pdf-viewer']").length,
     pdfHostsMain: document.querySelectorAll(".prks-tile--main [data-prks-role='pdf-viewer']").length,
     pdfHostsParked: document.querySelectorAll("#prks-tab-warm-parking [data-prks-role='pdf-viewer']").length,
-    easyMde: document.querySelectorAll(".EasyMDEContainer").length,
+    noteEditors: document.querySelectorAll(".note-editor").length,
     longLivedListenerLive: typeof window.__prksB5LiveListenerCount === "function"
       ? window.__prksB5LiveListenerCount() : null,
     observers: obs,
@@ -701,7 +701,7 @@ def _lifetime_keys(probe: dict) -> dict:
         "domNodes": probe.get("domNodes"),
         "canvases": probe.get("canvases"),
         "pdfHosts": probe.get("pdfHosts"),
-        "easyMde": probe.get("easyMde"),
+        "noteEditors": probe.get("noteEditors"),
         "researchGraphLive": probe.get("graphLiveCount"),
         "cleanupCount": probe.get("cleanupCount"),
         "timerCount": probe.get("timerCount"),
@@ -1052,14 +1052,14 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
             page.evaluate("h => prksNavigate(h)", work_a)
             _wait_pdf_work(page, work_a_id)
             page.wait_for_function(
-                "() => document.querySelectorAll('.EasyMDEContainer, .work-notes-pane').length > 0",
+                "() => document.querySelectorAll('.note-editor, .work-notes-pane').length > 0",
                 timeout=30000,
             )
             ms = _elapsed(page)
             if i > 0:
                 notes_samples.append(ms)
         scenarios["researchNotesMount"] = {
-            "method": "leave tags, open Work A until notes/EasyMDE settle",
+            "method": "leave tags, open Work A until the notes editor settles",
             "warmupDropped": 1,
             "samplesMs": [round(s, 3) for s in notes_samples],
             "medianMs": round(_median(notes_samples) or 0.0, 3),
@@ -1572,7 +1572,7 @@ def write_markdown(artifact: dict, path: Path) -> None:  # noqa: C901
         "## Follow-ups",
         "",
         "- #459 fixed the long-lived EventTarget listener growth on persistent hosts "
-        "(page-enter `animationend` on tab roots; EasyMDE `document` keydown). "
+        "(page-enter `animationend` on tab roots; the notes editor's `document` keydown). "
         "A nonzero `longLivedListenerLive` Δ above is a regression to attribute.",
         "- Known unrelated Full E2E flake: #383 (private-reminder hide→re-tile).",
         "- Broader slowness is not turned into a threshold here.",
