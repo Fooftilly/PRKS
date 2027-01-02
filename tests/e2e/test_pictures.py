@@ -98,6 +98,8 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-picture-view]").focus()
         page.keyboard.press("PageDown")
         self.shows("red")
+        # The viewer takes the focus of a click for a part of its own.
+        page.locator("[data-picture-view]").click()
         page.keyboard.press("PageDown")
         self.shows("blue")
         page.keyboard.press("1")
@@ -283,6 +285,82 @@ class PictureTests(unittest.TestCase):
         self.shows("green")
         link.click()
         page.get_by_text("Somebody deleted the mark").wait_for()
+
+    def add_step(self, title: str, note: str = "") -> None:
+        page = self.page
+        page.locator("[data-tour-add]").click()
+        page.keyboard.type(title)
+        page.keyboard.press("Tab")
+        page.keyboard.type(note)
+        page.locator("[data-tour-form]").get_by_role("button", name="Save").click()
+        page.locator("[data-step]", has_text=title).wait_for()
+
+    def test_a_tour_is_made_shown_with_the_keyboard_and_opened_from_a_note(self) -> None:
+        from playwright.sync_api import expect
+
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        page.locator("[data-panel]").click()
+        page.locator("[data-tour-new]").click()
+        page.keyboard.type("Two lists")
+        page.keyboard.press("Enter")
+        page.locator("[data-tour-add]").wait_for()
+        self.add_step("The whole page")
+        zoom = page.locator("[data-zoom]")
+        whole_page = float(zoom.inner_text().rstrip("%"))
+        page.locator("[data-zoom-in]").click()
+        page.locator("[data-zoom-in]").click()
+        # Each click zooms by 1.4; the percent on the button is rounded.
+        page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) >= least", arg=whole_page * 1.96 - 1.5)
+        self.add_step("The seal", "It is broken.")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        self.add_step("The second list")
+        [row] = library_for(self.server).query("SELECT id, steps FROM prks.picture_tours")
+        whole, part, _ = (step["box"] for step in row["steps"])
+        self.assertEqual(whole, [0, 0, 1, 1])
+        self.assertLess(part[3] - part[1], .9)
+
+        page.locator("[data-tour-start]").focus()
+        page.keyboard.press("Enter")
+        now = page.locator("[data-tour-now]")
+        expect(now).to_have_text("Step 1 of 3")
+        self.shows("red")
+        # The picture has more room without the panel, so the whole page is larger here than before.
+        page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) > least", arg=whole_page)
+        whole_page = float(zoom.inner_text().rstrip("%"))
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("[data-tour-card]")).to_contain_text("It is broken.")
+        page.wait_for_function("(least) => parseFloat(document.querySelector('[data-zoom]').innerText) > least", arg=whole_page)
+        page.keyboard.press("ArrowRight")
+        self.shows("green")
+        panel, before = page.locator("[data-picture-panel]"), page.viewport_size
+        expect(panel).to_be_hidden()
+        page.set_viewport_size({"width": 1900, "height": before["height"]})
+        expect(panel).to_be_visible()
+        page.set_viewport_size(before)
+        expect(panel).to_be_hidden()
+        page.locator("[data-tour-card]").focus()
+        page.keyboard.press("Escape")
+        expect(page.locator("[data-tour-start]")).to_be_focused()
+
+        page.locator("[data-tour-insert]").click()
+        page.locator(".editor-toolbar .preview").click()
+        link = page.locator(".work-notes-pane .editor-preview .prks-place--tour", has_text="Two lists")
+        self.assertEqual(link.get_attribute("data-prks-place"), f"tour={row['id']}")
+        link.click()
+        self.shows("red")
+        expect(now).to_have_text("Step 1 of 3")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        page.reload()
+        self.shows("green")
+        # The device keeps the mode of the notes.
+        link.click()
+        self.shows("red")
+        expect(now).to_have_text("Step 1 of 3")
 
     def test_search_finds_the_transcription_and_opens_its_page(self) -> None:
         page = self.page

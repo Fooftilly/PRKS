@@ -5,6 +5,8 @@ export interface Point { readonly x: number; readonly y: number }
 /** Where the picture stands in the pane: x' = a·x + c·y + e, y' = b·x + d·y + f, with x and y as parts of the picture. */
 export interface Matrix { readonly a: number; readonly b: number; readonly c: number; readonly d: number; readonly e: number; readonly f: number }
 export interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** Left, top, right and bottom. */
+export type Box4 = [number, number, number, number]
 export type RegionShape = Pick<PictureRegion, 'shape' | 'points'>
 
 /** The server takes 1000 numbers. */
@@ -33,6 +35,13 @@ export function pointsOf({ shape, points }: RegionShape): Point[] {
 export function boxOf(points: readonly Point[]): Box {
   const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)]
   return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+}
+
+/** The part of the picture that stands in the pane. A turned picture is upright in it. */
+export function viewBox(m: Matrix, { width, height }: { width: number; height: number }): Box4 {
+  const { left, top, right, bottom } = boxOf([inPicture(m, { x: 0, y: 0 }), inPicture(m, { x: width, y: height })])
+  const box: Box4 = [clamp(left), clamp(top), clamp(right), clamp(bottom)]
+  return box[0] < box[2] && box[1] < box[3] ? box : [0, 0, 1, 1]
 }
 
 export const screenBox = (m: Matrix, region: RegionShape): Box => boxOf(pointsOf(region).map((point) => onScreen(m, point)))

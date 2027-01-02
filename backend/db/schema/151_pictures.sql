@@ -114,3 +114,22 @@ CREATE TABLE prks.iiif_pages (
     REFERENCES prks.assets (library_id, id) ON DELETE CASCADE
 );
 CREATE INDEX iiif_pages_library ON prks.iiif_pages (library_id, asset_id);
+
+-- A way through the pages of a source, step by step (#2373). A step is
+-- `{asset_id, box, title, note}`: `box` is the part of the page that it shows,
+-- as left, top, right and bottom like the points of a `rect` region. A step
+-- keeps its text when its page is deleted.
+-- `backend/domain/works/picture_tours.py` owns this table.
+CREATE TABLE prks.picture_tours (
+  library_id       text        NOT NULL,
+  id               text        PRIMARY KEY CHECK (id ~ '^PT-[0-9A-F]{32}$'),
+  manifestation_id text        NOT NULL,
+  title            text        NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200 AND title = btrim(title) AND title !~ '[\x01-\x1f\x7f]'),
+  steps            jsonb       NOT NULL CHECK (CASE WHEN jsonb_typeof(steps) = 'array' THEN jsonb_array_length(steps) <= 200 ELSE false END),
+  revision         bigint      NOT NULL DEFAULT 1 CHECK (revision > 0),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT picture_tours_manifestation_fkey FOREIGN KEY (library_id, manifestation_id)
+    REFERENCES prks.manifestations (library_id, id) ON DELETE CASCADE
+);
+CREATE INDEX picture_tours_manifestation ON prks.picture_tours (library_id, manifestation_id);

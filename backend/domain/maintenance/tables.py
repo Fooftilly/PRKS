@@ -118,6 +118,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.picture_texts",
     "prks.iiif_sources",
     "prks.iiif_pages",
+    "prks.picture_tours",
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",

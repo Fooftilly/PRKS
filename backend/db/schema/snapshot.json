@@ -5077,6 +5077,84 @@
       },
       "row_security": true
     },
+    "prks.picture_tours": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "manifestation_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "steps",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "1",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "picture_tours_created_at_not_null": "NOT NULL created_at",
+        "picture_tours_id_check": "CHECK (id ~ '^PT-[0-9A-F]{32}$'::text)",
+        "picture_tours_id_not_null": "NOT NULL id",
+        "picture_tours_library_id_not_null": "NOT NULL library_id",
+        "picture_tours_manifestation_fkey": "FOREIGN KEY (library_id, manifestation_id) REFERENCES prks.manifestations(library_id, id) ON DELETE CASCADE",
+        "picture_tours_manifestation_id_not_null": "NOT NULL manifestation_id",
+        "picture_tours_pkey": "PRIMARY KEY (id)",
+        "picture_tours_revision_check": "CHECK (revision > 0)",
+        "picture_tours_revision_not_null": "NOT NULL revision",
+        "picture_tours_steps_check": "CHECK (\nCASE\n    WHEN jsonb_typeof(steps) = 'array'::text THEN jsonb_array_length(steps) <= 200\n    ELSE false\nEND)",
+        "picture_tours_steps_not_null": "NOT NULL steps",
+        "picture_tours_title_check": "CHECK (char_length(title) >= 1 AND char_length(title) <= 200 AND title = btrim(title) AND title !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "picture_tours_title_not_null": "NOT NULL title",
+        "picture_tours_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "picture_tours_manifestation": "CREATE INDEX picture_tours_manifestation ON prks.picture_tours USING btree (library_id, manifestation_id)",
+        "picture_tours_pkey": "CREATE UNIQUE INDEX picture_tours_pkey ON prks.picture_tours USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.pin_lists": {
       "columns": [
         {

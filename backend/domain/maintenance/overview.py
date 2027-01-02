@@ -90,6 +90,7 @@ SELECT GREATEST(
          (SELECT max(updated_at) FROM prks.picture_regions WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.picture_texts WHERE library_id = %(library_id)s),
          (SELECT max(added_at) FROM prks.iiif_sources WHERE library_id = %(library_id)s),
+         (SELECT max(updated_at) FROM prks.picture_tours WHERE library_id = %(library_id)s),
          (SELECT max(created_at) FROM prks.place_links WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_projects WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_questions WHERE library_id = %(library_id)s),

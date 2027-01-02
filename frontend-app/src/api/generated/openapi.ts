@@ -4082,6 +4082,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/tours/{tour_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tour_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a tour through a source of pictures, or change one
+         * @description The client makes the id of a tour: `PT-` and 32 hexadecimal digits.
+         */
+        put: operations["putPictureTour"];
+        post?: never;
+        /** Delete a tour; deleting it again changes nothing */
+        delete: operations["deletePictureTour"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/transcriptions": {
         parameters: {
             query?: never;
@@ -9620,6 +9644,28 @@ export interface components {
              */
             width: number;
         };
+        PictureTour: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Steps */
+            steps: components["schemas"]["TourStep"][];
+            /** Title */
+            title: string;
+        };
+        PictureTours: {
+            /**
+             * Changes
+             * @description How many times the tours of this source changed.
+             */
+            changes: number;
+            /**
+             * Tours
+             * @description The oldest first.
+             */
+            tours: components["schemas"]["PictureTour"][];
+        };
         Pin: {
             /**
              * Color
@@ -12861,6 +12907,57 @@ export interface components {
              */
             revision?: number | null;
         };
+        /** @description The tour is not at that revision, or the source has no room for it. ``tours`` is what the source has now. */
+        TourConflict: {
+            /**
+             * Changes
+             * @description As in ``PictureTours``.
+             * @default null
+             */
+            changes?: number | null;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "TOUR_CHANGED" | "TOO_MANY_TOURS";
+            /** Error */
+            error: string;
+            /**
+             * Tours
+             * @description Left out for `TOO_MANY_TOURS`.
+             * @default null
+             */
+            tours?: components["schemas"]["PictureTour"][] | null;
+        };
+        /** @description PUT /api/works/{id}/tours/{tour_id}. */
+        TourDraft: {
+            /**
+             * Revision
+             * @description The revision of the tour that this one replaces, or null for a new tour.
+             */
+            revision: number | null;
+            /** Steps */
+            steps: components["schemas"]["TourStep"][];
+            /** Title */
+            title: string;
+        };
+        /** @description One view of a tour. */
+        TourStep: {
+            /**
+             * Asset Id
+             * @description The page. It can be deleted: the step then has only its text.
+             */
+            asset_id: string;
+            /**
+             * Box
+             * @description Left, top, right and bottom of the view, as parts of the upright picture.
+             */
+            box: number[];
+            /** Note */
+            note: string;
+            /** Title */
+            title: string;
+        };
         Transcript: {
             /**
              * Cues
@@ -13398,6 +13495,8 @@ export interface components {
              * @description How many pictures a source of pictures has, else null.
              */
             picture_count: number | null;
+            /** @description The tours through a source of pictures, or null. */
+            picture_tours: components["schemas"]["PictureTours"] | null;
             /**
              * Pictures
              * @description The pages of a source of pictures in their order, or null.
@@ -14464,6 +14563,8 @@ export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
 export type PictureRegion = components['schemas']['PictureRegion'];
 export type PicturesFrom = components['schemas']['PicturesFrom'];
 export type PictureSize = components['schemas']['PictureSize'];
+export type PictureTour = components['schemas']['PictureTour'];
+export type PictureTours = components['schemas']['PictureTours'];
 export type Pin = components['schemas']['Pin'];
 export type PinChange = components['schemas']['PinChange'];
 export type PinnedRecord = components['schemas']['PinnedRecord'];
@@ -14631,6 +14732,9 @@ export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type TimeMark = components['schemas']['TimeMark'];
 export type TimeMarkConflict = components['schemas']['TimeMarkConflict'];
 export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
+export type TourConflict = components['schemas']['TourConflict'];
+export type TourDraft = components['schemas']['TourDraft'];
+export type TourStep = components['schemas']['TourStep'];
 export type Transcript = components['schemas']['Transcript'];
 export type TranscriptConflict = components['schemas']['TranscriptConflict'];
 export type TranscriptCue = components['schemas']['TranscriptCue'];
@@ -28911,6 +29015,128 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    putPictureTour: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                tour_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TourDraft"];
+            };
+        };
+        responses: {
+            /** @description The tours as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureTours"];
+                };
+            };
+            /** @description The id or a field is not valid, or a step shows a page of another source. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such source of pictures. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another write came first (`TOUR_CHANGED`), or the source has too many tours or too much text in them (`TOO_MANY_TOURS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TourConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deletePictureTour: {
+        parameters: {
+            query: {
+                /** @description The revision that the client shows. */
+                revision: string;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                tour_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tours as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureTours"];
+                };
+            };
+            /** @description The revision is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such source of pictures. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The tour was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TourConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     listPictureTranscriptions: {

@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import iiif_sources, lifecycle, metadata, more_files, notes, pictures, reading_places, recordings, wiki_links
+    from backend.domain.works import iiif_sources, lifecycle, metadata, more_files, notes, picture_tours, pictures, reading_places, recordings, wiki_links
 
     merged_from: list[str] = []
 
@@ -114,6 +114,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         found["recording"] = recordings.of_work(scope, found)
         found["pictures"] = pictures.of_work(scope, found)
         found["pictures_from"] = iiif_sources.of_work(scope, found)
+        found["picture_tours"] = picture_tours.of_work(scope, found)
         found["more_files"] = more_files.state(scope, shown)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
@@ -130,6 +131,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     work["recording"] = core["recording"]
     work["pictures"] = core["pictures"]
     work["pictures_from"] = core["pictures_from"]
+    work["picture_tours"] = core["picture_tours"]
     work["more_files"] = core["more_files"]
     work["book"] = projection.book(core)
     work["field_revisions"] = field_revisions

@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { isAbortError, PrksApiError } from '../../api/http'
-import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type ShownPicture } from '../../api/pictures'
+import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureTour, type ShownPicture } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { processingErrorMessage } from '../../api/processing-items'
@@ -15,7 +16,7 @@ import { useConnected } from '../../components/use-connected'
 import { newDomId } from '../../components/dom-id'
 import { formatters, t, type LiveText } from '../../i18n'
 import { readOnly } from '../library-role/role'
-import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
+import { sayPlaceGone, shownPages, type PagePlace, type TourPlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, importSent, PAGES_MAX, PagesNotRead, PagesUnsure, pictureRefused, picturesOf } from './add'
 import LibraryLine from './LibraryLine.vue'
@@ -25,11 +26,14 @@ import { mapPlacesChanged, mapsOfSame } from './map-places'
 import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
+import PageTours from './PageTours.vue'
 import PageTranscription from './PageTranscription.vue'
 import { nextIn, parts, pinAt, pinsOf } from './pins'
-import { boxAround, regionAt, type Box, type Matrix, type Point, type RegionShape } from './region-shape'
+import { boxAround, regionAt, viewBox, type Box, type Matrix, type Point, type RegionShape } from './region-shape'
 import RegionLayer from './RegionLayer.vue'
 import { useRegions } from './regions'
+import TourCard from './TourCard.vue'
+import { useTours, type TourView } from './tours'
 import { MOST_ZOOM, pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{
@@ -81,8 +85,13 @@ function firstPage(): number {
 let closed = false
 
 function open(id: string): void {
+  // The card of a running tour never stands under another page.
+  if (!closed && id !== current.value) endTour()
+  turnTo(id)
+}
+function turnTo(id: string): void {
   if (closed || id === current.value) return
-  wanted = null
+  dropView()
   current.value = id
   matrix.value = null
   stood = at.value
@@ -92,7 +101,15 @@ function step(by: number): void {
   const next = pages[at.value + by]
   if (next) open(next.asset_id)
 }
-function showPlace(place: PagePlace): void {
+function showPlace(place: PagePlace | TourPlace): void {
+  if (place.kind === 'tour') {
+    const tour = tours.find(place.tour)
+    if (tour) return startTour(tour)
+    endTour()
+    open(pages[0]!.asset_id)
+    return sayPlaceGone(place, t('pictures.tour.goneFromFile'))
+  }
+  endTour()
   open(pages[(pageOf(place) || 1) - 1]!.asset_id)
   const region = page.value.regions.find(({ id }) => id === place.region)
   if (region) showRegion(region)
@@ -120,7 +137,8 @@ let asked = new AbortController()
 /** Why the picture did not come: the library and PRKS can each be out of reach. */
 const noPicture = (): LiveText => (atLibrary(page.value) && connected.value ? () => t('pictures.library.noPicture') : () => t('pictures.offline'))
 
-async function showPicture(): Promise<void> {
+/** `again`: the same page opens once more, so a running tour keeps its part of it. */
+async function showPicture(again = false): Promise<void> {
   asked.abort()
   asked = new AbortController()
   const { signal } = asked
@@ -149,6 +167,7 @@ async function showPicture(): Promise<void> {
       return
     }
     view.value = held
+    if (again) wanted ??= partOfStep()
     held.open(id, found, page.value.turn)
     opening.value = false
   } catch (error) {
@@ -159,25 +178,31 @@ async function showPicture(): Promise<void> {
   }
 }
 watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
-  if (id === before && url !== was) void showPicture()
+  if (id === before && url !== was) void showPicture(true)
 })
 watch(current, () => {
   marking.cancel()
   matrix.value = null
   void showPicture()
 })
-watch(() => page.value.turn, (turn, before) => { if (turn !== before) view.value?.turn(turn) })
-watch(connected, (now) => { if (now && problem.value) void showPicture() })
+watch(() => page.value.turn, (turn, before) => {
+  if (turn === before) return
+  if (matrix.value) wanted ??= partOfStep()
+  view.value?.turn(turn)
+})
+watch(connected, (now) => { if (now && problem.value) void showPicture(true) })
 
 const percent = computed(() => zoom.value ? formatters().number(zoom.value, { style: 'percent', maximumFractionDigits: 0 }) : '')
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.ctrlKey || event.metaKey || event.altKey) return
-  if (marking.key(event)) {
+  if (marking.key(event) || tourKey(event)) {
     event.preventDefault()
     event.stopPropagation()
     return
   }
+  // A click puts the focus on an element that the viewer made in the stage.
+  if (!stage.value?.contains(event.target as Node)) return
   const run = {
     ArrowLeft: () => view.value?.move(-0.2, 0), ArrowRight: () => view.value?.move(0.2, 0),
     ArrowUp: () => view.value?.move(0, -0.2), ArrowDown: () => view.value?.move(0, 0.2),
@@ -193,13 +218,20 @@ function onKeydown(event: KeyboardEvent): void {
 // Regions and transcription
 
 const regions = useRegions(props.workId, pages, page)
+const tours = useTours(props.workId, props.pictures.tours)
 const regionList = ref<InstanceType<typeof PageRegions> | null>(null)
 const transcription = ref<InstanceType<typeof PageTranscription> | null>(null)
-const written = computed(() => pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
+const written = computed(() => tours.tours.tours.length > 0 || pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
 const panel = ref(written.value)
 const panelId = newDomId()
 /** The part that a picture shows as soon as it stands in the pane. */
-let wanted: { readonly on: string; readonly box: Box } | null = null
+let wanted: { readonly on: string; readonly box: Box; readonly fills: boolean } | null = null
+/** Counts the parts of a page that were asked for, so that an older one never comes after a newer one. */
+let viewsAsked = 0
+function dropView(): void {
+  wanted = null
+  viewsAsked += 1
+}
 /** Where the library found the words. */
 const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
@@ -230,7 +262,7 @@ watch(() => regions.orphans.value.length, (now, before) => { if (now > before) p
 function mark(region: PictureRegion | null = null, place?: boolean): void {
   const { assetId } = regions.unsaved.value ?? {}
   if (assetId && pages.some((one) => one.asset_id === assetId)) {
-    current.value = assetId
+    open(assetId)
     panel.value = true
     regions.remind()
     void regionList.value?.focusRetry()
@@ -245,25 +277,31 @@ function placed(next: Matrix): void {
   if (opening.value) return
   matrix.value = next
   if (!wanted) return
-  const now = wanted
+  const { on, box, fills } = wanted
+  wanted = null
+  const mine = viewsAsked
   // The viewer is still at work on the picture that it opened.
   requestAnimationFrame(() => {
-    if (wanted !== now || current.value !== now.on) return
-    wanted = null
-    view.value?.show(now.box)
+    if (current.value !== on || mine !== viewsAsked) return
+    if (fills) view.value?.fill(box, true)
+    else view.value?.show(box)
   })
 }
 function showBox(box: Box): void {
-  wanted = matrix.value ? null : { on: current.value, box }
-  if (!wanted) view.value?.show(box)
+  dropView()
+  if (matrix.value) view.value?.show(box)
+  else wanted = { on: current.value, box, fills: false }
 }
 function forgetHit(): void {
   if (!foundBox.value) return
-  foundBox.value = wanted = null
+  dropView()
+  foundBox.value = null
 }
 function showHit({ asset_id: id, box }: LibraryHit): void {
+  // The card of a tour never stands beside another part of its page.
+  endTour()
   open(id)
-  wanted = null
+  dropView()
   regions.selected.value = ''
   foundBox.value = box ? { id, shape: { shape: 'rect', points: box } } : null
   if (!box) return view.value?.fit()
@@ -271,6 +309,7 @@ function showHit({ asset_id: id, box }: LibraryHit): void {
   showBox({ left, top, right, bottom })
 }
 function showRegion(region: PictureRegion): void {
+  endTour()
   panel.value = true
   regions.selected.value = region.id
   foundBox.value = null
@@ -297,11 +336,120 @@ function onPointerMove(event: PointerEvent): void {
 }
 function insert(region: PictureRegion): void {
   regions.selected.value = region.id
-  if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
+  insertPlace('region')
 }
 function transcribe(): void {
   panel.value = true
   void transcription.value?.write()
+}
+
+// Tours
+
+const list = ref<InstanceType<typeof PageTours> | null>(null)
+const body = ref<HTMLElement | null>(null)
+/** A running tour took the place of the open panel in a narrow pane. */
+let hidPanel = false
+const narrow = ref(false)
+const isNarrow = (): boolean => !!body.value && getComputedStyle(body.value).flexDirection === 'column'
+useResizeObserver(body, () => { narrow.value = isNarrow() })
+function hidePanel(): void {
+  if (!panel.value) return
+  panel.value = false
+  hidPanel = true
+}
+function bringPanelBack(): void {
+  if (hidPanel) panel.value = true
+  hidPanel = false
+}
+watch(narrow, (now) => {
+  if (!tours.running.value) return
+  if (now) hidePanel()
+  else bringPanelBack()
+})
+let drawnRun: typeof tours.running.value = null
+const viewNow = (): TourView | null => (matrix.value && stage.value
+  ? { asset_id: current.value, box: viewBox(matrix.value, { width: stage.value.clientWidth, height: stage.value.clientHeight }) } : null)
+function showStep({ steps }: PictureTour, at: number): void {
+  const { asset_id: id, box } = steps[at]!
+  if (!pages.some((one) => one.asset_id === id)) return
+  turnTo(id)
+  regions.selected.value = ''
+  foundBox.value = null
+  const [left, top, right, bottom] = box as [number, number, number, number]
+  const part = { left, top, right, bottom }
+  dropView()
+  if (matrix.value) view.value?.fill(part)
+  else wanted = { on: current.value, box: part, fills: true }
+}
+function partOfStep(): typeof wanted {
+  const step = tours.now.value?.step
+  if (step?.asset_id !== current.value) return null
+  const [left, top, right, bottom] = step.box as [number, number, number, number]
+  return { on: step.asset_id, box: { left, top, right, bottom }, fills: true }
+}
+/** Each start gives a new card, which takes the focus. */
+const run = ref(0)
+function startTour(tour: PictureTour): void {
+  if (!tour.steps.length) {
+    endTour()
+    dropView()
+    tours.opened.value = tour.id
+    panel.value = true
+    return
+  }
+  marking.cancel()
+  if (isNarrow()) hidePanel()
+  run.value += 1
+  tours.running.value = { tour: tour.id, at: 0 }
+  // The picture has its new size then.
+  void nextTick(() => showStep(tour, 0))
+}
+function goToStep(tour: PictureTour, at: number): void {
+  tours.running.value = { tour: tour.id, at }
+  showStep(tour, at)
+}
+function stepTour(by: number): void {
+  const now = tours.now.value
+  if (now?.tour.steps[now.at + by]) goToStep(now.tour, now.at + by)
+}
+/** The card and the picture never show different steps. */
+function chooseStep(tour: PictureTour, at: number): void {
+  if (tours.now.value) goToStep(tour, at)
+  else showStep(tour, at)
+}
+function endTour(): void {
+  const now = tours.running.value
+  if (!now) return
+  tours.running.value = null
+  dropView()
+  bringPanelBack()
+}
+function endHere(): void {
+  const id = tours.now.value?.tour.id
+  endTour()
+  if (id && panel.value) void list.value?.focusStart(id)
+  else stage.value?.focus()
+}
+watch(tours.now, (now, before) => {
+  if (!now) return endTour()
+  // Another pane or member changed what the card describes.
+  const moves = before?.tour.id !== now.tour.id || drawnRun !== tours.running.value
+  drawnRun = tours.running.value
+  if (!moves && (before!.step.asset_id !== now.step.asset_id || before!.step.box.join() !== now.step.box.join())) showStep(now.tour, now.at)
+})
+function tourKey({ key }: KeyboardEvent): boolean {
+  if (!tours.now.value) return false
+  if (key === 'Escape') endHere()
+  else if (key === 'ArrowRight' || key === 'ArrowLeft') stepTour(key === 'ArrowRight' ? 1 : -1)
+  else return false
+  return true
+}
+/** What the user chose to put into the notes. Without a choice it is the running tour, then the open page. */
+let linked: PictureTour | 'region' | null = null
+function insertPlace(what: PictureTour | 'region'): void {
+  linked = what
+  if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
+  linked = null
 }
 
 // Changes of the pages
@@ -506,12 +654,14 @@ function download(href: string, name: string): void {
 onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
+      const tour = linked ?? tours.now.value?.tour
+      if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
       return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.name || (region?.number ?? 0) }
     },
     show: showPlace,
   })
-  if (props.place?.kind === 'page') showPlace(props.place)
+  if (props.place?.kind === 'page' || props.place?.kind === 'tour') showPlace(props.place)
   if (props.found) panel.value = true
   void showPicture()
 })
@@ -580,27 +730,31 @@ onBeforeUnmount(() => {
       <PrksButton size="sm" variant="ghost" @click="marking.cancel()">{{ t('common.action.cancel') }}</PrksButton>
     </div>
     <p class="prks-sr-only" role="status">{{ markSaid || said?.() }}</p>
-    <div class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel, 'work-pictures__body--marking': markingOn }">
+    <div ref="body" class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel, 'work-pictures__body--marking': markingOn }">
+      <div class="work-pictures__column" @keydown="onKeydown">
       <div class="work-pictures__stage">
         <div
           ref="stage" class="work-pictures__view" :class="{ 'work-pictures__view--marking': markingOn, 'work-pictures__view--region': overRegion }" tabindex="0" role="group" data-picture-view
           :aria-label="t('pictures.pageNamed', { page: at + 1, name: page.name })" :aria-describedby="markingOn ? hintId : keysId" :aria-busy="opening ? 'true' : undefined"
-          @keydown="onKeydown" @pointermove="onPointerMove"
+          @pointermove="onPointerMove"
         ></div>
         <RegionLayer v-if="matrix && !opening && !problem" :regions="drawn" :pins="pins" :matrix="matrix" :selected="regions.selected.value" :draft="draft" :draft-color="draftColor" :marking="markingOn" />
         <p :id="keysId" class="prks-sr-only">{{ t('pictures.keys') }}</p>
         <div v-if="problem" class="work-pictures__problem" role="alert">
           <p>{{ problem() }}</p>
-          <PrksButton size="sm" @click="showPicture">{{ t('common.action.retry') }}</PrksButton>
+          <PrksButton size="sm" @click="showPicture(true)">{{ t('common.action.retry') }}</PrksButton>
         </div>
+      </div>
+      <TourCard v-if="tours.now.value" :key="run" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" @forget="forgetHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
+        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="chooseStep" @insert="insertPlace" />
       </div>
     </div>
-    <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
+    <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
   </div>
 </template>
 
@@ -619,6 +773,7 @@ onBeforeUnmount(() => {
 .work-pictures__hint { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); }
 .work-pictures__body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 .work-pictures__panel { display: flex; flex: none; flex-direction: column; gap: var(--space-lg); box-sizing: border-box; width: clamp(260px, 36%, 380px); padding: var(--space-md); overflow-y: auto; background: var(--surface); border-inline-start: 1px solid var(--border); }
+.work-pictures__column { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; }
 .work-pictures__stage { position: relative; flex: 1 1 0; min-height: 120px; background: var(--surface-muted); }
 .work-pictures--over .work-pictures__stage { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-pictures__view { position: absolute; inset: 0; }
@@ -634,6 +789,7 @@ onBeforeUnmount(() => {
   .work-pictures__panel { flex: 0 1 50%; width: 100%; border-inline-start: 0; border-block-start: 1px solid var(--border); }
   .work-pictures__body--marking > .work-pictures__panel { display: none; }
   .work-pictures__bar { column-gap: var(--space-sm); }
+  .work-pictures > .work-pictures__strip--tour { display: none; }
   .work-pictures__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container prks-pdf-pane (max-width: 420px) {

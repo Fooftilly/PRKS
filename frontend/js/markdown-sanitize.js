@@ -19,6 +19,7 @@
         'prks-place--time': true,
         'prks-place--file': true,
         'prks-place--text': true,
+        'prks-place--tour': true,
     });
     var PRKS_WIKI_CLASS_SPAN = Object.freeze({
         'wiki-link-unresolved': true,

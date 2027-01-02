@@ -17,6 +17,9 @@ export type PicturesFrom = components['schemas']['PicturesFrom']
 export type LibraryHit = components['schemas']['IiifHit']
 export type LibraryHits = components['schemas']['IiifHits']
 export type LibrarySource = components['schemas']['IiifSource']
+export type PictureTour = components['schemas']['PictureTour']
+export type PictureTours = components['schemas']['PictureTours']
+export type TourStep = components['schemas']['TourStep']
 export type PageTranscription = components['schemas']['PageTranscription']
 
 const asset = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
@@ -175,4 +178,32 @@ export async function readPages(workId: string): Promise<PicturePage[]> {
     const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`) as { pictures?: PicturePage[] | null }
     if (before === restores) return work.pictures ?? []
   }
+}
+
+/** Another tab or member changed the tour first; `now` is what the tours are. */
+export class ToursChanged extends Error {
+  constructor(readonly now: PictureTours) {
+    super('The tours changed.')
+  }
+}
+
+export const newTourId = (): string => `PT-${newRequestId().replace(/-/g, '').toUpperCase()}`
+const tourPath = (workId: string, id: string) => `/api/works/${encodeURIComponent(workId)}/tours/${id}`
+
+/** A write that answers all tours. The same request can be sent again. */
+async function changeTours(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<PictureTours> {
+  try {
+    return await answerOf<PictureTours>(url, init)
+  } catch (error) {
+    if (error instanceof PrksApiError && error.code === 'TOUR_CHANGED') throw new ToursChanged(error.detail as PictureTours)
+    throw error
+  }
+}
+
+/** `revision` is null for a new tour. */
+export function saveTour(workId: string, { id, title, steps, revision }: Omit<PictureTour, 'revision'> & { revision: number | null }): Promise<PictureTours> {
+  return changeTours(tourPath(workId, id), { method: 'PUT', body: JSON.stringify({ title, steps, revision }) })
+}
+export function deleteTour(workId: string, { id, revision }: PictureTour): Promise<PictureTours> {
+  return changeTours(tourPath(workId, id), { method: 'DELETE', query: { revision: String(revision) } })
 }

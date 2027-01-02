@@ -285,6 +285,7 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.picture_pages", _WORK_ASSET, {"updated_at": "clock_timestamp()"}),
     _Copy("prks.iiif_sources", _WORK_MANIFESTATION, {}),
     _Copy("prks.iiif_pages", _WORK_ASSET, {}),
+    _Copy("prks.picture_tours", _WORK_MANIFESTATION, _NEXT_REVISION),
     _Copy("prks.picture_regions", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),

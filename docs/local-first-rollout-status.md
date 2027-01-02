@@ -157,6 +157,10 @@ the server — not a claim that the rest of PRKS is read-only offline.
   transcription of a page (`GET /api/works/:id/transcriptions`,
   `PUT /api/assets/:id/transcription`) need a connection to PRKS. The browser
   queues none of them.
+* **Pages at a library and tours (#2373).** Adding or changing a manifest
+  (`POST /api/works/iiif-source`, `PUT /api/works/:id/iiif-source`), a search in
+  its texts and a copy of a page in PRKS need a connection to PRKS. So do the
+  save and the delete of a tour (`/api/works/:id/tours/:tour_id`).
 
 ### Not yet durable, no known blocker
 

@@ -195,6 +195,7 @@ _NESTED_STATIC = {
             "playlist-state",
             "iiif-source",
             "iiif-search",
+            "tours",
         }
     ),
     "playlists": frozenset({"items", "reorder"}),
@@ -215,6 +216,7 @@ _NESTED_STATIC = {
 
 _NESTED_ID_AFTER = {
     ("works", "tags"): ":id",
+    ("works", "tours"): ":id",
     ("playlists", "items"): ":id",
     ("folders", "tags"): ":id",
     ("projects", "questions"): ":id",

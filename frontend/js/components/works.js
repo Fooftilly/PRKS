@@ -950,6 +950,7 @@ function prksPlaceHint(kind, title) {
     if (kind === 'time') return prksI18n.t('places.titleTime', { title });
     if (kind === 'file') return prksI18n.t('places.titleFile', { title });
     if (kind === 'text') return prksI18n.t('places.titleText', { title });
+    if (kind === 'tour') return prksI18n.t('places.titleTour', { title });
     return kind === 'region' ? prksI18n.t('places.titleRegion', { title }) : prksI18n.t('places.titlePage', { title });
 }
 

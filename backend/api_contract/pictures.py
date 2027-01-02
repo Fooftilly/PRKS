@@ -214,6 +214,55 @@ class TranscriptionConflict(BaseModel):
     pages: list[AnsweredPage]
 
 
+class TourStep(BaseModel):
+    """One view of a tour."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    asset_id: str = Field(description="The page. It can be deleted: the step then has only its text.")
+    box: Annotated[list[float], Field(min_length=4, max_length=4)] = Field(
+        description="Left, top, right and bottom of the view, as parts of the upright picture.")
+    title: str = Field(max_length=200)
+    note: str = Field(max_length=2000)
+
+
+class TourDraft(BaseModel):
+    """PUT /api/works/{id}/tours/{tour_id}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(min_length=1, max_length=200)
+    steps: list[TourStep] = Field(max_length=200)
+    revision: Optional[int] = Field(description="The revision of the tour that this one replaces, or null for a new tour.")
+
+
+class PictureTour(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    title: str
+    steps: list[TourStep]
+    revision: int
+
+
+class PictureTours(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tours: list[PictureTour] = Field(description="The oldest first.")
+    changes: int = Field(description="How many times the tours of this source changed.")
+
+
+class TourConflict(BaseModel):
+    """The tour is not at that revision, or the source has no room for it. ``tours`` is what the source has now."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: str
+    code: Literal["TOUR_CHANGED", "TOO_MANY_TOURS"]
+    tours: Optional[list[PictureTour]] = Field(default=None, description="Left out for `TOO_MANY_TOURS`.")
+    changes: Optional[int] = Field(default=None, description="As in ``PictureTours``.")
+
+
 class PictureSize(BaseModel):
     """What a viewer needs to ask for the tiles of a picture."""
 

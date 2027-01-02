@@ -107,6 +107,7 @@ describe('a [[name]] link in Research Notes', () => {
     ['a region', '[[work:W-1#page=2&region=RG-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A|page 2, region 1]]', 'page=2&region=RG-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A', 'prks-place--region', 'page 2, region 1', 'Region in Tides'],
     ['a further file', '[[work:W-1#file=AS-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A|table.csv]]', 'file=AS-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A', 'prks-place--file', 'table.csv', 'File of Tides'],
     ['a place in a book', '[[work:W-1#section=3&at=1200|page 47]]', 'section=3&at=1200', 'prks-place--text', 'page 47', 'Place in Tides'],
+    ['a tour', '[[work:W-1#tour=PT-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A|Two lists]]', 'tour=PT-0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A', 'prks-place--tour', 'Two lists', 'Tour of Tides'],
     ['a moment typed as a clock', '[[work:W-1#t=12:34]]', 't=754', 'prks-place--time', '12:34', 'Moment in Tides'],
     ['a moment in a file without a name here', '[[work:W-9#t=754|12:34]]', 't=754', 'prks-place--time', '12:34', ''],
   ])('leads to %s of the file', (_case, text, fragment, kind, shown, title) => {

@@ -204,6 +204,10 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.iiif_pages (library_id, asset_id, version, width, height, small_url, canvas, canvas_width, canvas_height) "
                  "SELECT library_id, id, 3, 5, 6, 'https://library.example/1.jpg', 'https://library.example/c', 7, 8 "
                  "FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.picture_tours (library_id, id, manifestation_id, title, steps, revision) "
+                 "SELECT library_id, %s, manifestation_id, 'Đorđe', jsonb_build_array(jsonb_build_object('asset_id', id, "
+                 "'box', '[0, 0, 0.5, 1]'::jsonb, 'title', 'Two lists', 'note', '')), 3 FROM prks.assets WHERE work_id = %s",
+                 ("PT-" + "1" * 32, recorded))
         self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment, revision) "
                  "SELECT library_id, %s, id, 2, 'rect', '[0.1, 0.2, 0.5, 0.4]', '#ffcd45', 'Đorđe', 4 FROM prks.assets WHERE work_id = %s",
                  ("RG-" + "1" * 32, recorded))
