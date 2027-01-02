@@ -415,8 +415,16 @@ def cover_bounded(path: str) -> pdf_thumbnail.Thumbnail:
 # -- the child -----------------------------------------------------------------------
 
 
+def _open_book(path: str) -> zipfile.ZipFile:
+    """Many tools write the names as UTF-8 and do not say so."""
+    try:
+        return zipfile.ZipFile(path, metadata_encoding="utf-8")
+    except UnicodeDecodeError:
+        return zipfile.ZipFile(path)
+
+
 def _answer(command: str, path: str, most: int) -> dict[str, Any]:
-    with zipfile.ZipFile(path) as book:
+    with _open_book(path) as book:
         package = read_package(book)
         if command == "facts":
             facts, titles = _facts(book, package)
