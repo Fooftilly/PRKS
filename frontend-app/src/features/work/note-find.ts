@@ -1,35 +1,5 @@
 import { serbianLatin } from '../../serbian-script'
-
-interface Position { line: number; ch: number }
-
-/** Only the active Work's EasyMDE session supplies this handle. */
-export interface NoteEditor {
-  isPreviewActive(): boolean
-  togglePreview(): void
-  options?: { previewRender?(text: string): string }
-  codemirror: {
-    getValue(): string
-    getCursor(): Position
-    getRange(from: Position, to: Position): string
-    getTokenAt(position: Position, precise: boolean): { type: string | null }
-    getScrollInfo(): { top: number; left: number; clientHeight: number }
-    posFromIndex(offset: number): Position
-    charCoords(position: Position, mode: 'local'): { top: number; bottom: number }
-    markText(from: Position, to: Position, options: { className: string }): { clear(): void }
-    scrollTo(left: number | null, top: number): void
-    scrollIntoView(position: Position, margin: number): void
-    setCursor(position: Position): void
-    getSelection(): string
-    replaceRange(text: string, from: Position, to: Position): void
-    focus(): void
-    replaceRange(text: string, from: Position, to: Position): void
-    indexFromPos(position: Position): number
-    addLineWidget(line: number, node: HTMLElement, options?: object): { clear(): void; changed(): void }
-    refresh(): void
-    on(event: 'change', callback: () => void): void
-    off(event: 'change', callback: () => void): void
-  }
-}
+import type { NoteText } from '../../note-editor/types'
 
 export interface NoteMatch { from: number; to: number }
 
@@ -64,7 +34,7 @@ function fold(text: string) {
   return { folded, starts, ends }
 }
 
-/** Finds literal text in one note. Matches do not overlap, and count in CodeMirror's UTF-16 offsets. */
+/** Finds literal text in one note. Matches do not overlap, and count in the UTF-16 offsets of the editor. */
 export function noteFinder(text: string) {
   let any: ReturnType<typeof fold> | undefined
   return (query: string, asTyped: boolean): NoteMatch[] => {
@@ -91,19 +61,16 @@ export function noteWordCount(text: string): number {
   return text.match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0
 }
 
-/** The same hash headings EasyMDE inserts. Let the editor distinguish
- * Markdown from fenced samples, including fences above the viewport. */
-export function noteHeadings(text: string, cm: NoteEditor['codemirror']) {
+/** The headings that the toolbar makes. The editor tells them from a line in a code sample. */
+export function noteHeadings(text: string, cm: Pick<NoteText, 'isHeading'>) {
   const rows: { line: number; level: number; title: string }[] = []
   for (const [line, source] of text.split('\n').entries()) {
-    const match = /^( {0,3})(#{1,6})[ \t]+(.+)/.exec(source)
-    if (!match) continue
-    const token = cm.getTokenAt({ line, ch: match[1].length + 1 }, true)
-    if (!token.type?.split(' ').includes('header')) continue
+    const match = /^ {0,3}(#{1,6})[ \t]+(.+)/.exec(source)
+    if (!match || !cm.isHeading(line)) continue
     // The template of the chapters ends each heading with a link to its page.
-    const named = match[3].replace(/(?<=\S)[ \t]+\[\[work:[^\]|#]+#page=\d+(?:\|[^\]]*)?\]\][ \t]*$/, '')
+    const named = match[2]!.replace(/(?<=\S)[ \t]+\[\[work:[^\]|#]+#page=\d+(?:\|[^\]]*)?\]\][ \t]*$/, '')
     const title = named.replace(/(?:^|[ \t])#+$/, '').trim()
-    if (title) rows.push({ line, level: match[2].length, title })
+    if (title) rows.push({ line, level: match[1]!.length, title })
   }
   return rows
 }

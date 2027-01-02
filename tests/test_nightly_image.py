@@ -156,7 +156,19 @@ class GateTests(unittest.TestCase):
     def test_every_gate_must_pass_on_exactly_this_commit(self) -> None:
         self.assertIsNone(self._failed())
         self.assertIn("failure", str(self._failed(test_gate="failure")))
-        self.assertIn("master moved", str(self._failed(sonarcloud=None)))
+        self.assertIn("no run of sonarcloud.yml", str(self._failed(sonarcloud=None)))
+
+    def test_the_commit_that_the_night_saw_pass_needs_no_list_of_runs(self) -> None:
+        for passed, lists, builds in ((HEAD, [], True), (OTHER, [], False), ("", [], False), ("", None, True)):
+            shown = io.StringIO()
+            with self.subTest(passed=passed, lists=lists), redirect_stdout(shown), \
+                    mock.patch.dict(os.environ, GITHUB_TOKEN="t", GITHUB_REPOSITORY="o/r"), \
+                    mock.patch.object(nightly, "stored_versions", return_value=[]), \
+                    mock.patch.object(nightly, "dispatched_runs", return_value=(
+                        [{"head_sha": HEAD, "conclusion": "success"}] if lists is None else lists)):
+                os.environ.pop("GITHUB_OUTPUT", None)
+                self.assertEqual(nightly.main(["plan", "--sha", HEAD, "--passed", passed]), 0)
+            self.assertIn(f"build={str(builds).lower()}\npublish={str(builds).lower()}\n", shown.getvalue())
 
 
 class StoredVersionsTests(unittest.TestCase):
@@ -251,6 +263,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(night["needs"], "run")
         self.assertNotIn("if", night)
         self.assertIs(night["with"]["publish"], True)
+        self.assertEqual(evaluate(night["with"]["passed"], values={"needs.run.outputs.passed": HEAD}), HEAD)
 
     def _run(self, name: str, registry: dict[str, str] | None = None, **env: str) -> tuple[int, list[str]]:
         """Run a step of the publish job; ``registry`` holds the content under each tag."""

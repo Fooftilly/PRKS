@@ -85,9 +85,9 @@ class MoreFilesTests(unittest.TestCase):
         expect(shown).to_contain_text("1 of 10,000 rows")
         expect(first).to_contain_text("Đurđa 7000")
 
-        page.locator(".CodeMirror").first.click()
+        page.locator(".cm-editor").first.click()
         page.evaluate("() => prksInsertPlaceInNotes(document.querySelector('.work-file-pane'), String(prksFocusedEntity('work').id))")
-        notes = page.locator(".CodeMirror").first
+        notes = page.locator(".cm-editor").first
         expect(notes).to_contain_text(f"[[work:{work}#file=AS-")
         expect(notes).to_contain_text("|ships.csv]]")
         shown.get_by_role("button", name="Harbour books").click()

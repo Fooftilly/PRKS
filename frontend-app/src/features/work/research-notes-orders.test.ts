@@ -1,8 +1,7 @@
 /**
  * Generated event orders for the Research Notes editor (#1517). The real
  * `works.js` editor session, `work-notes-state.js` and the editor-recovery
- * runtime run against the Work note queue double, a fake IndexedDB, and an
- * EasyMDE stand-in that keeps the real change handler and ACK subscriber.
+ * runtime run against the Work note queue double and a fake IndexedDB.
  *
  * Two tables below are the contract: STATUS_CLAIMS says what each status text
  * claims and the evidence that claim needs, and EVENTS says when each event
@@ -21,7 +20,9 @@ import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
 import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
 import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
-import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
+import { createNoteEditor } from '../../note-editor/editor'
+import { registerNoteMarkdownBridge } from '../../note-markdown/bridge'
+import type { NoteEditor } from '../../note-editor/types'
 import { createNoteQueue, memoryStorage, startRecoveryPage, type NoteRow, type RecoveryPage } from './test-support/work-note-harness'
 
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -56,7 +57,7 @@ type W = Record<string, unknown> & {
   prksBindWorkNotesSync: (ctx: Ctx) => void
   prksRefreshPendingWorkNotes: () => Promise<unknown>
   prksRestoreResearchNotesRecovery: (ctx: Ctx, work: object) => Promise<unknown>
-  initEasyMDE: (ctx: Ctx, work: { id: string }, ticket: unknown) => void
+  prksStartNotesEditor: (ctx: Ctx, work: { id: string }, ticket: unknown) => void
 }
 const win = window as unknown as W
 
@@ -92,32 +93,6 @@ function readAnswer(type: string, workId: string) {
     source: 'server',
     cachedAt: null,
   }
-}
-
-/* The EasyMDE surface works.js uses. The change handler is the real one. */
-type Mde = { text: string; handlers: Map<string, () => void> }
-class FakeEasyMDE {
-  record: Mde
-  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void } & CodeMirrorOptions
-  constructor(options: { element: HTMLTextAreaElement }) {
-    const record: Mde = { text: options.element.value, handlers: new Map() }
-    this.record = record
-    const input = document.createElement('textarea')
-    this.codemirror = {
-      ...codeMirrorOptions(),
-      getInputField: () => input,
-      on: (event, handler) => { record.handlers.set(event, handler) },
-      off: (event, handler) => { if (record.handlers.get(event) === handler) record.handlers.delete(event) },
-    }
-  }
-  value(next?: string) {
-    if (next === undefined) return this.record.text
-    this.record.text = next
-    return undefined
-  }
-  toTextArea() {}
-  cleanup() {}
-  markdown(text: string) { return text }
 }
 
 function startPage() {
@@ -162,13 +137,13 @@ async function routeTo(owner: Ctx, workId: string) {
     if (workId === WORK) await win.prksRestoreResearchNotesRecovery(owner, { id: workId })
     const field = owner.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     field.value = win.prksResearchNotesTextForWork(workId, work.text_content, owner)
-    win.initEasyMDE(owner, { id: workId }, owner.resourceTicket())
+    win.prksStartNotesEditor(owner, { id: workId }, owner.resourceTicket())
   } finally {
     opening = false
   }
 }
 
-type Notes = { workId: string; editor: { record: Mde }; drafting: boolean; pendingSave: boolean }
+type Notes = { workId: string; editor: NoteEditor; drafting: boolean; pendingSave: boolean }
 
 function liveNotes(): Notes | null {
   if (!ctx || ctx.destroyed) return null
@@ -176,8 +151,8 @@ function liveNotes(): Notes | null {
   return notes && notes.workId === WORK ? notes : null
 }
 
-function liveEditor(): Mde | null {
-  return liveNotes()?.editor.record ?? null
+function liveEditor(): NoteEditor | null {
+  return liveNotes()?.editor ?? null
 }
 
 function statusText(): string {
@@ -219,7 +194,7 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
   ctx = await openWork()
   /* Restore is automatic only when it cannot overwrite anything. Otherwise
    * the newest edit waits in Review, and the editor shows the queued body. */
-  const shown = liveEditor()?.text
+  const shown = liveEditor()?.value()
   if (shown !== undefined && shown !== w.typed && (await reviewBodies()).includes(w.typed)) {
     w.review.push(w.typed)
     w.typed = shown
@@ -415,15 +390,14 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
 
 function type(w: World, text: string) {
   const editor = liveEditor()!
-  editor.text = text
-  editor.handlers.get('change')!()
+  editor.value(text)
   w.typed = text
 }
 
 function observe(): Observed {
   const notes = liveNotes()
   return {
-    editor: notes ? notes.editor.record.text : null,
+    editor: notes ? notes.editor.value() : null,
     server: server.text,
     rows: liveRows(),
     status: statusText(),
@@ -487,7 +461,7 @@ async function runOrder(next: (w: World, step: number) => EventName | null): Pro
   }
   expect(server.text, `${w.trace.join(' ')}: the server holds the newest edit`).toBe(w.typed)
   expect(liveRows(), 'nothing stays queued').toEqual([])
-  expect(liveEditor()!.text).toBe(w.typed)
+  expect(liveEditor()!.value()).toBe(w.typed)
   return w
 }
 
@@ -534,7 +508,10 @@ const LENGTH = 14
 
 beforeAll(() => {
   win.prksSync = sync
-  win.EasyMDE = FakeEasyMDE
+  win.prksCreateNoteEditor = createNoteEditor
+  registerNoteMarkdownBridge(window)
+  // jsdom has no layout.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   win.prksOfflineReadEntity = (type: string, workId: string) => {
     const answer = readAnswer(type, workId)
     if (opening) return Promise.resolve(answer)
@@ -672,8 +649,8 @@ describe('Research Notes defect sequences', () => {
   it('#2071 shows a newer note after a save whose text was repaired', async () => {
     const w = await runOrder(fixed([]))
     const editor = liveEditor()!
-    w.typed = editor.text = 'call back \ud83d tomorrow'
-    editor.handlers.get('change')!()
+    w.typed = 'call back \ud83d tomorrow'
+    editor.value(w.typed)
     await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
     await settle()
     ackRow(sync.rows()[0]!.op_id)
@@ -686,15 +663,14 @@ describe('Research Notes defect sequences', () => {
     server.revision = ++revision
     await routeTo(ctx!, WORK)
     await settle()
-    expect(liveEditor()!.text).toBe('newer note from another device')
+    expect(liveEditor()!.value()).toBe('newer note from another device')
     expect(await reviewBodies()).toEqual([])
   })
   it('#2071 knows its own repaired save when the user types while it is sent', async () => {
     await runOrder(fixed([]))
     const type = (text: string) => {
       const editor = liveEditor()!
-      editor.text = text
-      editor.handlers.get('change')!()
+      editor.value(text)
       return win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
     }
     await type('call back \ud83d one')
@@ -713,8 +689,7 @@ describe('Research Notes defect sequences', () => {
     await runOrder(fixed([]))
     const type = async (text: string) => {
       const editor = liveEditor()!
-      editor.text = text
-      editor.handlers.get('change')!()
+      editor.value(text)
       await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
       await settle()
     }
@@ -730,8 +705,7 @@ describe('Research Notes defect sequences', () => {
   it('#2071 shows the server note after the discard of a refused repaired save', async () => {
     const w = await runOrder(fixed([]))
     const editor = liveEditor()!
-    editor.text = 'call back \ud83d'
-    editor.handlers.get('change')!()
+    editor.value('call back \ud83d')
     await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
     await settle()
     const rows = sync.rows()

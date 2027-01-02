@@ -10,9 +10,7 @@
   "dependencies": {
     "barcode-detector": "3.2.6",
     "citeproc": "2.5.0",
-    "codemirror": "5.65.21",
     "dompurify": "3.5.2",
-    "easymde": "2.21.0",
     "idb": "8.0.4",
     "katex": "0.19.4",
     "lucide": "1.96.0",

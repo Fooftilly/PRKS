@@ -13,7 +13,7 @@ import { detailEditOwnerKey } from '../detail-edit-leave'
 import { shownText } from '../places/open'
 import { useMarking } from './marking'
 import { useReading, type Reading } from './reading'
-import { MOST_HELD, useBookSearch } from './search'
+import { useBookSearch } from './search'
 import { applyInlineStyles } from './styles'
 import { MOST_PICTURES, openSection, readable, readSection, sectionText, trimmed } from './section'
 import { bookOf, page } from './test-files'
@@ -560,10 +560,10 @@ it('stops to search when its reader goes away', async () => {
 })
 
 it('keeps a bounded number of the letters that it read', async () => {
-  const long = `<p>${'tide '.repeat(MOST_HELD / 5 - 1)}</p>`
+  const long = `<p>${'tide '.repeat(200)}</p>`
   const book = await openBook(bookOf({ one: long, two: '<p>The first harbour</p>', three: '<p>harbour</p>' }))
   const read = vi.spyOn(book.zip, 'bytes')
-  const { find, hits } = useBookSearch()
+  const { find, hits } = useBookSearch(1005)
   await find(book, ['harbour'])
   expect([hits.value.length, read.mock.calls.length]).toEqual([2, 3])
   await find(book, ['harbour'])

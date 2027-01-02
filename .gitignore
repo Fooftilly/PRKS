@@ -41,10 +41,8 @@ frontend-app/debug-storybook.log
 /frontend/vue/
 /frontend/vendor/DEPENDENCY-MANIFEST.json
 /frontend/vendor/citeproc/
-/frontend/vendor/codemirror/
 /frontend/vendor/cytoscape/
 /frontend/vendor/dompurify/
-/frontend/vendor/easymde/
 /frontend/vendor/idb/
 /frontend/vendor/barcode-detector/
 /frontend/vendor/mediabunny/

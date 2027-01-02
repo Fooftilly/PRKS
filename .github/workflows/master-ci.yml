@@ -32,6 +32,8 @@ jobs:
     permissions:
       contents: read
       actions: write # list runs and dispatch the full workflows and advisory scans
+    outputs:
+      passed: ${{ steps.gates.outputs.passed }}
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +53,7 @@ jobs:
           fi
 
       - name: Run each workflow that master's head needs, and wait for all
+        id: gates
         if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -68,3 +71,4 @@ jobs:
     uses: ./.github/workflows/nightly.yml
     with:
       publish: true
+      passed: ${{ needs.run.outputs.passed }}

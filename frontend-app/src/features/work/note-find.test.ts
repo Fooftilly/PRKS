@@ -2,33 +2,28 @@ import '../../../../frontend/js/shortcut-letter.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { noteFinder, noteHeadings, noteWordCount, type NoteEditor } from './note-find'
+import { openNoteEditor } from '../../note-editor/test-support/open-note-editor'
+import type { NoteEditor } from '../../note-editor/types'
+import { noteFinder, noteHeadings, noteWordCount } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 
 function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
-  let change: (() => void) | undefined
-  const clear = vi.fn()
-  const cm = {
-    getValue: () => text,
-    getCursor: () => ({ line: 0, ch: 0 }),
-    getTokenAt: vi.fn(() => ({ type: 'formatting header header-2' })),
-    getScrollInfo: () => ({ top: 80, left: 0, clientHeight: 120 }),
-    posFromIndex: (ch: number) => ({ line: 0, ch }),
-    charCoords: () => ({ top: 240, bottom: 260 }),
-    markText: vi.fn(() => ({ clear })),
-    getSelection: () => '', getRange: () => '', replaceRange: vi.fn(),
-    scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
-    on: (_: string, handler: () => void) => { change = handler },
-    off: vi.fn(), indexFromPos: vi.fn(() => 0), addLineWidget: vi.fn(),
-  }
-  const editor: NoteEditor = { codemirror: cm, isPreviewActive: () => preview, togglePreview: vi.fn() }
+  let editor: NoteEditor | null = null
   const pane = mount(WorkResearchNotes, {
     props: { currentEditor: () => editor, noteForDocument: () => null, editorRegionId: 'region', opening: { phase: 'ready' as const, text: '', retry: null } }, attachTo: document.body,
   })
-  const wrap = document.createElement('div')
-  wrap.className = 'CodeMirror'
-  pane.get('.work-notes-editor-wrap').element.append(wrap)
-  return { cm, pane, editor, clear, change: () => change?.() }
+  editor = openNoteEditor(text, {}, pane.get('.work-notes-editor-wrap').element)
+  if (preview) editor.togglePreview()
+  vi.spyOn(editor, 'togglePreview')
+  const cm = editor.codemirror
+  const clear = vi.fn()
+  const markText = cm.markText.bind(cm)
+  vi.spyOn(cm, 'markText').mockImplementation((...given) => {
+    const mark = markText(...given)
+    return { find: mark.find, clear: () => { clear(); mark.clear() } }
+  })
+  for (const method of ['setCursor', 'focus', 'off', 'showTopLine', 'reveal', 'center', 'replaceRange'] as const) vi.spyOn(cm, method)
+  return { cm, pane, editor, clear, change: () => cm.setValue(`${text} `) }
 }
 
 afterEach(() => { document.body.replaceChildren() })
@@ -54,7 +49,7 @@ describe('Find in Research Notes', () => {
   })
 
   it('opens with the first text of the search that the note holds', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     const { pane, cm } = note()
     await pane.get('.work-notes-pane').trigger('prks-find', { detail: ['noon tide', 'low tide', 'tide'] })
     await nextTick()
@@ -69,8 +64,6 @@ describe('Find in Research Notes', () => {
 
   it('navigates real headings by line and preserves duplicate titles as text', async () => {
     const { pane, cm } = note('# Banks\n## <b>Shore</b>\n```\n# Example\n```\n## <b>Shore</b> ##\n## #\n### ###')
-    cm.getTokenAt.mockReturnValueOnce({ type: 'header header-1' })
-      .mockReturnValueOnce({ type: 'header header-2' }).mockReturnValueOnce({ type: 'comment' })
     await pane.get('[data-notes-find-open]').trigger('click')
     const rows = pane.findAll('[data-note-outline] button')
     expect(rows).toHaveLength(3)
@@ -90,13 +83,13 @@ describe('Find in Research Notes', () => {
   })
 
   it('leaves the page link of a chapter out of the outline, but not a link that is the heading', () => {
-    const { cm } = note()
     const link = '[[work:W-1#page=12|p. 1]]'
-    expect(noteHeadings(`## Shore ${link}\n## ${link}`, cm).map(({ title }) => title)).toEqual(['Shore', link])
+    const text = `## Shore ${link}\n## ${link}`
+    expect(noteHeadings(text, openNoteEditor(text).codemirror).map(({ title }) => title)).toEqual(['Shore', link])
   })
 
   it('opens on the outline for a tap and on the search field for a mouse click on a touch laptop', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse') }))
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse'), addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     const { pane } = note('## Shore\nLow tide')
     const trigger = pane.get('[data-notes-find-open]')
     await trigger.trigger('pointerdown', { pointerType: 'mouse' })
@@ -150,7 +143,7 @@ describe('Find in Research Notes', () => {
     await field.trigger('keydown', { key: 'Escape' })
     await nextTick()
     expect(clear).toHaveBeenCalledTimes(3)
-    expect(cm.scrollTo).toHaveBeenLastCalledWith(0, 80)
+    expect(cm.showTopLine).toHaveBeenLastCalledWith({ line: 0, fraction: 0 })
     expect(cm.setCursor).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(trigger.element)
     pane.unmount()
@@ -165,8 +158,9 @@ describe('Find in Research Notes', () => {
     expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('1 of 2')
     await pane.get('[data-notes-replace]').setValue('ebb')
     await pane.get('[data-replace-all]').trigger('click')
-    expect(cm.replaceRange.mock.calls).toEqual([['ebb, Tide, ebb', { line: 0, ch: 0 }, { line: 0, ch: 16 }]])
-    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed · 1 of 2')
+    expect(vi.mocked(cm.replaceRange).mock.calls).toEqual([['ebb, Tide, ebb', { line: 0, ch: 0 }, { line: 0, ch: 16 }]])
+    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed')
+    expect(cm.getValue()).toBe('ebb, Tide, ebb')
     pane.unmount()
   })
 
@@ -186,7 +180,7 @@ describe('Find in Research Notes', () => {
   it('offers no Replace to a Reader', async () => {
     vi.stubGlobal('prksLibraryReadOnly', () => true)
     const { pane } = note()
-    await pane.get('.CodeMirror').trigger('keydown', { key: 'h', ctrlKey: true })
+    await pane.get('.cm-content').trigger('keydown', { key: 'h', ctrlKey: true })
     await vi.waitFor(() => expect(pane.find('[data-notes-find-query]').exists()).toBe(true))
     expect(pane.find('[data-replace-toggle]').exists()).toBe(false)
     expect(pane.find('[data-notes-replace]').exists()).toBe(false)
@@ -207,7 +201,7 @@ describe('Find in Research Notes', () => {
     await pane.get('[data-go-to-match]').trigger('click')
     await nextTick()
     expect(editor.togglePreview).toHaveBeenCalledTimes(3)
-    expect(cm.scrollIntoView).toHaveBeenCalledWith({ line: 0, ch: 4 }, 16)
+    expect(cm.reveal).toHaveBeenCalledWith({ line: 0, ch: 4 }, 16)
     pane.unmount()
   })
 
@@ -245,7 +239,7 @@ describe('Find in Research Notes on a touch screen', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   it('fits the notes pane above the keyboard that the Find field opens', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
     const flushFrames = () => { for (const run of frames.splice(0)) run(0) }

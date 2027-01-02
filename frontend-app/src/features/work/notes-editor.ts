@@ -128,7 +128,7 @@ export function startNotesEditor(start: NotesEditorStart): void {
     if (!isCurrent()) return
     void Promise.resolve(start.restoreMore?.()).catch(() => undefined)
     if (!(await readyWorkResearchNotes(ctx, text(), () => {
-      classic('initEasyMDE')?.(ctx, record, start.ticket)
+      classic('prksStartNotesEditor')?.(ctx, record, start.ticket)
     }))) return
     start.onReady?.()
     followNotes()
