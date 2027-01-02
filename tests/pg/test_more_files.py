@@ -223,6 +223,11 @@ class MoreFilesTests(ServerApiTestCase):
         status, made = write(lambda scope: annotations.apply_create(scope, self.work, {**old, "annotation": mark}))
         self.assertEqual((status, made["main_file"]), (200, False))
         self.assertEqual((self.shown()["annotations"], self.files()[0]["highlights"]), ("[]", 1))
+        saved = self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot?asset_id={self.main}"))
+        self.assertEqual(([one["id"] for one in saved["items"]], saved["canonical_annotation_set_revision"], saved["materialized_pdf_annotation_revision"]),
+                         (["mark-1"], 1, 0))
+        self.assertEqual(self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"], [])
+        self.assertEqual(self.refused(self.get(f"/api/works/{self.work}/annotations-snapshot?asset_id=AS-none"), 404)["error"], "Work not found")
         self.assertEqual(write(lambda scope: annotations.apply_set(scope, self.work, {**old, "annotation": {**mark, "contents": "x"}}, 0))[0], 200)
         self.assertEqual(write(lambda scope: annotations.apply_delete(scope, self.work, old, 1))[0], 200)
         self.ok(self.remove(self.main))

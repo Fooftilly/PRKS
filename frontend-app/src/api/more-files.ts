@@ -1,5 +1,5 @@
 /** The further files of a source (`/api/works/{id}/files`, #2376). */
-import type { MoreFile, MoreFiles } from './generated/openapi'
+import type { AnnotationsSnapshot, MoreFile, MoreFiles } from './generated/openapi'
 import { PrksApiError, prksApiRequest } from './http'
 
 export type { MoreFile, MoreFiles }
@@ -47,4 +47,14 @@ export interface FilesOfWork {
 export async function readFiles(workId: string): Promise<FilesOfWork> {
   const work = await prksApiRequest(path(workId, '').slice(0, -1)) as { more_files: MoreFiles; primary_asset_id: string | null }
   return { files: work.more_files, mainAssetId: work.primary_asset_id }
+}
+
+/** The saved highlights of a further PDF. `lag`: its bytes do not hold all of them, or hold deleted ones. */
+export async function readHighlights(workId: string, assetId: string) {
+  const saved = await prksApiRequest(path(workId, 'annotations-snapshot'), { query: { asset_id: assetId } }) as AnnotationsSnapshot
+  return {
+    items: saved.items,
+    deleted: saved.known_absent,
+    lag: saved.canonical_annotation_set_revision !== saved.materialized_pdf_annotation_revision || saved.pdf_missing_annotation_ids.length > 0,
+  }
 }
