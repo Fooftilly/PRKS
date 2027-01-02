@@ -383,8 +383,10 @@ class Several(FakeActions):
 class RunAllTests(unittest.TestCase):
     def test_every_workflow_that_needs_a_run_starts_before_any_is_awaited(self):
         gh = Several({name: [_run(i, OLD)] for i, name in enumerate(master_ci.WORKFLOWS)})
-        passed, messages = master_ci.run_all(gh, sleep=_no_sleep)
+        passed_on: dict[str, str] = {}
+        passed, messages = master_ci.run_all(gh, sleep=_no_sleep, passed_on=passed_on)
         self.assertTrue(passed, messages)
+        self.assertEqual(master_ci.passed_commit(passed_on), HEAD)
         independent = [name for name in master_ci.WORKFLOWS if name not in master_ci.AFTER]
         self.assertEqual([path for path, _ in gh.dispatched],
                          [f"actions/workflows/{name}/dispatches" for name in independent + list(master_ci.AFTER)])
@@ -473,8 +475,11 @@ class RunAllTests(unittest.TestCase):
         gh = Moving({"test-gate.yml": [_run(1, OLD)], "sonarcloud.yml": [_run(2, OLD)]})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep)
+            passed_on: dict[str, str] = {}
+            passed, messages = master_ci.run_all(gh, ("test-gate.yml", "sonarcloud.yml"), sleep=_no_sleep,
+                                                 passed_on=passed_on)
         self.assertTrue(passed, messages)
+        self.assertEqual(passed_on, {"test-gate.yml": HEAD})
         self.assertEqual(gh.dispatched, [("actions/workflows/test-gate.yml/dispatches", {"ref": "master"})])
         self.assertIn("sonarcloud.yml: not started, because master moved from aaaaaaaa to cccccccc after "
                       "test-gate.yml tested it; the next night tests the new head", messages)
@@ -647,6 +652,25 @@ class RunAllTests(unittest.TestCase):
         passed, messages = master_ci.run_all(gh, sleep=_no_sleep)
         self.assertFalse(passed)
         self.assertEqual([m for m in messages if "failure" in m][0].split(":")[0], "test-gate.yml")
+
+    def test_the_night_names_a_commit_only_when_every_workflow_passed_on_it(self):
+        every: dict[str, str] = {name: HEAD for name in master_ci.WORKFLOWS}
+        self.assertEqual(master_ci.passed_commit(every), HEAD)
+        self.assertEqual(master_ci.passed_commit({**every, "codeql.yml": NEW}), "")
+        self.assertEqual(master_ci.passed_commit({name: HEAD for name in every if name != "codeql.yml"}), "")
+        self.assertEqual(master_ci.passed_commit({}), "")
+
+    def test_only_a_passed_workflow_is_named_with_its_commit(self):
+        def passed_on(gh: Several, **options: Any) -> dict[str, str]:
+            found: dict[str, str] = {}
+            with contextlib.redirect_stdout(io.StringIO()):
+                master_ci.run_all(gh, ("e2e-gate.yml", "test-gate.yml"), sleep=_no_sleep, passed_on=found, **options)
+            return found
+
+        seed = {"e2e-gate.yml": [_run(1, HEAD)], "test-gate.yml": [_run(2, OLD)]}
+        self.assertEqual(passed_on(Several(seed)), {"e2e-gate.yml": HEAD, "test-gate.yml": HEAD})
+        self.assertEqual(passed_on(Several(seed, {"test-gate.yml": "failure"})), {"e2e-gate.yml": HEAD})
+        self.assertEqual(passed_on(Several(seed), dry_run=True), {})
 
     def test_an_up_to_date_workflow_is_not_awaited(self):
         gh = Several({"e2e-gate.yml": [_run(1, HEAD)], "test-gate.yml": [_run(2, OLD)]})
