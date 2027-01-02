@@ -64,7 +64,7 @@ const library: PicturesFrom = { manifest_url: 'https://library.example/m', holde
 async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null, mayKeep = true) {
   const workId = `W-${++number}`
   const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r`, may_keep: mayKeep } : {})), pictures_from: from })!
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures, place } })
   await flushPromises()
   return pane
 }
@@ -212,7 +212,7 @@ describe('the page of a source of pictures', () => {
   it('shows what somebody else changed meanwhile, in every pane', async () => {
     const pane = await show()
     const { workId, pictures } = pane.props()
-    const beside = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures } })
+    const beside = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures } })
     answer = ({ method }) => (method === 'PUT' ? json({ error: 'The pages changed.', code: 'PAGES_CHANGED', pages: [page('C'), page('D')] }, 409) : null)
     await press(pane, '[data-turn-right]')
     expect(pane.get('[role="alert"]').text()).toContain('Somebody changed the pages')
@@ -248,7 +248,7 @@ describe('the page of a source of pictures', () => {
     expect(pane.find('[data-turn-right], [data-add-pages]').exists()).toBe(false)
     pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
-    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Download the original'])
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Compare with another picture', 'Download the original'])
   })
 
   const openMenu = async (pane: Pane) => {
@@ -384,7 +384,7 @@ const placed = async () => {
 }
 async function open(pages: PicturePage[], more: { place?: SourcePlace; found?: string[] } = {}, tab: EditOwner = {}) {
   const workId = `W-${++number}`
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more }, global: { provide: { [detailEditOwnerKey as symbol]: tab } } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more }, global: { provide: { [detailEditOwnerKey as symbol]: tab } } })
   await flushPromises()
   await placed()
   return pane
@@ -1765,14 +1765,14 @@ describe('pages that stay at a library', () => {
     const closed = await show(['A', 'B'], null, library, false)
     closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
-    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['compare', 'later', 'delete'])
   })
 
   it('keeps regions and transcription readable when the library does not answer', async () => {
     answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502)
       : path.endsWith('/transcriptions') ? json({ transcriptions: [{ asset_id: 'A', text: 'Domine labia mea', revision: 1 }] }) : null)
     const pictures = picturesOfWork({ id: 'W-silent', pictures_from: library, pictures: [page('A', { url: null, transcription_revision: 1, regions: [region('A', { comment: 'A gilded letter' })] })] })!
-    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', pictures, place: null } })
+    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', title: 'Hours', pictures, place: null } })
     await flushPromises()
     expect(pane.get('.work-pictures__problem').text()).toContain('can still be read')
     const panel = pane.get('[data-picture-panel]')

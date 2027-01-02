@@ -362,6 +362,69 @@ class PictureTests(unittest.TestCase):
         self.shows("red")
         expect(now).to_have_text("Step 1 of 3")
 
+    def test_two_pages_are_compared_with_a_line_and_side_by_side(self) -> None:
+        from playwright.sync_api import expect
+
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        self.menu("Compare with another picture")
+        # The color at a part of the width of the window that shows both, and how wide the picture is there.
+        seen = """([side, x]) => {
+            const canvas = document.querySelector(`[data-compare-side="${side}"] canvas`);
+            if (!canvas || !canvas.width) return '';
+            const [r, g] = canvas.getContext('2d').getImageData(canvas.width * x, canvas.height / 2, 1, 1).data;
+            return r > 150 ? 'red' : g > 120 ? 'green' : '';
+        }"""
+        for side, color in ((0, "red"), (1, "green")):
+            page.wait_for_function(f"([side, color]) => ({seen})([side, .5]) === color", arg=[side, color])
+        extent = """side => {
+            const canvas = document.querySelector(`[data-compare-side="${side}"] canvas`);
+            const row = canvas.getContext('2d').getImageData(0, canvas.height / 2, canvas.width, 1).data;
+            const filled = []; for (let x = 0; x < canvas.width; x++) if (row[4 * x + 3] === 255) filled.push(x);
+            return [filled[0], filled.at(-1)];
+        }"""
+        same = f"() => {{ const one = {extent}; const [a, b] = [one(0), one(1)]; return Math.abs(a[0] - b[0]) < 3 && Math.abs(a[1] - b[1]) < 3; }}"
+        page.wait_for_function(same)
+        before = page.evaluate(extent, 0)
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(f"was => {{ const one = ({extent})(0); return one[0] > was[0] + 20; }}", arg=before)
+        page.wait_for_function(same)
+
+        line = page.get_by_role("slider", name="Line between the pictures")
+        line.focus()
+        page.keyboard.press("Home")
+        expect(line).to_have_attribute("aria-valuenow", "0")
+        page.get_by_role("radio", name="Side by side").check()
+        expect(line).to_have_count(0)
+        page.wait_for_function(same)
+
+        # The second picture gets other points: it lies on the first one half as large.
+        page.locator("[data-align]").click()
+        for side in (0, 1):
+            page.locator(f"[data-compare-side='{side}'] .compare__view").focus()
+            page.keyboard.press("0")
+        # Each picture stands in the middle of its half, and is as large as that allows.
+        fits = """side => {
+            const canvas = document.querySelector(`[data-compare-side="${side}"] canvas`);
+            const { width, height } = canvas;
+            const filled = (...part) => { const row = canvas.getContext('2d').getImageData(...part).data; return row.filter((_, at) => at % 4 === 3 && row[at] === 255).length; };
+            const [left, right] = [filled(0, height / 2, width / 2, 1), filled(width / 2, height / 2, width / 2, 1)];
+            return Math.abs(left - right) < 3 && (left + right > width - 4 || filled(width / 2, 0, 1, height) > height - 4);
+        }"""
+        page.wait_for_function(f"() => [0, 1].every({fits})")
+        for number, (x, side) in enumerate(((.47, 0), (.53, 0), (.44, 1), (.56, 1)), 1):
+            box = page.locator(f"[data-compare-side='{side}'] .compare__view").bounding_box()
+            assert box is not None
+            page.mouse.click(box["x"] + box["width"] * x, box["y"] + box["height"] * .5)
+            expect(page.locator("[data-align-pin]")).to_have_count(number)
+        page.locator("[data-align-use]").click()
+        page.wait_for_function(f"() => {{ const one = {extent}; const [a, b] = [one(0), one(1)]; const part = (b[1] - b[0]) / (a[1] - a[0]); return part > .4 && part < .6; }}")
+        page.keyboard.press("Escape")
+        expect(page.locator("[data-compare]")).to_have_count(0)
+        expect(page.locator("[data-page-menu]")).to_be_focused()
+
     def test_search_finds_the_transcription_and_opens_its_page(self) -> None:
         page = self.page
         self.choose(_files(a="red", b="green"))

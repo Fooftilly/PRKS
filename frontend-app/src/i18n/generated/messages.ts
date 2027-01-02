@@ -2564,6 +2564,30 @@ export interface MessageParams {
   'pictures.add': never
   'pictures.cannotShow': never
   'pictures.changed': never
+  'pictures.compare.align': never
+  'pictures.compare.alignHint': never
+  'pictures.compare.alignKeys': never
+  'pictures.compare.beside': never
+  'pictures.compare.end': never
+  'pictures.compare.first': { name: string | number }
+  'pictures.compare.how': never
+  'pictures.compare.keys': never
+  'pictures.compare.line': never
+  'pictures.compare.nextOf': { name: string | number }
+  'pictures.compare.noList': never
+  'pictures.compare.noOther': never
+  'pictures.compare.notRead': never
+  'pictures.compare.pageOf': { count: string | number; page: string | number }
+  'pictures.compare.points': { first: string | number; second: string | number }
+  'pictures.compare.previousOf': { name: string | number }
+  'pictures.compare.reset': never
+  'pictures.compare.samePages': never
+  'pictures.compare.second': { name: string | number }
+  'pictures.compare.slider': never
+  'pictures.compare.title': never
+  'pictures.compare.tooNear': never
+  'pictures.compare.use': never
+  'pictures.compare.with': never
   'pictures.deleteMessage': { name: string | number }
   'pictures.deletePage': never
   'pictures.deleteTitle': { page: string | number }

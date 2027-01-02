@@ -19,6 +19,8 @@ import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages, type PagePlace, type TourPlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, importSent, PAGES_MAX, PagesNotRead, PagesUnsure, pictureRefused, picturesOf } from './add'
+import ComparePictures from './ComparePictures.vue'
+import { pickComparison, type ComparedFile } from './compare-with'
 import LibraryLine from './LibraryLine.vue'
 import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
@@ -38,6 +40,7 @@ import { MOST_ZOOM, pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{
   workId: string
+  title: string
   pictures: WorkPictures
   /** The page of a followed link. */
   place?: SourcePlace | null
@@ -69,9 +72,9 @@ function remembers(): boolean {
 }
 
 /** The page of a link, from 1: that of its region, else the one with the number. 0 when the file does not have it. */
-function pageOf({ page: number, region }: PagePlace): number {
-  const marked = region ? pages.findIndex((one) => one.regions.some(({ id }) => id === region)) + 1 : 0
-  return marked || (number <= pages.length ? number : 0)
+function pageOf({ page: number, region }: PagePlace, of: readonly PicturePage[] = pages): number {
+  const marked = region ? of.findIndex((one) => one.regions.some(({ id }) => id === region)) + 1 : 0
+  return marked || (number <= of.length ? number : 0)
 }
 function firstPage(): number {
   if (props.place?.kind === 'page') return pageOf(props.place) || 1
@@ -102,6 +105,7 @@ function step(by: number): void {
   if (next) open(next.asset_id)
 }
 function showPlace(place: PagePlace | TourPlace): void {
+  stopComparing()
   if (place.kind === 'tour') {
     const tour = tours.find(place.tour)
     if (tour) return startTour(tour)
@@ -116,8 +120,8 @@ function showPlace(place: PagePlace | TourPlace): void {
   else sayGone(place)
 }
 /** Tells what of a link the file does not have. */
-function sayGone(place: PagePlace): void {
-  if (!pageOf(place)) sayPlaceGone(place, t('pictures.short', { count: pages.length }))
+function sayGone(place: PagePlace, of: readonly PicturePage[] = pages): void {
+  if (!pageOf(place, of)) sayPlaceGone(place, t('pictures.short', { count: of.length }))
   else if (place.region) sayPlaceGone(place, t('pictures.region.goneFromFile'))
 }
 
@@ -156,7 +160,8 @@ async function showPicture(again = false): Promise<void> {
     size.value = found
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
-      failed: () => { problem.value = noPicture() },
+      // While a picture opens, the viewer still has the one before.
+      failed: () => { if (!opening.value) problem.value = noPicture() },
       placed,
       draws: () => marking.on.value,
       pressed: marking.pressed, dragged: marking.dragged, released: marking.released, pinched: marking.pinched,
@@ -390,6 +395,7 @@ function partOfStep(): typeof wanted {
 /** Each start gives a new card, which takes the focus. */
 const run = ref(0)
 function startTour(tour: PictureTour): void {
+  stopComparing()
   if (!tour.steps.length) {
     endTour()
     dropView()
@@ -589,7 +595,7 @@ async function add(files: readonly File[]): Promise<void> {
 
 const dropping = ref(false)
 function takesDrop(event: DragEvent): boolean {
-  return canEdit.value && !locked.value && !!event.dataTransfer?.types.includes('Files')
+  return canEdit.value && !locked.value && !comparing.value && !!event.dataTransfer?.types.includes('Files')
 }
 function onDragOver(event: DragEvent): void {
   if (!takesDrop(event)) return
@@ -603,9 +609,42 @@ function onDrop(event: DragEvent): void {
   void add([...event.dataTransfer!.files])
 }
 
+// Another picture beside this one
+
+const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
+/** The number of the page on each side of the comparison. */
+const compared = shallowRef<readonly [number, number]>([1, 1])
+/** Counts the choices. An answer for an older one opens nothing. */
+let choice = 0
+function stopComparing(): void {
+  choice += 1
+  comparing.value = null
+}
+async function compare(): Promise<void> {
+  const mine = ++choice
+  const superseded = () => closed || mine !== choice
+  const own = () => ({ workId: props.workId, title: props.title, pages, page: current.value })
+  const other = await pickComparison(props.workId, own, superseded)
+  if (superseded() || !other) return
+  endTour()
+  marking.cancel()
+  comparing.value = [own(), other]
+}
+const comparison = ref<InstanceType<typeof ComparePictures> | null>(null)
+function showBeside({ pages: of }: ComparedFile, place: PagePlace): void {
+  const number = pageOf(place, of) || 1
+  const region = of[number - 1]!.regions.find(({ id }) => id === place.region)
+  comparison.value?.showInSecond(number, region ? boxAround([region]) : null)
+  if (!region) sayGone(place, of)
+}
+function endComparing(): void {
+  stopComparing()
+  void nextTick(() => menuButton.value?.$el.focus())
+}
+
 // The page menu
 
-type Action = 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
+type Action = 'compare' | 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
 /** With the page that the menu was open for: another pane can delete it before the menu has closed. */
@@ -619,8 +658,9 @@ const placeNote = computed(() => {
   const said = holds.value === 'unknown' ? t('pictures.placeUnknown') : several.value ? t('pictures.placeHeldInFile') : t('pictures.placeHeld')
   return size.value && !size.value.has_copy ? `${said} ${t('pictures.placeNoCopy')}` : said
 })
-const waits = (id: Action) => (id === 'download' ? holds.value === 'checking' : id !== 'copy' && locked.value)
+const waits = (id: Action) => (id === 'download' ? holds.value === 'checking' : id !== 'compare' && id !== 'copy' && locked.value)
 const entries = computed(() => [
+  { id: 'compare', icon: 'columns-2', label: t('pictures.compare.with') },
   ...(canEdit.value && page.value.may_keep ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
@@ -639,7 +679,8 @@ function runChosen(event: Event): void {
   if (action === 'download') return url ? download(url, name) : undefined
   const from = pages.findIndex((one) => one.asset_id === id)
   if (from < 0) return
-  if (action === 'keep') void keep(id)
+  if (action === 'compare') void compare()
+  else if (action === 'keep') void keep(id)
   else if (action === 'earlier') move(from, from - 1)
   else if (action === 'later') move(from, from + 1)
   else void remove(from)
@@ -654,10 +695,15 @@ function download(href: string, name: string): void {
 onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
+      if (comparing.value) return { place: { kind: 'page', page: compared.value[0] }, region: 0 }
       const tour = linked ?? tours.now.value?.tour
       if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
       return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.name || (region?.number ?? 0) }
+    },
+    beside: () => {
+      const other = comparing.value?.[1]
+      return other ? { workId: other.workId, title: other.title, place: { kind: 'page', page: compared.value[1] }, show: (place) => { showBeside(other, place) } } : null
     },
     show: showPlace,
   })
@@ -677,6 +723,8 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
+    <ComparePictures v-if="comparing" :key="`${comparing[1].workId} ${comparing[1].page}`" ref="comparison" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
+    <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
         <PrksIconButton :label="t('pictures.zoomOut')" :title="t('pictures.zoomOut')" class="work-pictures__zoom-step" data-zoom-out @click="view?.zoomBy(1 / 1.4)"><PrksIcon name="minus" size="nav" /></PrksIconButton>
@@ -755,11 +803,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .work-pictures.work-pdf-pane { display: flex; flex-direction: column; }
+.work-pictures__all { display: contents; }
 .work-pictures__bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface); }
 .work-pictures__group { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .work-pictures__where { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
@@ -783,17 +833,17 @@ onBeforeUnmount(() => {
 .work-pictures__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); background: var(--surface-muted); text-align: center; }
 .work-pictures__problem p { max-width: 32rem; margin: 0; }
 .work-pictures__place { max-width: 18rem; padding: var(--space-xs) var(--space-sm); color: var(--text-secondary); font-size: var(--text-sm); }
-.work-pictures > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
+.work-pictures__all > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
 @container prks-pdf-pane (max-width: 640px) {
   .work-pictures__body { flex-direction: column; }
   .work-pictures__panel { flex: 0 1 50%; width: 100%; border-inline-start: 0; border-block-start: 1px solid var(--border); }
   .work-pictures__body--marking > .work-pictures__panel { display: none; }
   .work-pictures__bar { column-gap: var(--space-sm); }
-  .work-pictures > .work-pictures__strip--tour { display: none; }
+  .work-pictures__all > .work-pictures__strip--tour { display: none; }
   .work-pictures__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container prks-pdf-pane (max-width: 420px) {
   .work-pictures__zoom-step { display: none; }
-  .work-pictures > .work-pictures__strip--panel { display: none; }
+  .work-pictures__all > .work-pictures__strip--panel { display: none; }
 }
 </style>

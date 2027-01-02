@@ -176,6 +176,13 @@ function held(read: unknown): (() => Promise<unknown>) | undefined {
   return async () => ((await (read as () => Promise<{ value?: unknown } | null>)())?.value ?? [])
 }
 
+/** The files that the picker lists. Null when they did not come. */
+export async function loadPickerFiles(): Promise<readonly unknown[] | null> {
+  const read = window.prksOfflineWorksBrowseFetch as (() => Promise<{ value?: unknown } | null>) | undefined
+  const rows = (await read?.().catch(() => null))?.value
+  return Array.isArray(rows) ? effectiveWorkBrowseRows(rows) : null
+}
+
 /** The classic catalogs the picker lists. A catalog that fails to load lists nothing. */
 export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
   const w = window

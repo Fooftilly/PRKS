@@ -69,7 +69,7 @@ async function open(tours: PictureTour[] = [], place: SourcePlace | null = null,
   const workId = `W-T${++number}`
   kept = { tours, changes: 1 }
   const pictures = picturesOfWork({ id: workId, pictures: ['A', 'B'].map(page), picture_tours: kept, ...(atLibrary ? { pictures_from: library } : {}) })!
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures, place } })
   Object.defineProperties(pane.get('[data-picture-view]').element, { clientWidth: { value: 50 }, clientHeight: { value: 100 } })
   await flushPromises()
   await placed()
