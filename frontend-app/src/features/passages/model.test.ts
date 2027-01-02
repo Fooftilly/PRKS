@@ -21,6 +21,14 @@ describe('Passage model', () => {
     expect(pageReference(row({ page_index_end: 6, page_label_end: '' }))).toBe('PDF pages 6–7')
   })
 
+  it('names the printed page of a book, else its chapter, else the part', () => {
+    const book = (first: string, last: string, chapter: string) => pageReference(row({
+      page_label_start: first, page_label_end: last, capture_method: 'reader_text', capture_detail: { chapter },
+    }))
+    expect([book('7', '7', 'Storm'), book('7', '8', 'Storm'), book('', '', 'Storm'), book('', '', '')]).toEqual(['Page 7', 'Pages 7–8', 'Storm', 'Part 6'])
+    expect(pageReference({ page_index_start: 0, page_index_end: 0, chapter: 'Storm' })).toBe('Storm')
+  })
+
   it('names a Passage by its title, else by the start of its quote', () => {
     expect(passageName(row({ title: 'On method' }))).toBe('On method')
     expect(passageName(row())).toBe('the Passage “the quoted text”')

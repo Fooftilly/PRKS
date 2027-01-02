@@ -1,18 +1,8 @@
+import { crc32 } from '../../domain/crc32'
+
 export interface ZipEntry {
   readonly name: string
   readonly data: string | Uint8Array<ArrayBuffer>
-}
-
-const TABLE = Uint32Array.from({ length: 256 }, (_, at) => {
-  let value = at
-  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
-  return value
-})
-
-function crc32(bytes: Uint8Array): number {
-  let value = 0xffffffff
-  for (const byte of bytes) value = TABLE[(value ^ byte) & 0xff]! ^ (value >>> 8)
-  return (value ^ 0xffffffff) >>> 0
 }
 
 /** 1 January 1980, the first day a ZIP can name: two saves of one note are the same file. */

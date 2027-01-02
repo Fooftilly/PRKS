@@ -9,6 +9,7 @@ import {
   focusAfterAnnotationPopupClose,
   rememberAnnotationPopupOpener,
 } from './pdf-annotation-popup-focus'
+import { readOnly } from '../library-role/role'
 import HighlightChip from './HighlightChip.vue'
 import { highlightMeanings, meaningById } from './highlight-meanings'
 import type { WorkPdfAnnotationDrawerItem } from './pdf-adapter'
@@ -381,7 +382,7 @@ onBeforeUnmount(() => {
     @pointerdown.stop
   >
     <div
-      v-if="state.placement !== 'sheet'"
+      v-if="onResize && state.placement !== 'sheet'"
       ref="resizeRef"
       class="pdf-annotation-drawer__resize"
     />
@@ -402,7 +403,7 @@ onBeforeUnmount(() => {
       />
       <h2 v-else class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h2>
       <PrksButton
-        v-if="!finding"
+        v-if="onPin && !finding"
         size="sm"
         :compact-label="actuallyPinned() ? t('work.annotations.unpin') : t('work.annotations.pin')"
         :icon="actuallyPinned() ? 'pin-off' : 'pin'"
@@ -472,6 +473,7 @@ onBeforeUnmount(() => {
             @click="onEdit(item.id, ticket())"
           />
           <PrksButton
+            v-if="!readOnly"
             class="annotation-row__delete"
             variant="quiet-danger"
             icon="trash"

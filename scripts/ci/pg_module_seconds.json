@@ -35,6 +35,7 @@
  "tests.pg.test_dictionaries": 6.0,
  "tests.pg.test_e2e_library": 7.2,
  "tests.pg.test_embedded_worker": 7.9,
+ "tests.pg.test_epub_files": 5.0,
  "tests.pg.test_folders": 7.4,
  "tests.pg.test_folders_sync": 6.0,
  "tests.pg.test_harness": 1.3,

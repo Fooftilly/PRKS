@@ -56,11 +56,14 @@ def validate_create(op: dict[str, Any]) -> None:
         rules.context(payload["prefix"], field="prefix")
         rules.context(payload["suffix"], field="suffix")
         rules.title(payload["title"])
-        rules.capture(payload["capture_method"], payload["capture_detail"])
+        method, detail = rules.capture(payload["capture_method"], payload["capture_detail"])
         rules.base_document_version(payload["base_document_version"])
         # The file's page count bounds the pages when the capture is recorded.
-        first, last = rules.pages(payload["page_index_start"], payload["page_index_end"], sys.maxsize)
-        rules.geometry(payload["geometry"], first, last)
+        first, last = rules.pages(payload["page_index_start"], payload["page_index_end"],
+                                   rules.SECTIONS_MAX if method == "reader_text" else sys.maxsize)
+        rules.geometry(payload["geometry"], first, last, method)
+        if method == "reader_text":
+            rules.section(first, last, detail)
     except PassageError:
         raise ValueError("INVALID_ENVELOPE") from None
     if not passages.usable(payload["asset_id"]) or (annotation is not None and not passages.usable(annotation)):
@@ -99,7 +102,7 @@ def _acknowledged(passage_id: str, changed: bool, revision: Optional[int] = None
 
 
 def apply_create(scope: LibraryScope, passage_id: str, payload: dict[str, Any],
-                 pages: Optional[tuple[int, Callable[[int], str]]], seen: Optional[passages.Version],
+                 pages: Optional[tuple[Optional[int], Callable[[int], str]]], seen: Optional[passages.Version],
                  version: Callable[[LibraryScope], Optional[passages.Version]]) -> Result:
     """Record the capture; ``pages``, ``seen`` and ``version`` as :func:`passages.create` takes them.
 

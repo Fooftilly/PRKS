@@ -164,6 +164,7 @@ function asPassage(value: unknown, workId: string, workTitle: string): ArgumentS
     page_index_end: index(row.page_index_end),
     page_label_start: asString(row.page_label_start),
     page_label_end: asString(row.page_label_end),
+    chapter: typeof row.chapter === 'string' ? row.chapter : null,
   }
 }
 

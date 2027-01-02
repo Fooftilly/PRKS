@@ -129,6 +129,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     work["recording"] = core["recording"]
     work["pictures"] = core["pictures"]
     work["more_files"] = core["more_files"]
+    work["book"] = projection.book(core)
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags

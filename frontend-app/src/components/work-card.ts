@@ -158,9 +158,9 @@ export function coverChanged(workId: string): void {
   coverChanges.set(workId, (coverChanges.get(workId) ?? 0) + 1)
 }
 
-/** The server makes its cover: a PDF, or a source of pictures. */
+/** The server makes its cover: a PDF, a source of pictures or an e-book. */
 export function workCardHasCover(work: PrksWorkCardWork | null | undefined): boolean {
-  return workCardHasPdf(work) || workCardSourceKind(work) === 'pictures'
+  return workCardHasPdf(work) || ['pictures', 'ebook'].includes(workCardSourceKind(work))
 }
 
 export function workCardResolvedThumbPage(

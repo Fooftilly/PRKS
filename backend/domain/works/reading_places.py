@@ -1,6 +1,7 @@
 """Where each member stopped in a file (#730): ``prks.reading_places``.
 
 The place is the page of a PDF, or the second of a recording (#2370), from 1.
+In an e-book (#2374) it is the unpacked bytes of each section before and one more for each, and the character in the section.
 The place in a source of pictures (#2371) is kept with its first page, and a
 save names the picture itself: somebody can have changed the order since the
 browser read it.
@@ -20,8 +21,8 @@ from backend.domain.identity.authorization import AccessRefused, Capability, Ref
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 
-# The largest value of the column.
-PAGE_MAX = 2**31 - 1
+# The largest whole number that a browser counts exactly.
+PAGE_MAX = 2**53 - 1
 # Ten years: an older place says nothing about where somebody reads now.
 AGE_MAX_MS = 10 * 366 * 24 * 60 * 60 * 1000
 
@@ -32,7 +33,7 @@ _READ_SQL: LiteralString = (
     " WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND user_id = %(user_id)s"
 )
 _HOLD_FILE_SQL: LiteralString = """
-SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'video_file', 'picture_file')
+SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'book_file')
    FOR KEY SHARE
 """
 # An arrangement holds the Work for update and then deletes Assets: the Work is held first here too, and the numbers stay the same until this place is kept.

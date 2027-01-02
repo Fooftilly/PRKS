@@ -115,7 +115,7 @@ class PdfFactsTests(QueueTestCase):
         other: Optional[Any] = self.other_actor().context
         self.assertFalse(self.serializable(lambda scope: facts.store(scope, item["id"], FOUND), other))
         self.serializable(lambda scope: scope.execute(facts._FILL_SQL, {
-            "item_id": item["id"], "title": "x", "author_text": "x", "year": "1", "doi": "x"}), other)
+            "item_id": item["id"], "title": "x", "author_text": "x", "year": "1", "doi": "x", "isbn": "x", "publisher": "x"}), other)
         with mock.patch.object(pdf_facts, "read", return_value=FOUND) as reader:
             self.assertEqual(facts.run(lambda fn: self.serializable(fn, other), self.objects, item["id"]), "nothing")
         reader.assert_not_called()

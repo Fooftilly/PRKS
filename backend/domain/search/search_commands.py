@@ -143,6 +143,10 @@ def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
     return summaries(scope, queries.tagged_work_ids(scope, name), with_folder=False)
 
 
+# What ``matches`` calls the text that ``!pdf`` found in a file that is no PDF.
+_FILE_FIELDS = {"ebook": "book"}
+
+
 def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
     """The rows of one search, each with ``matches``: where the words of ``q`` are, besides title and credits."""
     from backend.domain.search import bangs, queries
@@ -158,10 +162,11 @@ def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: b
         rows = _found(scope, q, tag, filters, any_mode)
     places = queries.matches(scope, q, [str(row["id"]) for row in rows])
     # Every Work found has the words of such a clause there.
-    searched = [clause.kind for clause in limits if clause.kind in ("notes", "pdf", "highlights")]
+    searched = dict.fromkeys(clause.kind for clause in limits if clause.kind in ("notes", "pdf", "highlights"))
     for row in rows:
         named = row.setdefault("matches", places.get(str(row["id"]), []))
-        for field in dict.fromkeys(searched):
+        for kind in searched:
+            field = _FILE_FIELDS.get(row["source_kind"], kind) if kind == "pdf" else kind
             if all(match["field"] != field for match in named):
                 named.append({"field": field, "text": None, "alias": None})
     return rows

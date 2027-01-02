@@ -443,7 +443,7 @@ defineExpose({ reset, close, addFound, dropFound })
         <div :id="`upload-role-credit-slot-${idx}`" class="prks-upload-person-row__credit-slot"></div>
       </li>
     </ul>
-    <p v-if="state.fromPdf.people && state.roles.value.some(role => role.found)" class="prks-field__help" data-from-pdf="people">{{ t('common.fromPdf') }}</p>
+    <p v-if="state.fromPdf.people && state.roles.value.some(role => role.found)" class="prks-field__help" data-from-pdf="people">{{ t(state.kind.value === 'ebook' ? 'common.fromBook' : 'common.fromPdf') }}</p>
     <p id="upload-people-help" class="meta-row meta-row--hint meta-row--compact" :hidden="state.roles.value.length > 0">
       {{ t('createForms.people.help') }}
     </p>

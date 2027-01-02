@@ -68,9 +68,9 @@ function world(server: PassageRow[] | null, operations: unknown[] = []): World {
 const capture = (id: string, status = 'pending') =>
   ({ op_id: `op-${id}`, entity_id: id, entity_type: 'passage', status, local_context: { work_id: WORK } })
 
-function open(pdfAssetId = 'AS-1') {
+function open(fileAssetId = 'AS-1') {
   return mount(WorkPassagesSection, {
-    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, pdfAssetId, workTitle: 'Book' },
+    props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 3, fileAssetId, workTitle: 'Book' },
     attachTo: document.body,
   })
 }
@@ -810,7 +810,7 @@ describe('Passages in the Work panel', () => {
     first.unmount()
     pane.generation = 4
     const again = mount(WorkPassagesSection, {
-      props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 4, pdfAssetId: 'AS-1' },
+      props: { workId: WORK, ownerTabId: 'main', ownerGeneration: 4, fileAssetId: 'AS-1' },
       attachTo: document.body,
     })
     await flushPromises()
@@ -1106,9 +1106,9 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(countLinkingProjects).toHaveBeenCalledWith('passage', 'PS-1')
     const unknown =
-      'PRKS deletes the Passage “the quoted text” and any link to it in a Research Project. The PDF and its annotations do not change.'
+      'PRKS deletes the Passage “the quoted text” and any link to it in a Research Project. The file and its annotations do not change.'
     expect(asked).toEqual([
-      'PRKS deletes the Passage “the quoted text” and its links in 2 Research Projects. The PDF and its annotations do not change.',
+      'PRKS deletes the Passage “the quoted text” and its links in 2 Research Projects. The file and its annotations do not change.',
       unknown,
       unknown,
     ])
@@ -1124,7 +1124,7 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Delete the Passage “the quoted text”"]').trigger('click')
     await flushPromises()
     expect(window.prksConfirmDestructive).toHaveBeenCalledWith(expect.objectContaining({ message:
-      'PRKS deletes the Passage “the quoted text”. The PDF and its annotations do not change. ' +
+      'PRKS deletes the Passage “the quoted text”. The file and its annotations do not change. ' +
       '1 Argument or Stance quotes it: that source keeps its file and pages, without the quote.' }))
     delete window.fetchArguments
   })
@@ -1156,7 +1156,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(window.prksConfirmDestructive).toHaveBeenCalledWith({
       title: 'Delete this Passage?',
-      message: 'PRKS deletes the Passage “the quoted text”. The PDF and its annotations do not change.',
+      message: 'PRKS deletes the Passage “the quoted text”. The file and its annotations do not change.',
       confirmLabel: 'Delete Passage',
     })
     expect(window.prksDeletePassageDurably).not.toHaveBeenCalled()

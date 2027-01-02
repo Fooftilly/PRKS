@@ -24,7 +24,7 @@ CREATE TABLE prks.processing_items (
   byte_size         bigint NOT NULL CHECK (byte_size > 0),
   -- NULL for a PDF, else `prks.assets.media_format`; `bin` only for a file that went to a Work at once.
   media_format      text CHECK (media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav', 'mp4', 'webm', 'mov', 'mkv',
-                                                   'jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic', 'bin')),
+                                                   'jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic', 'epub', 'bin')),
   status            text NOT NULL DEFAULT 'ready' CHECK (status IN ('ready', 'imported', 'deleted')),
   revision          bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   -- The client's Idempotency-Key for the upload; reserved for good.
@@ -38,7 +38,7 @@ CREATE TABLE prks.processing_items (
   -- form's import answers its Work.
   imported_choice   text CHECK (imported_choice ~ '^[0-9a-f]{64}$'),
   deleted_at        timestamptz,
-  -- What the PDF says about itself (backend/pdf/pdf_facts.py), read by a job
+  -- What the PDF or e-book says about itself (backend/pdf/pdf_facts.py, backend/media/epub.py), read by a job
   -- after the upload; NULL until then.
   pdf_facts         jsonb CHECK (jsonb_typeof(pdf_facts) = 'object' AND octet_length(pdf_facts::text) <= 65536),
   -- The outside source the PDF is from, for the Asset it becomes.

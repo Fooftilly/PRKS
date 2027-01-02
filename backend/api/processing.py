@@ -3,7 +3,7 @@
 Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
-- ``POST /api/processing-items``: upload one PDF, sound file, video or picture (raw body, below).
+- ``POST /api/processing-items``: upload one PDF, sound file, video, picture or e-book (raw body, below).
 - ``POST /api/processing-items/from-source``: take one PDF of an outside source.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
@@ -58,7 +58,7 @@ from backend.api_contract.processing_items import (
     ProcessingItemUploaded,
     ProcessingSourceRequest,
 )
-from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS, VIDEOS
+from backend.domain.objects.media_files import BOOKS, FORMATS, PICTURES, SOUNDS, VIDEOS
 from backend.media.picture_tiles import MAX_PIXELS
 from backend.runtime.log_safety import safe_log_label
 from backend.storage.objects import PartialGone
@@ -100,6 +100,7 @@ _MESSAGES = {
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
     "PROCESSING_NOT_THE_VIDEO": "The upload is not the kind of video that it was sent as.",
+    "PROCESSING_NOT_THE_EBOOK": "The upload is not an EPUB, as it was sent.",
     "PROCESSING_NOT_THE_PICTURE": "The upload is not the kind of picture that it was sent as.",
     "PROCESSING_PICTURE_UNREADABLE": "PRKS cannot read this picture. It can be damaged.",
     "PROCESSING_PICTURE_TOO_LARGE": f"The picture has more than {MAX_PIXELS // 1_000_000} megapixels.",
@@ -121,6 +122,7 @@ _UPLOAD_STATUS = {
     "PROCESSING_NOT_A_PDF": 415,
     "PROCESSING_NOT_THE_SOUND": 415,
     "PROCESSING_NOT_THE_VIDEO": 415,
+    "PROCESSING_NOT_THE_EBOOK": 415,
     "PROCESSING_NOT_THE_PICTURE": 415,
     "PROCESSING_PICTURE_UNREADABLE": 422,
     "PROCESSING_PICTURE_TOO_LARGE": 422,
@@ -225,7 +227,7 @@ def sound(req: Request) -> Response:
 
     library = _library(req)
     found = commands.media(library.database, req.ctx, _item_id(req))
-    return _stored(req, found if found and found[2] not in PICTURES else None)
+    return _stored(req, found if found and found[2] in {**SOUNDS, **VIDEOS} else None)
 
 
 def _stored(req: Request, found: Optional[tuple[Any, int, Optional[str]]]) -> Response:
@@ -245,7 +247,7 @@ def _stored(req: Request, found: Optional[tuple[Any, int, Optional[str]]]) -> Re
 
 
 def thumbnail(req: Request) -> Response:
-    """``GET``: a card-sized picture of page 1 of a ``ready`` item, or of the picture that it is; 404 for a marker or no item."""
+    """``GET``: a card-sized picture of page 1 of a ``ready`` item, of the picture that it is, or of the cover of an e-book; 404 for a marker or no item."""
     from backend.api import thumbnails
     from backend.domain.processing import commands
 
@@ -257,6 +259,10 @@ def thumbnail(req: Request) -> Response:
     media = commands.media(library.database, req.ctx, item_id)
     if media is not None and media[2] in PICTURES:
         return thumbnails.small_picture(req, media[0]) or _error(req, 404, "THUMBNAIL_UNAVAILABLE")
+    if media is not None and media[2] in BOOKS:
+        shown = thumbnails.first_page(
+            req, item_id, media[0], lambda: commands.media(library.database, req.ctx, item_id) is not None, book=True)
+        return shown or _error(req, 404, "THUMBNAIL_UNAVAILABLE")
     held = found()
     if held is None:
         return _error(req, 404, "ENTITY_NOT_FOUND")
@@ -276,7 +282,7 @@ def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
 
 
 def upload(req: Request) -> Response:
-    """``POST /api/processing-items``: one PDF, sound file, video or picture into the queue (§11.5 "Upload")."""
+    """``POST /api/processing-items``: one PDF, sound file, video, picture or e-book into the queue (§11.5 "Upload")."""
     from backend.domain.processing import commands, limits
 
     library = _library(req)
@@ -287,7 +293,7 @@ def upload(req: Request) -> Response:
             return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the file with Content-Length.")
         if refused.reason == "invalid_length":
             return _invalid(req, "Invalid Content-Length.")
-        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file, video or picture as its own type.")
+        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file, video, picture or e-book as its own type.")
     upload_key = single_header(req, IDEMPOTENCY_HEADER)
     raw_name = single_header(req, FILENAME_HEADER) or ""
     try:
@@ -506,7 +512,7 @@ ROUTES = (
         params=(Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 500, "default": 100}),
                 Param("cursor", description="The previous page's `next_cursor`.")))),
     route("POST", COLLECTION, upload, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
-        "uploadProcessingItem", "Upload one PDF, sound file, video or picture into the queue", _TAG,
+        "uploadProcessingItem", "Upload one PDF, sound file, video, picture or e-book into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
          400: _refusal("A bad Idempotency-Key, filename or Content-Length (VALIDATION_ERROR), or a body "
@@ -518,9 +524,9 @@ ROUTES = (
                        "(PROCESSING_OBJECT_MISSING)."),
          411: _refusal("No Content-Length (PROCESSING_LENGTH_REQUIRED)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
-         415: _refusal("Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start "
+         415: _refusal("Not sent as a PDF, sound file, video, picture or e-book (unsupported_media_type), or the body does not start "
                        "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, "
-                       "PROCESSING_NOT_THE_PICTURE)."),
+                       "PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK)."),
          422: _refusal("The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded "
                        "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE), "
                        "or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); "

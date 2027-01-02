@@ -64,6 +64,12 @@ NOT jump to them or mark them. The Passage keeps every captured value.
   coordinate rounded to three decimal places and checks the corner order
   after rounding.
 
+In an e-book `page_index_start` and `page_index_end` are the number of one
+section of its spine, and a Passage stays inside that section. `geometry` is
+empty, because the place of the words changes with the letter size. The page
+labels are the printed pages of `capture_detail`. A project link gives the
+`chapter` (`null` for a PDF).
+
 ## Capture provenance
 
 `capture_method` says how the quote text was obtained. `capture_detail` is
@@ -73,6 +79,7 @@ an object whose keys the method owns (`rules.CAPTURE_DETAIL_KEYS`).
 | --- | --- | --- |
 | `pdf_text` | The PDF's own text layer, as selected | none |
 | `transcription` | Typed by the researcher for a region | none |
+| `reader_text` | The words marked in the reader of an e-book | `start`, `end`: characters in the section; `cfi`; `chapter`; `page_start`, `page_end`: printed pages, empty when the book has none |
 | `ocr` | Reserved for OCR text (#49) | Refused (`capture_method_unavailable`) until #49 defines it |
 
 A new method adds one entry to `CAPTURE_DETAIL_KEYS` and one value to the

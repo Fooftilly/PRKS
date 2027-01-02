@@ -11,6 +11,7 @@ import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
 import { filesOfWork } from '../more-files/files'
+import { bookOfWork } from '../book/book'
 import { picturesOfWork } from '../pictures/pages'
 import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
@@ -200,6 +201,7 @@ export async function mountWorkDetail(
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
     sound: described.kind === 'audio' || described.kind === 'video_file' ? soundOfWork(current) : null,
     pictures: described.kind === 'pictures' ? picturesOfWork(current) : null,
+    book: described.kind === 'ebook' ? bookOfWork(current) : null,
   })
   shells.set(ctx, shell)
   filesOfWork(current)

@@ -196,6 +196,7 @@ class SourceCheckoutTests(unittest.TestCase):
         )
         self.assertEqual(entry_points, [
             "backend/domain/identity/admin.py",
+            "backend/media/epub.py",
             "backend/media/pdf_thumbnail.py",
             "backend/media/person_image.py",
             "backend/media/picture_tiles.py",

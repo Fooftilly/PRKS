@@ -321,6 +321,7 @@ class BoundaryGuardTests(unittest.TestCase):
         "backend/media/pdf_thumbnail.py",
         "backend/media/person_image.py",
         "backend/media/picture_tiles.py",
+        "backend/media/epub.py",
     }
     # In-process parsers: each runs only in its own module's child entry point.
     IN_PROCESS = {
@@ -333,6 +334,7 @@ class BoundaryGuardTests(unittest.TestCase):
         "backend.media.pdf_thumbnail": {"render"},
         "backend.media.person_image": {"decode_and_transcode"},
         "backend.media.picture_tiles": {"write_tiles"},
+        "backend.media.epub": {"read_package", "_answer", "_write_cover"},
     }
     # Runs mount and filesystem tools on the operator's own paths, never on a document.
     SUBPROCESS_MODULES = {"backend/runtime/restricted_process.py", "backend/storage/root_binding.py"}

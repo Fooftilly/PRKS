@@ -9115,6 +9115,29 @@ def _activate_markup_tool(page, tool):
     )
 
 
+def _wait_pdf_marks_saved(page, work_id):
+    """The reader takes no change while PRKS writes the file.
+
+    Until the page records a new mark, the queue is empty and the file is not behind.
+    """
+    wait_for_async(
+        page,
+        """(workId) => fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' })
+            .then(r => r.json()).then(body => {
+                const shown = %s.getAnnotations().map(({ raw }) => String(raw.id)).sort();
+                return JSON.stringify((body.items || []).map(item => String(item.id)).sort()) === JSON.stringify(shown);
+            })"""
+        % _FOCUSED_VIEWER,
+        arg=work_id,
+        timeout=30000,
+        message="the server never held the marks that the reader shows",
+    )
+    _wait_pdf_annotation_ops_drained(page, work_id)
+    _wait_pdf_materialized(page, work_id)
+    _wait_pdf_annotation_durable(page)
+    _wait_pdf_markup_tools_settled(page)
+
+
 class PdfMarkupJoinTests(_BrowserE2E):
     """Markup over text that is marked in the same look joins the markup there (#2263)."""
 
@@ -9131,10 +9154,10 @@ class PdfMarkupJoinTests(_BrowserE2E):
 
         A drag of the Pointer that starts on markup opens it, so the menu needs unmarked text at the start.
         """
-        if tool:
-            _activate_markup_tool(page, tool)
         band = _pdf_text_band_fractions(first_word, last_word)
         geo = _pdf_selection_geometry(page, {**band, "fx0": band["fx0"] + 0.002, "fx1": band["fx1"] - 0.045})
+        if tool:
+            _activate_markup_tool(page, tool)
         page.mouse.move(geo["ex"], geo["ey"])
         page.mouse.down()
         page.mouse.move(geo["sx"], geo["sy"], steps=12)
@@ -9164,13 +9187,6 @@ class PdfMarkupJoinTests(_BrowserE2E):
         )
         return self._marks(page)
 
-    def _wait_saved(self, page, work_id):
-        """The reader takes no change while PRKS writes the file."""
-        _wait_pdf_annotation_ops_drained(page, work_id)
-        _wait_pdf_materialized(page, work_id)
-        _wait_pdf_annotation_durable(page)
-        _wait_pdf_markup_tools_settled(page)
-
     def _wait_popup(self, page, ann_id):
         page.locator(
             '[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="%s"]' % ann_id
@@ -9189,7 +9205,7 @@ class PdfMarkupJoinTests(_BrowserE2E):
         page, work_id = self._open()
         _commit_pdf_highlight(page)
         ann_id = _only_viewer_annotation_id(page)
-        self._wait_saved(page, work_id)
+        _wait_pdf_marks_saved(page, work_id)
         _close_annotation_popup(page)
         before = self._marks(page)
         self._mark(page, 0, 1, tool="highlight")
@@ -9219,11 +9235,11 @@ class PdfMarkupJoinTests(_BrowserE2E):
         self.assertEqual((kept, text, start), (ann_id, "Why this matters", left))
         self._wait_popup(page, ann_id)
         self._wait_server_width(page, work_id, ann_id, end - start)
-        self._wait_saved(page, work_id)
+        _wait_pdf_marks_saved(page, work_id)
 
         _save_annotation_comment(page, ann_id, "And one more reason")
         _wait_server_comment(page, work_id, ann_id, "And one more reason")
-        self._wait_saved(page, work_id)
+        _wait_pdf_marks_saved(page, work_id)
         self.assertEqual(self._marks(page), [[ann_id, 9, "And one more reason", start, end]])
         self._wait_server_width(page, work_id, ann_id, end - start)
         page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
@@ -9232,7 +9248,7 @@ class PdfMarkupJoinTests(_BrowserE2E):
             arg=[ann_id, "Why this matters"],
         )
         _wait_server_comment(page, work_id, ann_id, "Why this matters")
-        self._wait_saved(page, work_id)
+        _wait_pdf_marks_saved(page, work_id)
 
         page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
         ((kept, _type, text, *_edges),) = self._wait_width(page, ann_id, right - left)
@@ -9247,7 +9263,7 @@ class PdfMarkupJoinTests(_BrowserE2E):
         ):
             self._mark(page, first_word, last_word, tool=tool)
             self._wait_marks(page, count)
-            self._wait_saved(page, work_id)
+            _wait_pdf_marks_saved(page, work_id)
             _close_annotation_popup(page)
         first = self._marks(page)[0][0]
 
@@ -9260,7 +9276,7 @@ class PdfMarkupJoinTests(_BrowserE2E):
         self._wait_popup(page, first)
         pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
         self.assertEqual(pointer.get_attribute("aria-pressed"), "true")
-        self._wait_saved(page, work_id)
+        _wait_pdf_marks_saved(page, work_id)
 
         page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
         self._wait_marks(page, 3)

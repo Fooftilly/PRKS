@@ -28,7 +28,7 @@ afterEach(() => {
 })
 
 const capture = {
-  opId: 'op-PS-1', quote: '', code: 'SOURCE_CHANGED', pageIndex: 0,
+  opId: 'op-PS-1', quote: '', code: 'SOURCE_CHANGED', place: { page_index_start: 0, page_index_end: 0 },
   op: { op_id: 'op-PS-1', operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: 'PS-1', local_context: { work_id: 'W-1' } },
 }
 
@@ -42,7 +42,7 @@ describe('Passage records', () => {
     const title = { ...refused('PS-4', WORK), operation: 'SET_PASSAGE_FIELDS' }
     const first = refused('PS-1', WORK)
     expect(refusedOf([first, refused('PS-2', 'W-2'), refused('PS-3', WORK, 'pending'), title], WORK)).toEqual([
-      { opId: 'op-PS-1', quote: 'words of PS-1', code: 'SOURCE_CHANGED', pageIndex: 4, op: first },
+      { opId: 'op-PS-1', quote: 'words of PS-1', code: 'SOURCE_CHANGED', place: { page_index_start: 4, page_index_end: 4 }, op: first },
     ])
   })
 
@@ -184,7 +184,7 @@ describe('Passage records', () => {
     const place = {
       title: '', quote: 'the quoted text', work_id: WORK, work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true,
       asset_state: 'active' as const, source_sha256: 'hash-1', source_state: 'current' as const,
-      page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+      page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3', chapter: null,
     }
     expect(canOpenPassagePage(place)).toBe(true)
     expect(canOpenPassagePage({ ...place, asset_primary: false })).toBe(false)

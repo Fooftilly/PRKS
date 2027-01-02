@@ -49,7 +49,7 @@ describe('Add to Project from the reader', () => {
       passage: {
         title: '', quote: 'the  quoted text', work_id: 'W-1', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: false, asset_state: 'active',
         source_sha256: null, source_state: 'current', page_index_start: 4, page_index_end: 4,
-        page_label_start: '3', page_label_end: '3',
+        page_label_start: '3', page_label_end: '3', chapter: null,
       },
     })
   })

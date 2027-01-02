@@ -2,8 +2,9 @@
 
 **Target.** The Work-addressed API names a Work; its annotations are those of
 the Work's primary Manifestation's primary Asset when that Asset is a managed
-file (:class:`Target`). A Work without one has no annotations and cannot get
-any. Identity is ``(asset_id, id)``: one viewer id on two Assets (two copies
+PDF or an e-book (:class:`Target`). A Work without one has no annotations and
+cannot get any. The annotations of an e-book are never written into its bytes,
+and its page index counts the sections. Identity is ``(asset_id, id)``: one viewer id on two Assets (two copies
 of a PDF) names two annotations, so an operation can only ever reach the
 Asset its Work resolves to.
 
@@ -58,17 +59,17 @@ _LOCK_WORK_FOR_REWRITE: LiteralString = (
 _WORK_EXISTS: LiteralString = (
     "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 )
-_PRIMARY_PDF: LiteralString = """
+_PRIMARY_FILE: LiteralString = """
 SELECT a.id FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
 JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
-WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed_file'
+WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = ANY(%(kinds)s::text[])
 """
-_NAMED_PDF: LiteralString = """
+_NAMED_FILE: LiteralString = """
 SELECT id FROM prks.assets
-WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND kind = 'managed_file'
+WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND kind = ANY(%(kinds)s::text[])
 """
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
@@ -95,17 +96,20 @@ WHERE n.library_id = %(library_id)s AND n.id = %(annotation_id)s
 ORDER BY (n.work_id = %(first_work_id)s) IS TRUE DESC, n.created_at, n.asset_id COLLATE "C"
 LIMIT 20
 """
+# A highlight of a PDF gets its text from the file by a job. The reader of a book sends it along.
+_QUOTE: LiteralString = """(SELECT left(%(quote)s::text, 10000) FROM prks.assets
+    WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind <> 'managed_file')"""
 _INSERT: LiteralString = """
-INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)
+INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry, marked_text)
 VALUES (%(library_id)s, %(asset_id)s, %(annotation_id)s, %(work_id)s, %(type)s, %(content)s,
-        %(page_index)s, %(color)s, %(geometry)s::jsonb)
+        %(page_index)s, %(color)s, %(geometry)s::jsonb, COALESCE(""" + _QUOTE + """, ''))
 """
 _SAME_PLACE: LiteralString = """(page_index IS NOT DISTINCT FROM %(page_index)s
           AND prks.marked_rects(type, geometry) IS NOT DISTINCT FROM prks.marked_rects(%(type)s, %(geometry)s::jsonb))"""
 _UPDATE: LiteralString = """
 UPDATE prks.annotations
 SET type = %(type)s, content = %(content)s, page_index = %(page_index)s, color = %(color)s,
-    marked_text = CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END,
+    marked_text = COALESCE(""" + _QUOTE + """, CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END),
     marked_sha256 = CASE WHEN """ + _SAME_PLACE + """ THEN marked_sha256 END,
     marked_failed = marked_failed AND """ + _SAME_PLACE + """,
     geometry = %(geometry)s::jsonb, updated_at = now()
@@ -193,8 +197,10 @@ class Target:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
 
 
-def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[str] = None) -> Target:
-    row = scope.execute(_PRIMARY_PDF if named is None else _NAMED_PDF, {"work_id": work_id, "asset_id": named}).fetchone()
+def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[str] = None, books: bool = False) -> Target:
+    kinds = ["managed_file", "book_file"] if books else ["managed_file"]
+    row = scope.execute(_PRIMARY_FILE if named is None else _NAMED_FILE,
+                        {"work_id": work_id, "asset_id": named, "kinds": kinds}).fetchone()
     if row is None:
         return Target(work_id, None)
     asset_id = str(row["id"])
@@ -206,18 +212,20 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[s
                   tuple(found["missing"] or ()), found["content_sha256"], found["source_sha256"])
 
 
-def read_target(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[Target]:
-    """The Work's annotation target in this snapshot; None when there is no such Work. ``named``: as for :func:`lock_target`."""
+def read_target(scope: LibraryScope, work_id: str, named: Optional[str] = None, *, books: bool = False) -> Optional[Target]:
+    """The Work's annotation target in this snapshot; None when there is no such Work. ``named``: as for :func:`lock_target`.
+
+    Only a caller that never writes or reads PDF bytes may ask for ``books``."""
     if scope.execute(_WORK_EXISTS, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=False, named=named)
+    return _resolve(scope, work_id, lock=False, named=named, books=books)
 
 
-def lock_target(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[Target]:
+def lock_target(scope: LibraryScope, work_id: str, named: Optional[str] = None, *, books: bool = False) -> Optional[Target]:
     """Lock the Work, then its Asset, for a write; None when there is no such Work. ``named``: this file of the Work, not the main one."""
     if scope.execute(_LOCK_WORK, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=True, named=named)
+    return _resolve(scope, work_id, lock=True, named=named, books=books)
 
 
 def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -228,7 +236,7 @@ def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
 
 
 def is_main(scope: LibraryScope, target: Target) -> bool:
-    row = scope.execute(_PRIMARY_PDF, {"work_id": target.work_id}).fetchone()
+    row = scope.execute(_PRIMARY_FILE, {"work_id": target.work_id, "kinds": ["managed_file", "book_file"]}).fetchone()
     return row is not None and str(row["id"]) == target.asset_id
 
 
@@ -284,7 +292,10 @@ def check_storable(normalized: dict[str, Any]) -> None:
 
 
 def _values(normalized: dict[str, Any]) -> dict[str, Any]:
-    return {"annotation_id": normalized["id"], "type": normalized["type"], "content": normalized["content"],
+    custom = normalized["geometry"].get("custom")
+    quote = custom.get("quote") if isinstance(custom, dict) else None
+    return {"quote": quote if isinstance(quote, str) else None,
+            "annotation_id": normalized["id"], "type": normalized["type"], "content": normalized["content"],
             "page_index": normalized["page_index"], "color": normalized["color"],
             "geometry": json.dumps(normalized["geometry"], allow_nan=False)}
 
@@ -295,8 +306,8 @@ def asset_annotations(scope: LibraryScope, asset_id: str) -> list[dict[str, Any]
 
 
 def work_annotations(scope: LibraryScope, work_id: str) -> list[dict[str, Any]]:
-    """The Work's annotations (its primary managed PDF's); none for a missing Work or one without a PDF."""
-    target = read_target(scope, work_id)
+    """The Work's annotations (its primary PDF's or e-book's); none for a missing Work or another file."""
+    target = read_target(scope, work_id, books=True)
     if target is None or target.asset_id is None:
         return []
     return asset_annotations(scope, target.asset_id)
@@ -365,7 +376,7 @@ def snapshot(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> 
 
     ``named``: a PDF of the Work in place of the main one; None when the Work has no such PDF.
     """
-    target = read_target(scope, work_id, named)
+    target = read_target(scope, work_id, named, books=True)
     if target is None or (named is not None and target.asset_id is None):
         return None
     items: list[dict[str, Any]] = []

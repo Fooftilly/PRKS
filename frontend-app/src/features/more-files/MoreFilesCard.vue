@@ -35,7 +35,7 @@ const busy = ref(false)
 const failure = shallowRef<LiveText | null>(null)
 
 /** A source of pictures and a video of a site have no file that could make room. */
-const mainMayChange = computed(() => (held.value?.main ? ['pdf', 'audio', 'video_file'].includes(props.sourceKind) : props.sourceKind !== 'video'))
+const mainMayChange = computed(() => (held.value?.main ? ['pdf', 'audio', 'video_file', 'ebook'].includes(props.sourceKind) : props.sourceKind !== 'video'))
 
 /** A refusal names the files, but not the main one, which another member can have changed too. */
 async function readAgain(): Promise<void> {

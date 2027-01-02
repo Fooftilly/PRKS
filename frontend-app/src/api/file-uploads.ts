@@ -3,7 +3,9 @@
  * part, so a lost connection costs one part. The name of an upload comes from
  * the file, so the same file, chosen again later, goes on where it stopped.
  */
+import { crc32 } from '../domain/crc32'
 import { formatByteSize } from '../features/create-forms/new-file/byte-size'
+import { isBookType } from '../features/book/formats'
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
 import { isVideoType } from '../features/video-file/formats'
@@ -44,7 +46,7 @@ export async function storageSpace(signal?: AbortSignal): Promise<StorageSpace> 
   const answer = await prksApiRequest('/api/storage-space', { signal }) as Record<string, unknown> | null
   return {
     ...numbers(answer, 'free_bytes', 'total_bytes', 'part_bytes'),
-    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture', 'file'),
+    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture', 'ebook', 'file'),
   }
 }
 
@@ -54,7 +56,7 @@ function refuse(message: string, status: number, code: string): never {
 
 /** Refuses a file that is larger than the server takes. */
 function checkSize({ size, type }: File, space: StorageSpace): void {
-  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : type === OTHER_FILE ? 'file' : 'pdf'
+  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : isBookType(type) ? 'ebook' : type === OTHER_FILE ? 'file' : 'pdf'
   const limit = space.limits[kind]
   if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
 }
@@ -80,20 +82,15 @@ export async function uploadName(file: File): Promise<string> {
   return `${file.size}-${(two >>> 0).toString(16).padStart(8, '0')}${(one >>> 0).toString(16).padStart(8, '0')}`
 }
 
-const CRC = Uint32Array.from({ length: 256 }, (_, start) => {
-  let value = start
-  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1
-  return value
-})
 /** The CRC-32 of the first `size` bytes. Two files can have the same upload name, so the bytes that the server has may be of another one. */
-async function crc32(file: File, size: number, signal: AbortSignal): Promise<number> {
+async function checksum(file: File, size: number, signal: AbortSignal): Promise<number> {
   const step = 4 * 1024 * 1024
-  let value = 0xffffffff
+  let value = 0
   for (let from = 0; from < size; from += step) {
     signal.throwIfAborted()
-    for (const byte of new Uint8Array(await file.slice(from, Math.min(size, from + step)).arrayBuffer())) value = CRC[(value ^ byte) & 0xff]! ^ (value >>> 8)
+    value = crc32(new Uint8Array(await file.slice(from, Math.min(size, from + step)).arrayBuffer()), value)
   }
-  return (value ^ 0xffffffff) >>> 0
+  return value
 }
 
 /** Whether to ask again later: the connection or the server went away, or another request holds the upload. */
@@ -190,7 +187,7 @@ export async function uploadInParts(
         else if (at) {
           const checked = await prksApiRequest(path, { query: { check: '1' }, signal }) as Record<string, unknown> | null
           const there = numbers(checked, 'received', 'crc32')
-          const same = there.received <= file.size && there.crc32 === await crc32(file, there.received, signal)
+          const same = there.received <= file.size && there.crc32 === await checksum(file, there.received, signal)
           at = same ? there.received : 0
           held = same && typeof checked?.generation === 'string' ? checked.generation : own
         }

@@ -146,6 +146,8 @@
         let marked = null;
         if (Array.isArray(segmentRects) && segmentRects.length) marked = segmentRects;
         else if (rect && MARKUP_TYPES.includes(n.type.toLowerCase())) marked = [rect];
+        // A book has no rectangles: its words stand between two signs of a section.
+        else if (custom && custom.place && typeof custom.place === 'object') marked = [custom.place.start, custom.place.end];
         if (!marked || n.page_index === null) return null;
         return {
             id: n.id, comment: n.content, color: n.color,
@@ -282,7 +284,7 @@
         return /^\/api\/assets\/AS-[0-9A-Za-z-]+\/content(?:\?v=[0-9a-f]{1,64})?$/.test(raw) ? raw : '';
     }
 
-    /** The Asset whose PDF the reader shows, or ''. */
+    /** The Asset that the reader shows, or ''. */
     function pdfAssetOf(runtime) {
         const path = managedPdfPath(runtime && runtime.filePath);
         return path ? path.split('/')[3] : '';
@@ -856,6 +858,15 @@
         };
     }
 
+    /** The annotations that open readers of e-books hold; those of a PDF are found through its tab.
+     * @type {Set<{workId: string}>} */
+    const readerRuntimes = new Set();
+
+    function holdReaderRuntime(runtime) {
+        readerRuntimes.add(runtime);
+        return function () { readerRuntimes.delete(runtime); };
+    }
+
     /**
      * After ACK: update every mounted Work PDF runtime for this Work so the
      * next mutation uses the new base_revision without reopening the PDF.
@@ -872,6 +883,9 @@
             return [];
         }
         const touched = [];
+        readerRuntimes.forEach(function (runtime) {
+            if (runtime.workId === String(data.work_id) && !ofOtherFile(op, runtime) && patchRuntimeAcknowledged(runtime, data, op)) touched.push(runtime);
+        });
         function visit(ctx) {
             const runtime = ctx && typeof ctx.getResource === 'function'
                 ? ctx.getResource('pdf')
@@ -1046,6 +1060,7 @@
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
         prksNotePdfAnnotationSnapshot: noteSnapshot,
         prksPdfAnnotationExportFence: exportFence,
+        prksHoldReaderAnnotations: holdReaderRuntime,
         prksNotePdfAnnotationSetReplaced: noteSetReplaced,
         prksPdfAnnotationBytesBehind: pdfBytesBehind,
         prksClaimPdfAnnotationExport: claimExport,

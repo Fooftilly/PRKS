@@ -56,7 +56,7 @@ class PassageEvidenceTests(PassageTestCase):
                 "asset_id": asset_id, "asset_state": "active", "asset_primary": True,
                 "source_sha256": passage["source_sha256"],
                 "source_state": "current", "page_index_start": 3, "page_index_end": 3,
-                "page_label_start": "1", "page_label_end": "1"}})
+                "page_label_start": "1", "page_label_end": "1", "chapter": None}})
         self.assertEqual(second["target"]["label"], "x" * 80)
         self.assertEqual(second["target"]["passage"]["quote"], "x" * 200)
 

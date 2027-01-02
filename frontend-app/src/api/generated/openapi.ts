@@ -2447,7 +2447,7 @@ export interface paths {
         get: operations["listProcessingItems"];
         put?: never;
         /**
-         * Upload one PDF, sound file, video or picture into the queue
+         * Upload one PDF, sound file, video, picture or e-book into the queue
          * @description The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
          */
         post: operations["uploadProcessingItem"];
@@ -3949,7 +3949,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A card-sized render of a page of the Work's PDF or pictures */
+        /** A card-sized render of a page of the Work's PDF or pictures, or the cover of an e-book */
         get: operations["getWorkThumbnail"];
         put?: never;
         post?: never;
@@ -4989,8 +4989,11 @@ export interface components {
              * @description Names the document the file holds now; a capture sends it back as `base_document_version`.
              */
             document_version: string;
-            /** Page Count */
-            page_count: number;
+            /**
+             * Page Count
+             * @description Null for an e-book: its reader counts the sections.
+             */
+            page_count: number | null;
             /**
              * Page Labels
              * @description The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.
@@ -5229,6 +5232,21 @@ export interface components {
             volume?: boolean;
             /** Year */
             year?: boolean;
+        };
+        /** @description The e-book of a Work. The browser reads it; the server reads its text for Search. */
+        BookFile: {
+            /** Byte Size */
+            byte_size: number;
+            /**
+             * Format
+             * @constant
+             */
+            format: "epub";
+            /**
+             * Url
+             * @description Where its bytes are, with `Range` support. It changes with the bytes.
+             */
+            url: string;
         };
         BringBackRequest: {
             /** Entries */
@@ -6343,6 +6361,11 @@ export interface components {
         };
         /** @description One marked text of a file: a highlight, an underline, a squiggly line or a strikeout. */
         Highlight: {
+            /**
+             * Chapter
+             * @description The chapter of a book, empty when it has no name; null for a page of a PDF.
+             */
+            chapter: string | null;
             /** Color */
             color: string;
             /** Comment */
@@ -6451,6 +6474,11 @@ export interface components {
         };
         /** @description What a Passage shows in a row of its own. */
         HighlightPassage: {
+            /**
+             * Chapter
+             * @description As for a highlight.
+             */
+            chapter: string | null;
             /** Page Index */
             page_index: number;
             /** Page Label */
@@ -6937,6 +6965,11 @@ export interface components {
              * @enum {string}
              */
             asset_state: "active" | "trashed";
+            /**
+             * Chapter
+             * @description For a text in an e-book: its chapter, or an empty text. Null for a Passage from a PDF.
+             */
+            chapter: string | null;
             /** Page Index End */
             page_index_end: number;
             /** Page Index Start */
@@ -7611,7 +7644,7 @@ export interface components {
              * @description `file`: any other one. The server never reads it, and sends it as `application/octet-stream`.
              * @enum {string}
              */
-            kind: "pdf" | "sound" | "video" | "picture" | "file";
+            kind: "pdf" | "sound" | "video" | "picture" | "ebook" | "file";
             /**
              * Made
              * @description Another text when other highlights or Passages belong to the file.
@@ -8028,10 +8061,10 @@ export interface components {
             };
             /**
              * Capture Method
-             * @description `pdf_text`: the PDF's text layer. `transcription`: typed by the researcher.
+             * @description `pdf_text`: the PDF's text layer. `transcription`: typed by the researcher. `reader_text`: the text of an e-book, as its reader shows it.
              * @enum {string}
              */
-            capture_method: "pdf_text" | "transcription";
+            capture_method: "pdf_text" | "transcription" | "reader_text";
             /**
              * Corrected By
              * @description The Passages that correct this one, oldest first.
@@ -8132,14 +8165,14 @@ export interface components {
             base_document_version: string;
             /**
              * Capture Detail
-             * @description What the capture method records; empty for both methods.
+             * @description What the capture method records. `reader_text` has `start` and `end`, the characters in the section that `page_index_start` counts, `cfi`, `chapter`, and the printed pages `page_start` and `page_end`. The other methods have none.
              */
             capture_detail?: {
                 [key: string]: unknown;
             };
             /**
              * Capture Method
-             * @description `pdf_text` or `transcription`.
+             * @description `pdf_text`, `transcription` or `reader_text`.
              */
             capture_method: string;
             /**
@@ -9131,7 +9164,7 @@ export interface components {
             /** Role Type */
             role_type: string;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9667,7 +9700,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9971,7 +10004,7 @@ export interface components {
              * Media Format
              * @description The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.
              */
-            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | "bin" | null;
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | ("epub" | "bin") | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -10108,7 +10141,7 @@ export interface components {
              */
             next_cursor: string | null;
         };
-        /** @description What the PDF says about itself. Empty text and null stand for what it does not say. */
+        /** @description What the PDF or e-book says about itself. Empty text and null stand for what it does not say. */
         ProcessingItemPdf: {
             /**
              * Author Text
@@ -10127,8 +10160,12 @@ export interface components {
              * @description False: its first pages hold no text, as in a scan.
              */
             has_text: boolean;
+            /** Isbn */
+            isbn: string;
             /** Page Count */
             page_count: number | null;
+            /** Publisher */
+            publisher: string;
             /**
              * State
              * @enum {string}
@@ -10860,11 +10897,11 @@ export interface components {
             /** Statement */
             statement?: string;
         };
-        /** @description Where the signed-in user stopped in one PDF or recording. */
+        /** @description Where the signed-in user stopped in one PDF, recording or e-book. */
         ReadingPlace: {
             /**
              * Page
-             * @description The position of the page in the file, or the second of a recording, counted from 1.
+             * @description The position of the page in the file, or the second of a recording, counted from 1. In an e-book: the unpacked bytes of each section before and one more for each, and the character in the section, from 1.
              */
             page: number;
             /**
@@ -10953,7 +10990,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -11026,7 +11063,7 @@ export interface components {
             /** Published Date */
             published_date: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -11510,7 +11547,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "highlights" | "copy_place" | "archive" | "place" | "region";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "book" | "highlights" | "copy_place" | "archive" | "place" | "region";
             /**
              * Region Id
              * @description The region with the words, for a ``place`` or a ``region``.
@@ -11519,7 +11556,7 @@ export interface components {
             region_id?: string | null;
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``highlights``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription``, ``book``, ``highlights``.
              */
             text: string | null;
         };
@@ -11611,7 +11648,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -12122,7 +12159,7 @@ export interface components {
              * @description `other`: the photos of people, and the previews and pasted pictures that PRKS keeps.
              * @enum {string}
              */
-            kind: "pdf" | "video" | "sound" | "picture" | "file" | "other";
+            kind: "pdf" | "ebook" | "video" | "sound" | "picture" | "file" | "other";
         };
         StorageLargeFile: {
             /** Bytes */
@@ -12131,7 +12168,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pdf" | "video" | "sound" | "picture" | "file";
+            kind: "pdf" | "ebook" | "video" | "sound" | "picture" | "file";
             /** Title */
             title: string;
             /**
@@ -12624,6 +12661,8 @@ export interface components {
         };
         /** @description The largest file of each kind, in bytes: settings of the server. */
         UploadLimits: {
+            /** Ebook */
+            ebook: number;
             /**
              * File
              * @description Any other file, beside the main file of a Work.
@@ -12772,7 +12811,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -12922,6 +12961,8 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /** @description The e-book of the Work, or null. */
+            book: components["schemas"]["BookFile"] | null;
             /**
              * Borrowed Until
              * @description `YYYY-MM-DD`, or empty.
@@ -13050,7 +13091,7 @@ export interface components {
              * @description What the people recorded allow; empty when not said.
              */
             quote_permission: string;
-            /** @description Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file. */
+            /** @description Where the signed-in user stopped in the PDF, recording, pictures or e-book. Null when they opened no page yet, or without a stored file. */
             reading_place: components["schemas"]["ReadingPlace"] | null;
             /** @description The sound file or video of the Work, or null. */
             recording: components["schemas"]["Recording"] | null;
@@ -13064,7 +13105,7 @@ export interface components {
             roles: components["schemas"]["WorkRole"][];
             saved_from: components["schemas"]["SavedFrom"] | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -13492,7 +13533,7 @@ export interface components {
              * @description Empty: the Work has no Asset.
              * @enum {string}
              */
-            source_kind: "pdf" | "video" | "video_file" | "audio" | "pictures" | "";
+            source_kind: "pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "";
             /**
              * Source Url
              * @description Empty when unset.
@@ -13599,7 +13640,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -13818,6 +13859,7 @@ export type BackupStaged = components['schemas']['BackupStaged'];
 export type BackupWorking = components['schemas']['BackupWorking'];
 export type BibtexExportFields = components['schemas']['BibtexExportFields'];
 export type BibtexExportFieldsPatch = components['schemas']['BibtexExportFieldsPatch'];
+export type BookFile = components['schemas']['BookFile'];
 export type BringBackRequest = components['schemas']['BringBackRequest'];
 export type BroughtBack = components['schemas']['BroughtBack'];
 export type BulkMoveFolder = components['schemas']['BulkMoveFolder'];
@@ -16042,6 +16084,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "audio/flac": string;
@@ -16077,6 +16120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
                     "application/pdf": string;
                     "audio/flac": string;
@@ -18606,7 +18650,7 @@ export interface operations {
                 /** @description The generation of the stored bytes, when the client has compared their checksum with its file. They are of ``generation`` from now on. */
                 takes?: string;
                 /** @description The content type of the whole file. */
-                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic" | "application/octet-stream";
+                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic" | "application/epub+zip" | "application/octet-stream";
             };
             header: {
                 "Content-Length": number;
@@ -18680,7 +18724,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE). */
+            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -22858,6 +22902,7 @@ export interface operations {
         };
         requestBody: {
             content: {
+                "application/epub+zip": string;
                 "application/octet-stream": string;
                 "application/pdf": string;
                 "audio/flac": string;
@@ -22945,7 +22990,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE). */
+            /** @description Not sent as a PDF, sound file, video, picture or e-book (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK). */
             415: {
                 headers: {
                     [name: string]: unknown;

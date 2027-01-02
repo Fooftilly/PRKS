@@ -1,7 +1,7 @@
 """Uploads into the Processing queue (§11.5 "Upload").
 
 :func:`store` is the storage half and touches no database: it streams one
-PDF, sound file, video or picture into a fresh ``asset-objects`` key through ``put_new``, which
+PDF, sound file, video, picture or e-book into a fresh ``asset-objects`` key through ``put_new``, which
 hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import StoredObject
-from backend.domain.objects.media_files import PICTURES, VIDEOS
+from backend.domain.objects.media_files import BOOKS, PICTURES, VIDEOS
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.domain.sources.registry import SavedFrom
@@ -44,6 +44,7 @@ FALLBACK_FILENAME = "upload.pdf"
 NOT_A_PDF = "PROCESSING_NOT_A_PDF"
 NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
 NOT_THE_VIDEO = "PROCESSING_NOT_THE_VIDEO"
+NOT_THE_EBOOK = "PROCESSING_NOT_THE_EBOOK"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
@@ -119,7 +120,8 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
-_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS), "misc")}
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS), "misc"),
+                                       **dict.fromkeys(BOOKS, "book")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 
@@ -142,6 +144,8 @@ def room_for(storage: StorageBackend | PartialWrites, size: int) -> None:
 def _not_the_kind(media_format: str) -> str:
     if media_format in PICTURES:
         return NOT_THE_PICTURE
+    if media_format in BOOKS:
+        return NOT_THE_EBOOK
     return NOT_THE_VIDEO if media_format in VIDEOS else NOT_THE_SOUND
 
 
@@ -261,7 +265,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
         return found
     scope.execute(_INSERT_DRAFT_SQL, {
         "item_id": item_id, "folder_id": held_folder, "doc_type": _DOC_TYPES.get(media_format, "audio")})
-    if media_format is None:
+    if facts.reads(media_format):
         facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)
     assert created is not None

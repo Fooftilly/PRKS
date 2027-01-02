@@ -5,6 +5,7 @@
  * parsers still check response shape. This module does not own caching or
  * write sequencing: the queue page does.
  */
+import { isBookType } from '../features/book/formats'
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
 import { isVideoType } from '../features/video-file/formats'
@@ -175,7 +176,7 @@ export interface ProcessingItemUploaded {
 }
 
 /**
- * Upload one PDF, or one sound file, video or picture under its own content type. `key` is the upload's idempotency key: send the same key
+ * Upload one PDF, or one sound file, video, picture or e-book under its own content type. `key` is the upload's idempotency key: send the same key
  * again to retry, and the queue answers with the item it already holds. A large file goes up in parts,
  * and `largeUploads` tells how far it is. With `workId` the file goes beside the main file of that source at once.
  */
@@ -184,7 +185,7 @@ export async function uploadProcessingItem(
   key: string,
   options: { folderId?: string; workId?: string; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
-  const typed = file.type === 'application/pdf' || (file.type === OTHER_FILE && !!options.workId) || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type)
+  const typed = file.type === 'application/pdf' || (file.type === OTHER_FILE && !!options.workId) || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type) || isBookType(file.type)
   if (file.size > LARGE_FILE_BYTES && file instanceof File) {
     const known = typed ? file : new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified })
     return uploadedAnswer(record(await sendLarge(file, known, key, options, readRefusal)))

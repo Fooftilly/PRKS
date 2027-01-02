@@ -118,9 +118,10 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
     "archival": ("archival", "archive document", "archive"),
-    # Not entry types: a Work whose file is a video, pictures or a recording.
+    # Not entry types: a Work whose file is a video, pictures, a recording or an e-book.
     "video": ("video",),
     "pictures": ("pictures", "picture", "photos", "scan"),
+    "ebook": ("ebook", "e book", "epub"),
     "sound": ("sound", "recording", "audio"),
 }
 
@@ -213,6 +214,7 @@ WHERE w.library_id = %(library_id)s
   AND (coalesce(nullif(m.doc_type, ''), 'misc') = ANY(%(names)s::text[])
        OR (a.kind IN ('external_stream', 'video_file') AND 'video' = ANY(%(names)s::text[]))
        OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[]))
+       OR (a.kind = 'book_file' AND 'ebook' = ANY(%(names)s::text[]))
        OR (a.kind = 'picture_file' AND 'pictures' = ANY(%(names)s::text[])))
 """
 _BY_TEXT: dict[str, LiteralString] = {"author": _AUTHOR_SQL, "journal": _JOURNAL_SQL, "tag": _TAG_SQL, "notes": _NOTES_SQL}
@@ -238,7 +240,7 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
     if clause.kind == "year":
         return _years(scope, clause.value)
     if clause.kind == "pdf":
-        return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file",)))
+        return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file", "book_file")))
     if clause.kind == "highlights":
         from backend.domain.annotations import highlights
 

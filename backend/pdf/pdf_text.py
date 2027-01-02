@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 from backend.runtime import restricted_process
 from backend.runtime.log_safety import safe_error_type
 
-_MAX_EXTRACTED_CHARS = 2_000_000
+MAX_EXTRACTED_CHARS = 2_000_000
 
 # Wall-time bound for one PDF. PyMuPDF reads ordinary books in seconds; only
 # a pathological file gets near this.
@@ -70,7 +70,7 @@ class PDFTextExtraction:
 
 
 def extract_pdf(
-    pdf_path: str, max_chars: int = _MAX_EXTRACTED_CHARS
+    pdf_path: str, max_chars: int = MAX_EXTRACTED_CHARS
 ) -> PDFTextExtraction:
     try:
         import pymupdf as fitz
@@ -124,7 +124,7 @@ def _run_child(args: List[str], reads: List[str], timeout: float) -> tuple[str, 
 
 def extract_pdf_bounded(
     pdf_path: str,
-    max_chars: int = _MAX_EXTRACTED_CHARS,
+    max_chars: int = MAX_EXTRACTED_CHARS,
     timeout: float = EXTRACT_TIMEOUT_SECONDS,
 ) -> PDFTextExtraction:
     """:func:`extract_pdf` in a child process killed after ``timeout`` seconds.
@@ -147,13 +147,13 @@ def extract_pdf_bounded(
         raise PDFTextExtractorUnavailable()
     if "error" in result:
         raise PDFTextExtractionError(child_reason(result["error"]))
-    found = _extraction(result, int(max_chars))
+    found = checked_extraction(result, int(max_chars))
     if found is None:
         raise PDFTextExtractionError("extractor_crashed")
     return found
 
 
-def _extraction(result: Dict[str, Any], max_chars: int) -> Optional[PDFTextExtraction]:
+def checked_extraction(result: Dict[str, Any], max_chars: int) -> Optional[PDFTextExtraction]:
     """The child's extraction, or None when it is not one the database can store."""
     text, empty, truncated, pages = (result.get(name) for name in ("text", "empty", "truncated", "pages"))
     if not isinstance(text, str) or type(empty) is not bool or type(truncated) is not bool \

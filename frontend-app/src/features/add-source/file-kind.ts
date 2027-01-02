@@ -1,3 +1,4 @@
+import { bookType } from '../book/formats'
 import { pictureType } from '../pictures/formats'
 import { M4A_BRAND, soundOfName, soundType } from '../sound/formats'
 import { videoType } from '../video-file/formats'
@@ -122,6 +123,7 @@ export async function fileKind(file: File): Promise<KnownFile> {
 /** The type under which PRKS reads such a file, or null for a kind or format that it cannot show. */
 export function typeOfKind({ kind, format }: KnownFile): string | null {
   if (kind === 'pdf') return 'application/pdf'
+  if (kind === 'ebook') return bookType(format)
   return kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : null
 }
 

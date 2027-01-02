@@ -1,6 +1,6 @@
 """The text of files for search: ``text.extract`` and ``derived.asset_text`` (L-S-1 #637; §8.3, §12.1).
 
-The text of a managed PDF Asset is extracted by a job, never in the
+The text of a managed PDF Asset or an e-book is extracted by a job, never in the
 request that stores the bytes, into ``derived.asset_text``, keyed by the
 Asset and the ``content_sha256`` of the bytes it was read from. A row is
 never served for other bytes, and the canonical tables never hold the
@@ -144,12 +144,12 @@ AND (t.extractor_version = %(version)s
 """
 
 _ASSET: LiteralString = """
-SELECT a.storage_locator, a.content_sha256,
+SELECT a.kind, a.storage_locator, a.content_sha256,
        EXISTS (SELECT 1 FROM derived.asset_text t
                WHERE t.library_id = %(library_id)s AND t.asset_id = a.id
                  AND """ + CURRENT_ROW + """) AS done
 FROM prks.assets a
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('managed_file', 'book_file')
 """
 _LOCK_ASSET: LiteralString = """
 SELECT content_sha256 FROM prks.assets
@@ -252,6 +252,13 @@ def extract_pdf(path: str) -> Extracted:
     return Extracted("" if found.empty else found.text, found.truncated, found.pages)
 
 
+def extract_book(path: str) -> Extracted:
+    from backend.media.epub import extract_text
+
+    found = extract_text(path, MAX_CHARS)
+    return Extracted(found.text, found.truncated, found.pages)
+
+
 def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
                   extractor: Extractor = extract_pdf) -> Optional[str]:
     """The ``text.extract`` job for one Asset; the status written, or None when nothing was.
@@ -270,7 +277,7 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(asset["storage_locator"]))
     try:
         with readable_path(storage, key) as path:
-            text, truncated, pages = extractor(path)
+            text, truncated, pages = (extract_book if asset["kind"] == "book_file" else extractor)(path)
         status = "indexed" if text.strip() else "empty"
     except PDFTextExtractionError as exc:
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
@@ -383,7 +390,8 @@ LIMIT %(limit)s
 
 
 # What ``matches`` calls the text of a file of each kind.
-TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "video_file": "transcript", "picture_file": "transcription"}
+TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "video_file": "transcript", "picture_file": "transcription",
+               "book_file": "book"}
 
 
 def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,

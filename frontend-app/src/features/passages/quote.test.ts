@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderNoteMarkdown } from '../../note-markdown/render'
-import { citeLabel, quoteMarkup } from './quote'
+import { citeLabel, quoteMarkup, sourcePages } from './quote'
 
 const page = { page_index_start: 3, page_index_end: 3, page_label_start: '', page_label_end: '' }
 const author = (last_name: string, more: object = {}) => ({ role_type: 'Author', first_name: 'A.', last_name, ...more })
@@ -10,6 +10,13 @@ describe('citeLabel', () => {
     const work = { roles: [author('Chalmers'), { role_type: 'Editor', last_name: 'Shear' }], published_date: '1995-03-01' }
     expect(citeLabel(work, page)).toBe('Chalmers 1995, p. 4')
     expect(citeLabel(work, { ...page, page_index_end: 4, page_label_start: 'iv', page_label_end: 'v' })).toBe('Chalmers 1995, pp. iv–v')
+  })
+
+  it('names the printed page of a book, or its chapter', () => {
+    const work = { roles: [author('Kos')], year: 2019 }
+    expect(citeLabel(work, { ...page, page_label_start: '7', page_label_end: '7', chapter: 'Storm' })).toBe('Kos 2019, p. 7')
+    expect(citeLabel(work, { ...page, chapter: 'Storm' })).toBe('Kos 2019, Storm')
+    expect(citeLabel(work, { ...page, chapter: '' })).toBe('Kos 2019')
   })
 
   it('names two authors, and the first of more', () => {
@@ -29,6 +36,16 @@ describe('citeLabel', () => {
   it('uses the name on the title page when it is another one', () => {
     expect(citeLabel({ roles: [author('Clemens', { credit_name: 'Mark Twain' })] }, page)).toBe('Twain, p. 4')
     expect(citeLabel({ roles: [author('Waals', { credit_name: 'van der Waals, Johannes Diderik' })] }, page)).toBe('van der Waals, p. 4')
+  })
+})
+
+describe('sourcePages', () => {
+  it('gives the printed pages of a book, and never the number of its part', () => {
+    const passage = { ...page, chapter: 'Storm' }
+    expect(sourcePages(passage)).toBe('')
+    expect(sourcePages({ ...passage, page_label_start: '7', page_label_end: '7' })).toBe('7')
+    expect(sourcePages({ ...passage, page_label_start: '7', page_label_end: '8' })).toBe('7–8')
+    expect(sourcePages({ ...page, page_label_start: 'iv', page_label_end: 'iv' })).toBe('iv')
   })
 })
 

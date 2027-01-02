@@ -4,11 +4,11 @@
 
 import {
     createPdfExportCoordinator,
-    prksAnnotationMaterializationReclaimed,
+    prksAnnotationEditMustWait,
     prksAnnotationMutationWaitDeadline,
     prksManagedPdfApiPath,
     prksViewerBoundToManagedPath,
-    prksWaitOutAnnotationMaterialization,
+    prksWaitForAnnotationEdit,
 } from '/js/pdf-managed-write.js';
 import { createPdfAnnotationCatchUp } from '/js/pdf-annotation-catch-up.js';
 import { createPdfAnnotationEdits } from '/js/pdf-annotation-edits.js';
@@ -31,6 +31,11 @@ function prksPdfRuntime(ctx) {
 function prksPdfViewer(ctx) {
     const rt = prksPdfRuntime(ctx);
     return rt && rt.viewer ? rt.viewer : null;
+}
+
+/** The e-book that the pane shows (`features/book`), or null. */
+function prksOpenBook(ctx) {
+    return (ctx && !ctx.destroyed && typeof ctx.getResource === 'function' && ctx.getResource('book')) || null;
 }
 
 function prksPdfOwnerOrFocused(ctx) {
@@ -725,9 +730,7 @@ window.deletePdfAnnotationFromList = async function (ctx, annId) {
     if (!confirmed) return false;
     if (owner && owner.destroyed) return false;
     const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
     if (owner && owner.destroyed) return false;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
     if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
@@ -945,9 +948,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     if (owner && owner.destroyed) return;
     try {
         const until = prksAnnotationMutationWaitDeadline();
-        do {
-            await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-        } while (prksAnnotationMaterializationReclaimed(pdf, until));
+        while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
         if (owner && owner.destroyed) return;
         if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
         if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
@@ -972,9 +973,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
 /** Waits until PRKS wrote its own annotations into the viewer. False when the popup of `ticket` may not write then. */
 async function prksAnnotationPopupMayWrite(owner, pdf, ticket) {
     const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    while (prksAnnotationEditMustWait(pdf, until)) await prksWaitForAnnotationEdit(pdf, until);
     if (owner && owner.destroyed) return false;
     if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
     if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) return false;
@@ -1276,6 +1275,8 @@ const prksPdfPageColor = (function () {
     };
 })();
 
+window.prksReaderPageColor = prksPdfPageColor;
+
 /**
  * Mount the PRKS PDF viewer read-only ('preview' mode: no annotation
  * mutation, nothing persisted) for a PDF that is not a Work yet, such as a
@@ -1302,6 +1303,8 @@ window.prksInspectPdf = inspectPdf;
 
 window.prksGetPdfAnnotationHintList = function (ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
+    const book = prksOpenBook(owner);
+    if (book) return book.highlights();
     const pdf = prksPdfRuntime(owner);
     if (pdf && typeof pdf.getAnnotationHints === 'function') return pdf.getAnnotationHints();
     return [];
@@ -1360,8 +1363,9 @@ window.prksShowHighlightBeside = async function (place, ctx, intent) {
     if (await prksShowOwnPdfAnnotation(ctx, place)) return;
     let shown = null;
     prksForEachLiveTabContext(function (live) {
-        const pdf = prksPaneOnScreen(live) && prksPdfRuntime(live);
-        if (pdf && prksPdfViewer(live) && String(pdf.workId) === place.workId) shown = live;
+        if (!prksPaneOnScreen(live)) return;
+        const reader = prksOpenBook(live) || (prksPdfViewer(live) && prksPdfRuntime(live));
+        if (reader && String(reader.workId) === place.workId) shown = live;
     });
     const last = prksGetTabContext(prksHighlightPanes.get(ctx.tabId));
     if (!shown && last !== ctx && prksPaneOnScreen(last)) shown = last;
@@ -1392,6 +1396,12 @@ async function prksFollowAnnotationLink(owner, place, target) {
         void prksAlertMessage(
             prksI18n.t(found.missing ? 'work.annotations.linkMissing' : 'work.annotations.linkUnavailable'),
             prksI18n.t(found.missing ? 'work.annotations.linkMissingTitle' : 'work.annotations.linkUnavailableTitle'));
+        return;
+    }
+    const book = prksOpenBook(owner);
+    if (target !== 'background' && book && book.workId === found.workId) {
+        void prksRevealWorkPdf(owner);
+        book.showHighlight(id);
         return;
     }
     const pdf = prksPdfRuntime(owner);
@@ -1495,6 +1505,12 @@ async function prksTakePendingAnnotationJump(owner, runtime) {
 
 /** Whether the pane's own reader holds the annotation of `place`; it then shows it. */
 async function prksShowOwnPdfAnnotation(owner, place) {
+    const book = prksOpenBook(owner);
+    if (book && (!place.workId || book.workId === place.workId) && book.highlights().some(item => item.id === String(place.id))) {
+        void prksRevealWorkPdf(owner);
+        book.showHighlight(String(place.id));
+        return true;
+    }
     if (!prksPdfViewer(owner)) return false;
     const id = String(place.id);
     const pdf = prksPdfRuntime(owner);
@@ -2943,11 +2959,43 @@ function prksPdfRuntimeShowing(tabId, generation, workId, assetId) {
     return runtime;
 }
 
+/** The open e-book of the pane, when it shows `workId`. */
+function prksBookShowing(tabId, generation, workId) {
+    const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
+    if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return null;
+    const book = prksOpenBook(ctx);
+    return book && book.workId === String(workId) ? book : null;
+}
+
+/** Shows a Passage of an e-book. False when the book is not the document of the Passage. */
+function prksShowPassageInBook(ctx, book, assetId, source) {
+    if (book.assetId !== String(assetId) || !source || !source.passage ||
+        !prksIsPassageDocument(book.document(), assetId, source)) return false;
+    void prksRevealWorkPdf(ctx);
+    book.showPassage(String(source.passage));
+    return true;
+}
+
+/** What an e-book shows when it opens in this tab: `{ highlight }` or `{ passage }`, or null. */
+window.prksTakeBookJump = function (ctx, workId) {
+    const jump = prksPendingPdfJumps.get(ctx.tabId);
+    if (!jump || ctx.generation < jump.generation) return null;
+    prksPendingPdfJumps.delete(ctx.tabId);
+    if (ctx.generation !== jump.generation || jump.workId !== String(workId)) return null;
+    return jump.assetId ? { passage: String((jump.source && jump.source.passage) || '') } : { highlight: jump.id };
+};
+
 /**
  * The next capture in the pane's reader corrects `passageId`. An empty id
  * ends that. False when the reader does not show the file.
  */
 window.prksSetPdfPassageCorrection = function (tabId, generation, workId, assetId, passageId) {
+    const book = prksBookShowing(tabId, generation, workId);
+    if (book) {
+        if (book.assetId !== String(assetId || '')) return false;
+        book.correction = passageId ? String(passageId) : '';
+        return true;
+    }
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
     if (!runtime) return false;
     prksHoldPdfPassageCorrection(runtime, passageId ? { passageId: String(passageId), assetId: String(assetId) } : null);
@@ -3017,6 +3065,8 @@ window.prksCancelPdfPassageRegion = function (tabId, generation, workId, assetId
 
 /** The Passage that the next capture in the pane's reader corrects, or ''. */
 window.prksPdfPassageCorrection = function (tabId, generation, workId) {
+    const book = prksBookShowing(tabId, generation, workId);
+    if (book) return book.correction;
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, null);
     const target = runtime && runtime.passageCorrection;
     return target && prksPdfAssetId(runtime.viewerFilePath) === target.assetId ? target.passageId : '';
@@ -3031,6 +3081,8 @@ window.prksPdfPassageCorrection = function (tabId, generation, workId) {
 window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageIndex, source) {
     const ctx = typeof prksGetTabContext === 'function' ? prksGetTabContext(tabId) : null;
     if (!ctx || (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return false;
+    const book = prksOpenBook(ctx);
+    if (book) return book.workId === String(workId) && prksShowPassageInBook(ctx, book, assetId, source);
     const runtime = typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
     const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
     if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
@@ -3062,6 +3114,14 @@ window.prksShowPdfPage = function (ctx, page) {
     return true;
 };
 
+/** Whether the shown document is the one that a Passage was taken from. */
+function prksIsPassageDocument(shown, assetId, source) {
+    if (!shown || shown.asset_id !== String(assetId) || !source) return false;
+    const recorded = typeof source.source_sha256 === 'string' && source.source_sha256 !== '';
+    const named = recorded ? source.source_sha256 : source.base_document_version;
+    return typeof named === 'string' && named !== '' && named === (recorded ? shown.source_sha256 : shown.document_version);
+}
+
 function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     const viewer = runtime.viewer;
     const shown = runtime.passageSource;
@@ -3070,11 +3130,7 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
         if (!runtime._passageSourceReading) prksReadPdfPassageSource(runtime.viewerFilePath, runtime);
         return false;
     }
-    if (shown.asset_id !== String(assetId) || !source) return false;
-    const recorded = typeof source.source_sha256 === 'string' && source.source_sha256 !== '';
-    const named = recorded ? source.source_sha256 : source.base_document_version;
-    if (typeof named !== 'string' || !named ||
-        named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
+    if (!prksIsPassageDocument(shown, assetId, source)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     void prksRevealWorkPdf(ctx);
     const rect = source.rect;
@@ -3082,10 +3138,10 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     return true;
 }
 
-/** What `prksShowWorkPdfPage` needs to know of a Passage: its document, and its first line on its first page. */
+/** What `prksShowWorkPdfPage` needs to know of a Passage: its id for an e-book, its document, and its first line on its first page. */
 window.prksPassageJumpSource = function (row) {
     const first = Array.isArray(row.geometry) ? row.geometry.find(page => page && page.page_index === row.page_index_start) : null;
-    return { source_sha256: row.source_sha256, base_document_version: row.base_document_version,
+    return { passage: row.id, source_sha256: row.source_sha256, base_document_version: row.base_document_version,
         rect: first && Array.isArray(first.rects) ? first.rects[0] : undefined };
 };
 
@@ -3128,7 +3184,8 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
     if (!owner) return;
     const generation = owner.generation;
     const pdf = prksPdfRuntime(owner);
-    const found = await window.prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
+    const book = prksOpenBook(owner);
+    const found = await window.prksLocatePassage(String(passageId), book ? book.workId : pdf ? String(pdf.workId) : '');
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return;
     const row = found.row;
     if (!row) {
@@ -3141,6 +3198,12 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
         prksPdfAssetId(pdf.viewerFilePath) === String(row.asset_id);
     if (row.source_state !== 'current') {
         void prksAlertMessage(prksI18n.t('passages.link.replaced'), prksI18n.t('passages.link.unavailableTitle'));
+        return;
+    }
+    if (book && book.workId === String(row.work_id) && target === 'current') {
+        if (!prksShowPassageInBook(owner, book, row.asset_id, source)) {
+            void prksAlertMessage(prksI18n.t('passages.notShown'), prksI18n.t('passages.link.unavailableTitle'));
+        }
         return;
     }
     if (own && target === 'current') {

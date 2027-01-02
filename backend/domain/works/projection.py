@@ -16,9 +16,9 @@ same rules:
   (``/api/assets/<asset id>/content?v=<sha256 head>``, #1427), else ``""``.
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
-  ``"audio"`` for a sound file, ``"video_file"`` for a stored video, ``"pictures"`` for a source of pictures, else
-  ``None``. Only a PDF has a ``file_path``: the detail's ``recording`` and
-  ``pictures`` have the others.
+  ``"audio"`` for a sound file, ``"video_file"`` for a stored video, ``"pictures"`` for a source of pictures,
+  ``"ebook"`` for an e-book, else ``None``. Only a PDF has a ``file_path``: the detail's ``recording``,
+  ``pictures`` and ``book`` have the others.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two
   annotation revisions: the primary Asset's, or ``None``/``0`` without one.
 - ``text_content`` and ``private_notes``: the Work's notes (``""`` and
@@ -52,6 +52,7 @@ from __future__ import annotations
 
 from typing import Any, LiteralString, Mapping, Optional
 
+from backend.domain.objects import media_files
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.people import role_rules
 from backend.domain.works.source_rules import FILE_KINDS
@@ -257,7 +258,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "primary_manifestation_id": row["primary_manifestation_id"],
         "primary_asset_id": row["primary_asset_id"],
         # The storage key, for the routes that read the bytes; no Work shape picks it.
-        "storage_locator": row["storage_locator"] if managed else None,
+        "storage_locator": row["storage_locator"] if managed or kind == media_files.BOOK_KIND else None,
         # For ``recordings.of_work``.
         "media_format": media_format,
         "content_sha256": row["content_sha256"],
@@ -274,6 +275,14 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
     for field in MANIFESTATION_FIELDS:
         core[field] = row[field]
     return core
+
+
+def book(core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+    """The e-book of :func:`work_core`; None for another file."""
+    if core["source_kind"] != "ebook":
+        return None
+    return {"url": asset_content_url(core["primary_asset_id"], core["content_sha256"]), "format": core["media_format"],
+            "byte_size": int(core["byte_size"])}
 
 
 def _pick(core: Mapping[str, Any], columns: tuple[str, ...]) -> dict[str, Any]:

@@ -86,6 +86,11 @@ it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', 'markdown'], ['a.
   expect(viewOf({ kind: 'file', name })).toBe(view)
 })
 
+it('opens an e-book', () => {
+  expect(viewOf({ kind: 'ebook', name: 'a.epub' })).toBe('ebook')
+  expect(show([file(1, { name: 'letters.epub', kind: 'ebook' })]).text()).toContain('E-book')
+})
+
 it('gives a file another name', async () => {
   answer = () => json({ changed: 2, files: [file(1, { name: 'Supplement.pdf' })] })
   const wrapper = show([file(1)])
@@ -342,7 +347,7 @@ it('stops the video that a further file covers', async () => {
   putFiles(work, { changed: 1, files: [file(2, { name: 'a.xyz', kind: 'file' })] }, id(99))
   const pane = mount(WorkMainSurface, {
     attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T1' } } },
-    props: { workId: work, kind: 'video_file', sound, showHeader: false, title: 'Lecture', docType: 'video', relSummaryParts: [], hasFile: false, video: null, pictures: null, dated: '', permission: '', paper: '', webPage: '' },
+    props: { workId: work, kind: 'video_file', sound, showHeader: false, title: 'Lecture', docType: 'video', relSummaryParts: [], hasFile: false, video: null, book: null, pictures: null, dated: '', permission: '', paper: '', webPage: '' },
   })
   await pane.get('[data-sound-play]').trigger('click')
   await flushPromises()

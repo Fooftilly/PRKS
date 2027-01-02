@@ -16,6 +16,8 @@ import WorkVideoPane from './WorkVideoPane.vue'
 import type { WorkMainSurfaceKind } from './main-surface'
 import type { WorkSound } from '../sound/recordings'
 import type { WorkPictures } from '../pictures/pages'
+import type { WorkBook } from '../book/book'
+import WorkBookPane from '../book/WorkBookPane.vue'
 import WorkPicturesPane from '../pictures/WorkPicturesPane.vue'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import { pause, player } from '../sound/player'
@@ -37,6 +39,7 @@ const props = defineProps<{
   video: WorkVideoSource | null
   sound: WorkSound | null
   pictures: WorkPictures | null
+  book: WorkBook | null
   dated: string
   permission: string
   /** Says that the file is on paper, and where. */
@@ -120,6 +123,7 @@ function showProblem(event: Event): void {
           <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
           <WorkVideoFilePane v-else-if="kind === 'video_file' && sound" :key="'video ' + sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
           <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" :found="found" />
+          <WorkBookPane v-else-if="kind === 'ebook' && book" :key="book.assetId" :work-id="workId" :title="title" :file="book" :place="place" :found="found" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

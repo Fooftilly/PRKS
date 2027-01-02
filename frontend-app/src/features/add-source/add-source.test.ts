@@ -70,6 +70,12 @@ it('takes the sound files that PRKS keeps, and names them for another format', a
   expect(await said('FORM\0\0\0\0AIFF', 'voice.aiff')).toContain('MP3')
 })
 
+it('takes an EPUB, and says what to do with another e-book', async () => {
+  const said = async (content: string, name: string) => refusal(await fileKind(file(content, name)), name)?.()
+  expect(await said('PK\x03\x04..mimetypeapplication/epub+zip', 'book.epub')).toBeUndefined()
+  expect(await said(`${'\0'.repeat(60)}BOOKMOBI`, 'book.mobi')).toContain('Save it as EPUB or PDF')
+})
+
 describe('a typed source', () => {
   it.each([
     ['10.1000/tide', { kind: 'identifier', identifier: { kind: 'doi', value: '10.1000/tide' } }],

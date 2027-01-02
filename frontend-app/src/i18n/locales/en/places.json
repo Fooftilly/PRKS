@@ -21,5 +21,7 @@
   "titleTime": "Moment in {{title}}",
   "region": "page {{page}}, region {{number}}",
   "someRegion": "region on page {{page}}",
-  "titleRegion": "Region in {{title}}"
+  "titleRegion": "Region in {{title}}",
+  "noBook": "The file has no e-book now. PRKS opened the file.",
+  "titleText": "Place in {{title}}"
 }

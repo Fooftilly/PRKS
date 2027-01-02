@@ -209,12 +209,21 @@
             named === (recorded ? shown.source_sha256 : shown.document_version);
     }
 
-    /** Where the Passages on the document a reader shows are: one mark for each page of a Passage. */
+    /**
+     * Where the Passages on the document a reader shows are: one mark for each
+     * page of a Passage, or its marked text in an e-book.
+     */
     function markersOf(rows, assetId, shown) {
         const marks = [];
         (Array.isArray(rows) ? rows : []).forEach(function (row) {
             if (!row || row.asset_id !== assetId || row.source_state !== 'current' || !Array.isArray(row.geometry) ||
                 !onDocument(row, shown)) return;
+            const detail = row.capture_detail;
+            if (row.capture_method === 'reader_text' && detail) {
+                marks.push({ id: row.id, pageIndex: row.page_index_start, start: detail.start, end: detail.end,
+                    cfi: detail.cfi || '', quote: row.quote, prefix: row.prefix || '' });
+                return;
+            }
             row.geometry.forEach(function (page) {
                 if (!page || !Number.isSafeInteger(page.page_index) || !Array.isArray(page.rects)) return;
                 marks.push({ id: row.id, pageIndex: page.page_index, rects: page.rects });

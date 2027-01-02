@@ -7,7 +7,7 @@ export type StorageUse = components['schemas']['StorageUse']
 export type StorageKind = StorageUse['kinds'][number]['kind']
 
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
-const KINDS: readonly unknown[] = ['pdf', 'video', 'sound', 'picture', 'file', 'other'] satisfies StorageKind[]
+const KINDS: readonly unknown[] = ['pdf', 'video', 'sound', 'picture', 'ebook', 'file', 'other'] satisfies StorageKind[]
 
 function rows(value: unknown, fits: (row: Record<string, unknown>) => boolean): boolean {
   return Array.isArray(value) && value.every((row: unknown) => typeof row === 'object' && row !== null && fits(row as Record<string, unknown>))

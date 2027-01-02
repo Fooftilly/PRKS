@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
 
-CaptureMethod = Literal["pdf_text", "transcription"]
+CaptureMethod = Literal["pdf_text", "transcription", "reader_text"]
 AssetState = Literal["active", "trashed"]
 SourceState = Literal["current", "replaced"]
 
@@ -63,7 +63,8 @@ class Passage(BaseModel):
     suffix: str = Field(..., description="Text after the quote in the source.")
     geometry: list[PassageGeometryPage]
     capture_method: CaptureMethod = Field(
-        ..., description="`pdf_text`: the PDF's text layer. `transcription`: typed by the researcher.")
+        ..., description="`pdf_text`: the PDF's text layer. `transcription`: typed by the researcher. "
+                         "`reader_text`: the text of an e-book, as its reader shows it.")
     capture_detail: dict[str, Any]
     annotation_id: Optional[str] = Field(..., description="The annotation the Passage was made from, while it exists.")
     corrects_passage_id: Optional[str] = Field(
@@ -85,7 +86,7 @@ class AssetPages(BaseModel):
     source_sha256: str = Field(..., description="The `source_sha256` of a Passage captured on this document.")
     content_url: str = Field(..., description="Serves the bytes that hold this document now. A reader that shows "
                                               "other bytes MUST NOT capture with this `document_version`.")
-    page_count: int = Field(..., ge=1)
+    page_count: Optional[int] = Field(..., ge=1, description="Null for an e-book: its reader counts the sections.")
     page_labels: list[str] = Field(..., description="The label each page shows now, by page index. Empty when "
                                                      "the labels together are longer than 1,000,000 characters; "
                                                      "a capture still stores the labels of its pages.")
@@ -104,8 +105,10 @@ class PassageCreateRequest(BaseModel):
     page_index_end: int
     quote: str
     geometry: list[PassageGeometryPage]
-    capture_method: str = Field(..., description="`pdf_text` or `transcription`.")
-    capture_detail: dict[str, Any] = omittable("What the capture method records; empty for both methods.")
+    capture_method: str = Field(..., description="`pdf_text`, `transcription` or `reader_text`.")
+    capture_detail: dict[str, Any] = omittable("What the capture method records. `reader_text` has `start` and `end`, the characters in the "
+                                                "section that `page_index_start` counts, `cfi`, `chapter`, and the printed pages "
+                                                "`page_start` and `page_end`. The other methods have none.")
     prefix: str = omittable()
     suffix: str = omittable()
     title: str = omittable()

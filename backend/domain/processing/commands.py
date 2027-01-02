@@ -61,7 +61,7 @@ def preview(db: Database, ctx: RequestContext, item_id: str) -> Any:
 
 
 def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
-    """``(key, size, format)`` of a ``ready`` item's sound file or picture; None for a PDF, a marker or no item."""
+    """``(key, size, format)`` of a ``ready`` item's sound file, video, picture or e-book; None for a PDF, a marker or no item."""
     return library_query(db, ctx, lambda scope: items.media_of(scope, item_id))
 
 

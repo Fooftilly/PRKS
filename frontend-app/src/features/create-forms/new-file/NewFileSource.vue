@@ -15,6 +15,7 @@ import { asKnown, fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
 import { picturesOf } from '../../pictures/add'
 import { pictureTitle } from '../../pictures/formats'
+import { bookTitle, isBookType } from '../../book/formats'
 import { isSoundType, soundTitle } from '../../sound/formats'
 import { isVideoType, videoTitle } from '../../video-file/formats'
 import { browserPlays, type Plays } from '../../video-file/plays'
@@ -42,7 +43,7 @@ const props = defineProps<{
   onIdentifierGone: () => void
   /** A DOI or ISBN was entered as the source. */
   onIdentifier: (identifier: Identifier) => void
-  /** A PDF or a sound file was chosen, or the chosen one was given up. */
+  /** A PDF, a recording or an e-book was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
   /** What an outside source or an added video site says, or null when it is no longer the source. */
   onItem: (fields: Record<string, string> | null) => void
@@ -248,11 +249,11 @@ function goOn(kind: SourceKind): void {
 }
 
 function takeFile(file: File): void {
-  const kind = isSoundType(file.type) ? 'sound' : isVideoType(file.type) ? 'film' : 'pdf'
+  const kind = isSoundType(file.type) ? 'sound' : isVideoType(file.type) ? 'film' : isBookType(file.type) ? 'ebook' : 'pdf'
   clearPdf()
   goOn(kind)
   state.pdf.value = file
-  const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : file.name.replace(/\.pdf$/i, '')
+  const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : kind === 'ebook' ? bookTitle(file.name) : file.name.replace(/\.pdf$/i, '')
   fillTitle(name.replace(/_/g, ' '))
   if (kind !== 'film') props.onPdf(file)
 }
@@ -467,11 +468,18 @@ function reset(): void {
   setKind(null)
 }
 
+const problemText = computed(() => {
+  const locked = state.pdfProblem.value === 'protected'
+  if (state.kind.value === 'ebook') return t(locked ? 'createForms.source.bookProtected' : 'createForms.source.bookDamaged')
+  return t(locked ? 'createForms.source.protected' : 'createForms.source.unreadable')
+})
+
 const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
     case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
     case 'film': return { icon: 'film', kind: t('addSource.chosen.film') }
+    case 'ebook': return { icon: 'book-open', kind: t('addSource.chosen.ebook') }
     case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'source': return { icon: 'landmark', kind: t('addSource.item.from', { site: itemSite.value }) }
@@ -531,10 +539,10 @@ defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialC
     <slot name="upload" />
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
     <NewFileItem v-if="state.kind.value === 'source'" @again="askSource" @part="retitle" @file="takeItemFile" />
-    <template v-if="state.kind.value === 'pdf'">
-      <PrksPdfNotice :source="state.pdf.value" />
+    <template v-if="state.kind.value === 'pdf' || state.kind.value === 'ebook'">
+      <PrksPdfNotice v-if="state.kind.value === 'pdf'" :source="state.pdf.value" />
       <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">
-        {{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}
+        {{ problemText }}
       </p>
     </template>
     <slot v-if="state.kind.value === 'pdf' || state.kind.value === 'source'" name="file-note" />

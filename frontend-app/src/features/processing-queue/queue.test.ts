@@ -434,7 +434,7 @@ describe('Processing queue', () => {
   it('asks for what the server read in a new PDF until it answers, then stops', async () => {
     vi.useFakeTimers()
     try {
-      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', isbn: '', publisher: '', first_line: '', has_text: true }
       const filled = item('a', { pdf, draft: { ...item('a').draft!, title: 'Tide' } })
       const ask = vi.fn().mockResolvedValueOnce(item('a')).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(filled)
       const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: [item('a'), item('b', { pdf })], nextCursor: null })), item: ask }))
@@ -453,7 +453,7 @@ describe('Processing queue', () => {
   it('never paints a draft of another revision with what the PDF says, and stops when the page closes', async () => {
     vi.useFakeTimers()
     try {
-      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', isbn: '', publisher: '', first_line: '', has_text: true }
       const ask = vi.fn(async (id: string) => item(id, { pdf: id === 'a' ? pdf : null, revision: 4, draft: { ...item('a').draft!, title: 'Theirs' } }))
       const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: [item('a'), item('b')], nextCursor: null })), item: ask }))
       await queue.load()
@@ -470,7 +470,7 @@ describe('Processing queue', () => {
   it('reaches every new file when the first ones are gone or do not answer', async () => {
     vi.useFakeTimers()
     try {
-      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', isbn: '', publisher: '', first_line: '', has_text: true }
       const gone = [...Array.from({ length: 48 }, (_, n) => `gone-${n}`), 'f']
       const ask = vi.fn(async (id: string) => {
         if (id === 'f') throw new TypeError('offline')

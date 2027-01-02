@@ -21,6 +21,7 @@ export interface PassageRow {
   current_page_label_end?: string
   quote: string
   capture_method: string
+  capture_detail?: Readonly<Record<string, unknown>>
   title: string
   revision: number
   /** The earlier Passage that this capture corrects. */
@@ -41,16 +42,41 @@ export function excerpt(text: string, max: number): string {
   return `${(atWord > 0 ? cut.slice(0, atWord) : cut).trimEnd()}…`
 }
 
-/** Where the Passage is, for people: the captured labels and the PDF positions. */
-export function pageReference(row: Pick<PassageRow, 'page_index_start' | 'page_index_end' | 'page_label_start' | 'page_label_end'>): string {
+/** A Passage as it says where it is: a row of the store, a capture, or what a link shows of it. */
+export interface PassagePlaceNames {
+  page_index_start: number
+  page_index_end: number
+  page_label_start?: string
+  page_label_end?: string
+  capture_method?: string
+  capture_detail?: Readonly<Record<string, unknown>>
+  chapter?: string | null
+}
+
+/** The chapter of a Passage from an e-book, or an empty text when it has none. Null for a Passage from a PDF. */
+export function chapterOf({ chapter, capture_method: method, capture_detail: detail }: PassagePlaceNames): string | null {
+  if (typeof chapter === 'string') return chapter
+  return method === 'reader_text' ? (typeof detail?.chapter === 'string' ? detail.chapter : '') : null
+}
+
+function bookReference(row: PassagePlaceNames, chapter: string): string {
+  const { page_label_start: first, page_label_end: last } = row
+  if (first && last && first !== last) return t('passages.bookPages', { first, last })
+  return first ? t('passages.bookPage', { page: first }) : chapter || t('passages.bookPart', { number: row.page_index_start + 1 })
+}
+
+/** Where the Passage is, for people: the captured labels and the PDF positions, or the printed page or the chapter of a book. */
+export function pageReference(row: PassagePlaceNames): string {
+  const chapter = chapterOf(row)
+  if (chapter !== null) return bookReference(row, chapter)
   const page = row.page_index_start + 1
   const lastPage = row.page_index_end + 1
-  const labelled = !!row.page_label_start && !!row.page_label_end
+  const { page_label_start: first, page_label_end: last } = row
   if (page === lastPage) {
-    return labelled ? t('passages.page', { label: row.page_label_start, page }) : t('passages.pdfPage', { page })
+    return first && last ? t('passages.page', { label: first, page }) : t('passages.pdfPage', { page })
   }
-  return labelled
-    ? t('passages.pages', { first: row.page_label_start, last: row.page_label_end, page, lastPage })
+  return first && last
+    ? t('passages.pages', { first, last, page, lastPage })
     : t('passages.pdfPages', { page, lastPage })
 }
 
@@ -59,7 +85,7 @@ export function currentReference(row: PassageRow): string {
   const first = row.current_page_label_start ?? ''
   const last = row.current_page_label_end ?? ''
   // Both empty is also the answer for a file the server could not read.
-  if (row.source_state !== 'current' || (!first && !last)) return ''
+  if (chapterOf(row) !== null || row.source_state !== 'current' || (!first && !last)) return ''
   if (first === row.page_label_start && last === row.page_label_end) return ''
   if (row.page_index_start === row.page_index_end) return t('passages.nowPage', { label: first })
   return t('passages.nowPages', {

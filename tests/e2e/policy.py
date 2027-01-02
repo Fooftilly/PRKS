@@ -331,6 +331,7 @@ FEATURES = {
             "tests.e2e.test_recordings",
             "tests.e2e.test_video_files",
             "tests.e2e.test_more_files",
+            "tests.e2e.test_books",
             "tests.e2e.test_pictures",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",

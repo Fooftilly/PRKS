@@ -19,6 +19,10 @@ PAGES_MAX = 50
 RECTS_MAX = 500
 COORDINATE_MAX = 1_000_000.0
 DETAIL_BYTES_MAX = 4000
+SECTION_CHARS_MAX = 1_000_000_000
+# PRKS opens no e-book with more (`MAX_SECTIONS` of `backend/media/epub.py`).
+SECTIONS_MAX = 2000
+PLACE_TEXT_MAX = 500
 # One Asset's Passages stay one bounded read.
 PASSAGES_PER_ASSET_MAX = 5000
 # A read lists the labels of a file's pages only up to this many characters.
@@ -28,6 +32,7 @@ LISTED_LABEL_CHARS_MAX = 1_000_000
 CAPTURE_DETAIL_KEYS: dict[str, tuple[str, ...]] = {
     "pdf_text": (),
     "transcription": (),
+    "reader_text": ("start", "end", "cfi", "chapter", "page_start", "page_end"),
 }
 CAPTURE_METHODS = tuple(CAPTURE_DETAIL_KEYS)
 # Named so that a client learns the method exists and is not served yet.
@@ -95,6 +100,19 @@ def pages(start: Any, end: Any, page_count: int) -> tuple[int, int]:
     return first, last
 
 
+def section(first: int, last: int, detail: dict[str, Any]) -> tuple[str, str]:
+    """The printed pages that a capture from an e-book names, "" for none.
+
+    Its page index is the number of a section, and one selection lies in one.
+    """
+    start, end = _whole(detail.get("start")), _whole(detail.get("end"))
+    if first != last or start is None or end is None or not 0 <= start < end <= SECTION_CHARS_MAX:
+        raise PassageError("invalid_capture_detail", "A text in an e-book has a first and a last character in one section.")
+    texts = [_text(detail.get(name, ""), field="capture_detail", max_len=PLACE_TEXT_MAX)
+             for name in ("cfi", "chapter", "page_start", "page_end")]
+    return texts[2], texts[3]
+
+
 def _rect(raw: Any) -> list[float]:
     if not isinstance(raw, list) or len(raw) != 4:
         raise PassageError("invalid_geometry", "A rectangle is four numbers.")
@@ -110,8 +128,14 @@ def _rect(raw: Any) -> list[float]:
     return out
 
 
-def geometry(raw: Any, first: int, last: int) -> list[dict[str, Any]]:
-    """The marked rectangles by page: ascending pages from ``first`` to ``last``, each with a rectangle."""
+def geometry(raw: Any, first: int, last: int, method: str = "pdf_text") -> list[dict[str, Any]]:
+    """The marked rectangles by page: ascending pages from ``first`` to ``last``, each with a rectangle.
+
+    The text of an e-book flows, so it has none."""
+    if method == "reader_text":
+        if raw != []:
+            raise PassageError("invalid_geometry", "A text in an e-book has no rectangles.")
+        return []
     if not isinstance(raw, list) or not raw:
         raise PassageError("invalid_geometry", "Geometry is a list of pages with rectangles.")
     out: list[dict[str, Any]] = []

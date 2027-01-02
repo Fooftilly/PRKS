@@ -536,9 +536,12 @@
         });
     }
 
-    /** Only a complete (non-Range) 200 PDF response may enter the whole-file PDF cache. */
+    /** The files that a device keeps whole for work without a connection. */
+    const KEPT_FILE_TYPES = ['application/pdf', 'application/epub+zip'];
+
+    /** Only a complete (non-Range) 200 answer with a PDF or an e-book may enter the whole-file cache. */
     function isWholeFilePdfResponse(request, response) {
-        if (!isCacheableStaticResponse(response) || mediaTypeOf(response) !== 'application/pdf') return false;
+        if (!isCacheableStaticResponse(response) || KEPT_FILE_TYPES.indexOf(mediaTypeOf(response)) === -1) return false;
         if (hasRangeHeader(request)) return false;
         if (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-range')) {
             return false;
@@ -877,6 +880,7 @@
          */
         async function servePartialFromCached(cachedResponse, rangeHeaderValue) {
             const blob = await cachedResponse.blob();
+            const type = mediaTypeOf(cachedResponse) || 'application/pdf';
             const total = blob.size;
             const answer = byteRangeAnswer(rangeHeaderValue, total);
             if (answer.status === 416) {
@@ -888,13 +892,13 @@
             if (answer.status === 200) {
                 return new Response(blob, {
                     status: 200,
-                    headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(total), 'Accept-Ranges': 'bytes' },
+                    headers: { 'Content-Type': type, 'Content-Length': String(total), 'Accept-Ranges': 'bytes' },
                 });
             }
             return new Response(blob.slice(answer.start, answer.end + 1), {
                 status: 206,
                 headers: {
-                    'Content-Type': 'application/pdf',
+                    'Content-Type': type,
                     'Content-Range': 'bytes ' + answer.start + '-' + answer.end + '/' + total,
                     'Content-Length': String(answer.end - answer.start + 1),
                     'Accept-Ranges': 'bytes',

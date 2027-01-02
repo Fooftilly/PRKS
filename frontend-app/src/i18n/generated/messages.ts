@@ -46,6 +46,7 @@ export interface MessageParams {
   'addSource.change': never
   'addSource.changeTitle': never
   'addSource.choose': never
+  'addSource.chosen.ebook': never
   'addSource.chosen.film': never
   'addSource.chosen.paper': never
   'addSource.chosen.pictures': { count: number }
@@ -118,6 +119,7 @@ export interface MessageParams {
   'addSource.item.why.notPublic': { site: string | number }
   'addSource.item.why.searchOnly': { site: string | number }
   'addSource.item.why.volume': { site: string | number }
+  'addSource.kind.ebook': never
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
   'addSource.kind.pictures': never
@@ -276,6 +278,54 @@ export interface MessageParams {
   'arguments.work.none': never
   'arguments.work.target': { name: string | number; verdict: string | number }
   'arguments.work.title': never
+  'book.back': never
+  'book.contents': never
+  'book.damaged': never
+  'book.download': never
+  'book.fixed': never
+  'book.flow': never
+  'book.font': never
+  'book.go': never
+  'book.goOn': never
+  'book.goOnTo': { name: string | number }
+  'book.goToPage': never
+  'book.highlights': never
+  'book.highlightsOffline': never
+  'book.hits': { count: number }
+  'book.keys': never
+  'book.larger': never
+  'book.look': never
+  'book.manyHits': { count: string | number }
+  'book.medium': never
+  'book.narrow': never
+  'book.next': never
+  'book.noContents': never
+  'book.noPage': never
+  'book.noPages': never
+  'book.noPart': never
+  'book.notSaved': never
+  'book.notSavedTitle': never
+  'book.offline': never
+  'book.opening': never
+  'book.pages': never
+  'book.part': { number: string | number }
+  'book.partDamaged': never
+  'book.passage': never
+  'book.previous': never
+  'book.project': never
+  'book.protected': never
+  'book.sans': never
+  'book.scroll': never
+  'book.search': never
+  'book.searching': never
+  'book.selection': never
+  'book.serif': never
+  'book.size': never
+  'book.smaller': never
+  'book.text': { title: string | number }
+  'book.toolbar': never
+  'book.wide': never
+  'book.width': never
   'bulk.addTags': never
   'bulk.addTo.added': { count: number; target: string | number }
   'bulk.addTo.addedSome': { added: string | number; held: string | number }
@@ -458,6 +508,7 @@ export interface MessageParams {
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
   'common.filterAll': never
+  'common.fromBook': never
   'common.fromPdf': never
   'common.kind.concept': never
   'common.kind.position': never
@@ -674,6 +725,7 @@ export interface MessageParams {
   'createForms.newFile.docType': never
   'createForms.newFile.docTypeDefault': never
   'createForms.newFile.doi': never
+  'createForms.newFile.doiInBook': { doi: string | number }
   'createForms.newFile.doiInPdf': { doi: string | number }
   'createForms.newFile.edition': never
   'createForms.newFile.editionPlaceholder': never
@@ -835,6 +887,8 @@ export interface MessageParams {
   'createForms.roleLink.selectFirst': never
   'createForms.roleLink.unavailableTitle': never
   'createForms.roleLink.updateFailed': never
+  'createForms.source.bookDamaged': never
+  'createForms.source.bookProtected': never
   'createForms.source.file': never
   'createForms.source.heading': never
   'createForms.source.pdf': never
@@ -1736,6 +1790,7 @@ export interface MessageParams {
   'moreFiles.deleteWith': { what: string | number }
   'moreFiles.download': never
   'moreFiles.highlights': { count: number }
+  'moreFiles.kind.ebook': never
   'moreFiles.kind.markdown': never
   'moreFiles.kind.other': never
   'moreFiles.kind.pdf': never
@@ -2003,6 +2058,10 @@ export interface MessageParams {
   'passages.blocked.deleting': never
   'passages.blocked.dependency': never
   'passages.blocked.invalid': never
+  'passages.bookHint': never
+  'passages.bookPage': { page: string | number }
+  'passages.bookPages': { first: string | number; last: string | number }
+  'passages.bookPart': { number: string | number }
   'passages.cancel': never
   'passages.capture.action': never
   'passages.capture.annotationUnsaved': never
@@ -2021,6 +2080,7 @@ export interface MessageParams {
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
   'passages.correcting': never
+  'passages.correctingBook': never
   'passages.corrects': never
   'passages.delete': never
   'passages.deleteDialog.confirm': never
@@ -2037,6 +2097,7 @@ export interface MessageParams {
   'passages.find': never
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
+  'passages.goToText': never
   'passages.hint': never
   'passages.less': never
   'passages.link.missing': never
@@ -2596,6 +2657,7 @@ export interface MessageParams {
   'places.gone': { place: string | number }
   'places.insert': { keys: string | number }
   'places.menu': never
+  'places.noBook': never
   'places.noFile': never
   'places.noPdf': never
   'places.noTime': never
@@ -2613,6 +2675,7 @@ export interface MessageParams {
   'places.titleFile': { title: string | number }
   'places.titlePage': { title: string | number }
   'places.titleRegion': { title: string | number }
+  'places.titleText': { title: string | number }
   'places.titleTime': { title: string | number }
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
@@ -2721,10 +2784,12 @@ export interface MessageParams {
   'processing.card.author': never
   'processing.card.authorTaken': { text: string | number }
   'processing.card.clearFolder': never
+  'processing.card.coverTab': never
   'processing.card.detailsTab': never
   'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.moreTypes': never
+  'processing.card.noCover': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
   'processing.card.pages': { count: number }
@@ -2860,8 +2925,10 @@ export interface MessageParams {
   'processing.row.open': never
   'processing.row.openWork': { work: string | number }
   'processing.row.protected': never
+  'processing.row.protectedBook': never
   'processing.row.scan': never
   'processing.row.unreadable': never
+  'processing.row.unreadableBook': never
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
@@ -3231,6 +3298,7 @@ export interface MessageParams {
   'search.match.abstract': never
   'search.match.alias': { alias: string | number; name: string | number }
   'search.match.archive': never
+  'search.match.book': never
   'search.match.copyPlace': never
   'search.match.doi': never
   'search.match.highlights': never
@@ -3905,6 +3973,7 @@ export interface MessageParams {
   'settings.storage.source.host': never
   'settings.storage.title': never
   'settings.storage.tryAgain': never
+  'settings.storage.use.ebook': never
   'settings.storage.use.failed': never
   'settings.storage.use.file': never
   'settings.storage.use.files': { count: number }
@@ -4882,6 +4951,9 @@ export interface MessageParams {
   'work.comments.title': never
   'work.comments.toNotes': never
   'work.comments.write': never
+  'work.delete.book': never
+  'work.delete.bookPassages': { count: number }
+  'work.delete.bookPassagesUnknown': never
   'work.delete.confirm': never
   'work.delete.drafts': never
   'work.delete.failed': never

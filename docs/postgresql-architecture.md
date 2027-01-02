@@ -1131,6 +1131,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   nothing, and an extraction that locks first commits its row before the
   delete or replace removes it. So a stale extraction never leaves a row
   behind.
+  The text of an e-book is read by the same job in a restricted child, with
+  one part for each section of its spine.
   The text of a sound file or a video is the text of its transcripts (`prks.transcripts`),
   in the same table under the hash of the file. Every change of a
   transcript queues `text.extract`, which locks the Asset row
@@ -2668,7 +2670,9 @@ the `processing-items` operations of `docs/api/openapi.json`.
    in a restricted child (`backend/pdf/pdf_facts.py`), stores them on the
    item, and gives them to the empty fields of a draft at revision 0. It
    never changes a draft that somebody edited, and a file it cannot read
-   only gets the state `protected` or `unreadable`.
+   only gets the state `protected` or `unreadable`. For an EPUB the job reads
+   the title, authors, year, DOI, ISBN and publisher from its package
+   (`backend/media/epub.py`), and `protected` means the shop's DRM.
 5. Respond `201` (or `200` for an existing item) with the item and any
    **duplicate warning**: other `ready` items or Assets of this Library with
    the same `sha256`, at most ten of each with a flag when there are more,

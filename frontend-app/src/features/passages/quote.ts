@@ -1,6 +1,6 @@
 /** The form in which a Passage or a highlight goes into a note: the text, then a link to its place. */
 import { t } from '../../i18n'
-import { excerpt } from './model'
+import { chapterOf, excerpt, type PassagePlaceNames } from './model'
 
 interface Author {
   role_type?: unknown
@@ -17,12 +17,7 @@ export interface CitedWork {
   roles?: unknown
 }
 
-export interface CitedPages {
-  page_index_start: number
-  page_index_end: number
-  page_label_start?: string
-  page_label_end?: string
-}
+export type CitedPages = PassagePlaceNames
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
@@ -52,6 +47,12 @@ function authorsOf(work: CitedWork): string[] {
 }
 
 function pagesOf(place: CitedPages): string {
+  const chapter = chapterOf(place)
+  if (chapter !== null) {
+    const { page_label_start: from, page_label_end: to } = place
+    if (!from) return excerpt(chapter, 60)
+    return !to || from === to ? t('passages.saved.page', { page: from }) : t('passages.saved.pages', { first: from, last: to })
+  }
   const first = place.page_label_start || String(place.page_index_start + 1)
   const last = place.page_label_end || String(place.page_index_end + 1)
   return place.page_index_start === place.page_index_end
@@ -61,12 +62,16 @@ function pagesOf(place: CitedPages): string {
 
 const SOURCE_PAGES_MAX = 100
 
-/** The pages as a source of an Argument keeps them: "4" or "4–6". */
+/** The pages as a source of an Argument keeps them: "4" or "4–6". Empty for an e-book that names no printed pages. */
 export function sourcePages(place: CitedPages): string {
-  const range = (first: string, last: string) => (place.page_index_start === place.page_index_end ? first : `${first}–${last}`)
+  const { page_label_start: from, page_label_end: to } = place
+  const book = chapterOf(place) !== null
+  if (book && !from) return ''
+  const one = book ? !to || from === to : place.page_index_start === place.page_index_end
+  const range = (first: string, last: string) => (one ? first : `${first}–${last}`)
   const [first, last] = [String(place.page_index_start + 1), String(place.page_index_end + 1)]
-  const labels = range(place.page_label_start || first, place.page_label_end || last)
-  return Array.from(labels).length > SOURCE_PAGES_MAX ? range(first, last) : labels
+  const labels = range(from || first, to || last)
+  return Array.from(labels).length > SOURCE_PAGES_MAX ? (book ? '' : range(first, last)) : labels
 }
 
 /** "Chalmers 1995, p. 4". A file without an author gives its title. */

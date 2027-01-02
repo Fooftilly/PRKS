@@ -949,6 +949,7 @@ function prksWikiLinkTarget(target, works, persons, notes) {
 function prksPlaceHint(kind, title) {
     if (kind === 'time') return prksI18n.t('places.titleTime', { title });
     if (kind === 'file') return prksI18n.t('places.titleFile', { title });
+    if (kind === 'text') return prksI18n.t('places.titleText', { title });
     return kind === 'region' ? prksI18n.t('places.titleRegion', { title }) : prksI18n.t('places.titlePage', { title });
 }
 
@@ -1754,7 +1755,9 @@ function prksMoreFilesDeleted(work) {
 function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     const t = prksI18n.t;
     let what = t('work.delete.other');
-    if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
+    if (prksInferWorkSourceKind(work) === 'ebook') {
+        what = passages ? t('work.delete.bookPassages', { count: passages }) : t(passages == null ? 'work.delete.bookPassagesUnknown' : 'work.delete.book');
+    } else if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
     else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
     return [what, prksMoreFilesDeleted(work), mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }

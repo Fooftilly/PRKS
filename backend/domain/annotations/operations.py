@@ -44,7 +44,7 @@ Result = tuple[int, dict[str, Any]]
 
 def _locked(scope: LibraryScope, work_id: str, payload: dict[str, Any], result: dict[str, Any]) -> Target | Result:
     """The file on which the user drew: another client can make a different file the main one before this arrives."""
-    target = store.lock_target(scope, work_id, payload.get("asset_id"))
+    target = store.lock_target(scope, work_id, payload.get("asset_id"), books=True)
     if target is None or target.asset_id is None:
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result

@@ -38,7 +38,7 @@ On/off settings take `1`, `true`, `yes` or `on` for true and `0`, `false`, `no` 
 | `PRKS_LOG_FILE` | Override path for the rotating error log. Default `$PRKS_STORAGE/prks-errors.log`. |
 | `PRKS_PERF_SLOW_MS` | API request duration in milliseconds counted as slow. Default `250`. From 10 to 60000. Does not timeout requests. |
 | `PRKS_PERF_LOG_SLOW` | When true, emit a privacy-safe `slow_request` INFO log for slow API requests. Default off. |
-| `PRKS_MAX_PDF_BYTES`, `PRKS_MAX_SOUND_BYTES`, `PRKS_MAX_VIDEO_BYTES`, `PRKS_MAX_PICTURE_BYTES`, `PRKS_MAX_OTHER_FILE_BYTES` | Largest PDF, sound file, video, picture and other file of a source that one upload may bring, in bytes. Default 2 GiB each. |
+| `PRKS_MAX_PDF_BYTES`, `PRKS_MAX_SOUND_BYTES`, `PRKS_MAX_VIDEO_BYTES`, `PRKS_MAX_PICTURE_BYTES`, `PRKS_MAX_EBOOK_BYTES`, `PRKS_MAX_OTHER_FILE_BYTES` | Largest PDF, sound file, video, picture, e-book and other file of a source that one upload may bring, in bytes. Default 2 GiB each. |
 | `PRKS_BACKUP_MAX_UPLOAD_BYTES` | Maximum size of an uploaded `.prks-backup` restore archive. A whole number of bytes, at least 1. Default 64 GiB. A valid `Content-Length` is required. |
 | `PRKS_CONFIG_FILE` | Override path of the bootstrap configuration file (default: `~/.config/prks/config.json` on Linux, `~/Library/Application Support/PRKS/config.json` on macOS, `%LOCALAPPDATA%\PRKS\config.json` on Windows). Ignored in testing mode. |
 | `PRKS_TRUSTED_HOSTS` | Extra `Host` header names the server accepts, comma-separated, beyond `localhost`, IP literals and the bind host. Hostnames only: no port, scheme, path or wildcard. An invalid entry stops startup. |

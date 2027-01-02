@@ -82,8 +82,8 @@ function about(item: ProcessingItem): string {
   if (title) return title
   const pdf = item.pdf
   if (!pdf) return ''
-  if (pdf.state === 'protected') return t('processing.row.protected')
-  if (pdf.state === 'unreadable') return t('processing.row.unreadable')
+  if (pdf.state === 'protected') return t(item.media_format === 'epub' ? 'processing.row.protectedBook' : 'processing.row.protected')
+  if (pdf.state === 'unreadable') return t(item.media_format === 'epub' ? 'processing.row.unreadableBook' : 'processing.row.unreadable')
   return pdf.title || pdf.first_line || (pdf.has_text ? '' : t('processing.row.scan'))
 }
 
