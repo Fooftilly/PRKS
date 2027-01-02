@@ -107,8 +107,11 @@ export interface NoteSuggestions {
   list: NoteSuggestion[]
 }
 
+/** Live shows the note formatted while it is written, Source with all marks. */
+export type NoteMode = 'live' | 'source' | 'preview'
+
 export type BuiltInTool = 'bold' | 'italic' | 'heading' | 'quote' | 'unordered-list' | 'ordered-list' | 'link' | 'image'
-  | 'preview' | 'side-by-side' | 'fullscreen'
+  | NoteMode | 'side-by-side' | 'fullscreen'
 
 export interface NoteTool {
   name: string
@@ -128,8 +131,8 @@ export interface NoteEditorOptions {
   keys?: Readonly<Record<string, (editor: NoteEditor) => void>>
   /** The safe HTML of a note. */
   previewHtml(text: string): string
-  /** Fills a preview with the HTML of a note. */
-  showPreview(preview: HTMLElement, text: string): void
+  /** Fills a preview with such HTML. */
+  showPreview(preview: HTMLElement, html: string): void
   suggest?(text: NoteText): NoteSuggestions | null
 }
 
@@ -144,6 +147,10 @@ export interface NoteEditor {
   value(): string
   value(text: string): void
   previewHtml(text: string): string
+  mode(): NoteMode
+  setMode(mode: NoteMode): void
+  /** Draws the names of links again. */
+  refreshNames(): void
   isPreviewActive(): boolean
   togglePreview(): void
   isSideBySideActive(): boolean

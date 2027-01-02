@@ -465,7 +465,7 @@ async function busyNoteHarness(tabId, options) {
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     };
     let editorText = 'A';
-    /* Like initEasyMDE's resource: state derives from the session; a case may pin a field. */
+    /* Like prksStartNotesEditor's resource: state derives from the session; a case may pin a field. */
     const pinned = {};
     const derived = name => (name in pinned ? pinned[name]
         : globalThis.prksNoteSave.noteSaveView(ctx.ui.workResearchNoteSession)[name]);
@@ -543,7 +543,7 @@ async function busyNoteHarness(tabId, options) {
         saves: () => saveCalls,
         type(text) {
             editorText = text;
-            /* initEasyMDE's change handler: mark, then (re)arm the debounce. */
+            /* prksStartNotesEditor's change handler: mark, then (re)arm the debounce. */
             globalThis.prksWorkNotesMarkEdit(notes, 'W-1', text, ctx);
             globalThis.prksScheduleWorkResearchNotesSave(ctx, 'W-1');
         },
