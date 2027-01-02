@@ -9163,7 +9163,22 @@ class PdfMarkupJoinTests(_BrowserE2E):
         return self._marks(page)
 
     def _wait_saved(self, page, work_id):
-        """The reader takes no change while PRKS writes the file."""
+        """The reader takes no change while PRKS writes the file.
+
+        Until the page records a new mark, the queue is empty and the file is not behind.
+        """
+        wait_for_async(
+            page,
+            """(workId) => fetch('/api/works/' + workId + '/annotations-snapshot', { cache: 'no-store' })
+                .then(r => r.json()).then(body => {
+                    const shown = %s.getAnnotations().map(({ raw }) => String(raw.id)).sort();
+                    return JSON.stringify((body.items || []).map(item => String(item.id)).sort()) === JSON.stringify(shown);
+                })"""
+            % _FOCUSED_VIEWER,
+            arg=work_id,
+            timeout=30000,
+            message="the server never held the marks that the reader shows",
+        )
         _wait_pdf_annotation_ops_drained(page, work_id)
         _wait_pdf_materialized(page, work_id)
         _wait_pdf_annotation_durable(page)
