@@ -150,6 +150,26 @@ class BookTests(unittest.TestCase):
         expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport(timeout=1000)
         self.assertEqual(self.foreign, [])
 
+    def test_the_words_that_were_opened_stay_in_view_through_every_size_of_the_window(self):
+        from playwright.sync_api import expect
+
+        page = self.open()
+        self.add(epub_files.book(), "The Marmalade Letters")
+        page.locator("[data-book-look]").click()
+        page.get_by_role("radio", name="Pages").check()
+        page.keyboard.press("Escape")
+        for number in (4, 9, 14, 19):
+            page.locator("[data-book-search]").click()
+            words = f"Mountain, paragraph {number}."
+            page.get_by_role("searchbox").fill(words)
+            page.locator("[data-book-hit]", has_text=words).click()
+            for width in (1100, 900, 390, 1400):
+                page.set_viewport_size({"width": width, "height": 900})
+                # The event of a move comes one frame later.
+                page.evaluate("() => new Promise(done => { let left = 4; const next = () => (left -= 1) ? requestAnimationFrame(next) : done(); next() })")
+                with self.subTest(number=number, width=width):
+                    expect(self.text.get_by_text(words)).to_be_in_viewport(timeout=3000)
+
     def test_the_end_of_a_section_is_its_last_screen_and_the_styles_know_the_body(self):
         from playwright.sync_api import expect
 
