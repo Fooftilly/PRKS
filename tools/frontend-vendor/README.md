@@ -1,4 +1,4 @@
-# Ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI, barcode-detector).
+# Ordinary frontend vendor pins (DOMPurify, Lucide, citeproc-js, idb, Swagger UI, barcode-detector).
 
 Not used at PRKS application runtime. `python scripts/build_frontend.py` runs this island's build in a checkout, in CI and in the Docker builder stage. Its output in `frontend/vendor/` is not in Git. The runtime image has no Node or npm.
 

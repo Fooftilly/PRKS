@@ -11,7 +11,7 @@
  * reconciles that tree into DOM: one stable tile host per visible leaf (keyed by
  * `data-prks-tab-id`) and one `.prks-workspace-split` container per internal split
  * node (keyed by `data-prks-split-id`), reusing/reparenting existing nodes rather
- * than destroying and recreating them so TabContexts/PDF/EasyMDE runtimes never
+ * than destroying and recreating them so TabContexts/PDF/editor runtimes never
  * remount because of an unrelated tree mutation.
  */
 (function (root) {
