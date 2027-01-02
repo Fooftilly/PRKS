@@ -348,7 +348,7 @@ class PictureTests(unittest.TestCase):
 
         page.locator("[data-tour-insert]").click()
         page.locator(".editor-toolbar .preview").click()
-        link = page.locator(".work-notes-pane .prks-place--tour", has_text="Two lists")
+        link = page.locator(".work-notes-pane .editor-preview .prks-place--tour", has_text="Two lists")
         self.assertEqual(link.get_attribute("data-prks-place"), f"tour={row['id']}")
         link.click()
         self.shows("red")
