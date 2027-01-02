@@ -873,7 +873,7 @@ Tab and Shift+Tab leave the editor and never change the note. **One level deeper
 - **Preview** is for reading. Ctrl/Cmd+P opens it and goes back to the mode before it.
 - The device keeps the chosen mode for the next note. A device that kept Preview opens an empty note in Live, because it is opened to write. Find in note leaves Preview for a moment and does not change the choice.
 - A mode MUST NOT change the note, its save state or Undo. Copied text is always Markdown.
-- A click on a link in Live opens it, as in Preview, with the same card. To change the link, go to it with the arrow keys or click beside it. A box ticks its task. Neither is a stop for Tab, which leaves the editor; the keyboard opens links in Preview.
+- A click on a link in Live opens it, as in Preview, with the same card. To change the link, go to it with the arrow keys or click beside it. A click on a formula shows how it is written. A box ticks its task. Neither is a stop for Tab, which leaves the editor; the keyboard opens links in Preview.
 - Pictures and formulas in a line show as in Preview. Tables, footnotes, formulas over several lines and links by reference stay as they are written.
 - Live takes sizes, colors and signs from the preview, so a change of the mode changes the spaces between the blocks only.
 

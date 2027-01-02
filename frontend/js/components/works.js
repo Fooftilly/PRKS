@@ -2199,7 +2199,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             [levelKey + 'ArrowUp']: (own) => own.changeHeading(-1),
         },
         previewHtml: (text) => prksRenderResearchNotes(ctx, work, text),
-        showPreview: (preview, text) => prksPaintNotePreview(preview, prksRenderResearchNotes(ctx, work, text)),
+        showPreview: prksPaintNotePreview,
         suggest: prksNoteSuggestions,
     });
     editor.codemirror.__prksOwnerCtx = ctx;

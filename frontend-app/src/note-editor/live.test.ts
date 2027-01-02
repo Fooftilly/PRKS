@@ -13,7 +13,7 @@ afterEach(() => {
 function start(text: string, options: Partial<NoteEditorOptions> = {}): NoteEditor {
   editor = openNoteEditor(text, {
     tools: ['live', 'source', 'preview', 'side-by-side', 'fullscreen'],
-    showPreview: (place, markdown) => { place.innerHTML = '<p></p>\n'; place.firstElementChild!.textContent = `«${markdown}»` },
+    showPreview: (place, shown) => { place.innerHTML = '<p></p>\n'; place.firstElementChild!.textContent = `«${shown}»` },
     ...options,
   })
   return editor
@@ -86,9 +86,9 @@ describe('Live', () => {
     expect(document.querySelectorAll('[class*="note-live__heading-"]')).toHaveLength(2)
   })
 
-  it('draws a piece again only when what it names can have changed', async () => {
-    let round = 0
-    start('words\n\n[[x]]', { showPreview: (place) => { place.textContent = String(round += 1) } })
+  it('draws a piece again only when it shows something else', async () => {
+    let name = 'Moon'
+    start('words\n\n[[x]]', { previewHtml: () => name })
     const piece = () => document.querySelector('.note-live__piece')!
     const first = piece()
     caret(0, 2)
@@ -96,6 +96,9 @@ describe('Live', () => {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
     await new Promise((done) => { setTimeout(done, 5) })
     expect(piece()).toBe(first)
+    editor.refreshNames()
+    expect(piece()).toBe(first)
+    name = 'Mond'
     const view = EditorView.findFromDOM(content())!
     Object.defineProperty(view, 'composing', { value: true, configurable: true })
     editor.refreshNames()
@@ -209,7 +212,7 @@ describe('Live', () => {
 
   it('draws the names of links again when they are known', () => {
     let name = 'id'
-    start('see [[x]]', { showPreview: (place) => { place.textContent = name } })
+    start('see [[x]]', { previewHtml: () => name, showPreview: (place, shown) => { place.textContent = shown } })
     name = 'Kelp'
     editor.refreshNames()
     expect(lines()).toEqual(['see Kelp'])

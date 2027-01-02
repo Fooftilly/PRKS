@@ -2,9 +2,10 @@ import { syntaxTree } from '@codemirror/language'
 import { StateEffect, type EditorState, type Extension, type Line, type Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { longFormulasOf, type SyntaxNode } from './syntax'
+import type { NoteEditorOptions } from './types'
 
-/** Shows a piece of Markdown in `place` as the preview does. */
-export type ShowPiece = (place: HTMLElement, markdown: string) => void
+/** Shows a piece of Markdown as the preview does. */
+export type ShowPiece = Pick<NoteEditorOptions, 'previewHtml' | 'showPreview'>
 export interface Span { readonly from: number; readonly to: number }
 
 const DEEPEST = 6
@@ -17,18 +18,25 @@ export function refreshLive(view: EditorView): void {
 }
 
 class Piece extends WidgetType {
-  constructor(readonly markdown: string, readonly round: number, readonly show: ShowPiece) {
+  constructor(readonly html: string, readonly isFormula: boolean, readonly show: ShowPiece['showPreview']) {
     super()
   }
 
   override eq(other: Piece): boolean {
-    return other.markdown === this.markdown && other.round === this.round
+    return other.html === this.html && other.isFormula === this.isFormula
+  }
+
+  /** A link and a picture have an action of their own. A formula takes the caret, but not from its scroll bar. */
+  override ignoreEvent(event: Event): boolean {
+    if (!this.isFormula) return true
+    const { target } = event
+    return event instanceof MouseEvent && target instanceof HTMLElement && target.clientHeight > 0 && event.offsetY > target.clientHeight
   }
 
   override toDOM(view: EditorView): HTMLElement {
     const place = document.createElement('span')
     place.className = 'note-live__piece'
-    this.show(place, this.markdown)
+    this.show(place, this.html)
     const paragraph = place.firstElementChild
     if (paragraph?.tagName === 'P' && !paragraph.nextElementSibling) place.replaceChildren(...paragraph.childNodes)
     // Tab leaves the editor.
@@ -115,7 +123,7 @@ class Drawing {
 
   constructor(
     private readonly state: EditorState, private readonly touched: readonly Span[],
-    private readonly round: number, private readonly show: ShowPiece,
+    private readonly htmlOf: (markdown: string) => string, private readonly show: ShowPiece['showPreview'],
   ) {
     this.formulas = longFormulasOf(state)
   }
@@ -218,7 +226,8 @@ class Drawing {
     // A link by reference needs the rest of the note.
     if ((name === 'Link' || name === 'Image') && !node.getChild('URL')) return true
     if (to > line.to || this.isTouched(from, to)) return false
-    this.ranges.push(Decoration.replace({ widget: new Piece(this.state.sliceDoc(from, to), this.round, this.show) }).range(from, to))
+    const widget = new Piece(this.htmlOf(this.state.sliceDoc(from, to)), name === 'Formula', this.show)
+    this.ranges.push(Decoration.replace({ widget }).range(from, to))
     return false
   }
 
@@ -289,7 +298,8 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
     /** The text must not move under the pointer. */
     private held = false
     private late = false
-    private round = 0
+    /** What each piece of Markdown shows, until a name can have changed. */
+    private readonly pieces = new Map<string, string>()
 
     constructor(private readonly view: EditorView) {
       this.touched = this.places()
@@ -321,8 +331,14 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
       return [...caret, ...shown(state)]
     }
 
+    private readonly htmlOf = (markdown: string): string => {
+      const html = this.pieces.get(markdown) ?? show.previewHtml(markdown)
+      this.pieces.set(markdown, html)
+      return html
+    }
+
     private drawn(): DecorationSet {
-      const drawing = new Drawing(this.view.state, this.touched, this.round, show)
+      const drawing = new Drawing(this.view.state, this.touched, this.htmlOf, show.showPreview)
       for (const within of this.view.visibleRanges) {
         syntaxTree(this.view.state).iterate({ ...within, enter: ({ node }) => drawing.draw(node, within) })
       }
@@ -330,7 +346,7 @@ export function liveText(show: ShowPiece, shown: (state: EditorState) => readonl
     }
 
     update(update: ViewUpdate): void {
-      if (update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refresh)))) this.round += 1
+      if (update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refresh)))) this.pieces.clear()
       // An input method loses its word when the text around it is drawn again.
       if (this.view.composing) {
         this.decorations = this.decorations.map(update.changes)

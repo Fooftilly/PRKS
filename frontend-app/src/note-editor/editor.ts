@@ -127,7 +127,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
   let fullScreen = false
   let writes: 'live' | 'source' = 'live'
 
-  const showPreview = (place: HTMLElement) => options.showPreview(place, text.getValue())
+  const showPreview = (place: HTMLElement) => options.showPreview(place, options.previewHtml(text.getValue()))
   const active = (tool: BuiltInTool, on: boolean) => toolbar.querySelector(`button.${tool}`)?.classList.toggle('active', on)
   const previewing = () => preview.classList.contains('editor-preview-active')
   const besideText = () => side.classList.contains('editor-preview-active-side')
@@ -177,7 +177,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       if (previewing() !== (mode === 'preview')) editor.togglePreview()
       if (mode === 'preview' || mode === writes) return
       writes = mode
-      text.setLive(writes === 'live' ? options.showPreview : null)
+      text.setLive(writes === 'live' ? options : null)
       showMode()
     },
     refreshNames() {
@@ -286,7 +286,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       active(format, formats.has(format))
     }
   }
-  text.setLive(options.showPreview)
+  text.setLive(options)
   const saved = savedMode()
   // An empty note is opened to write in it.
   if (saved !== 'preview' || text.getValue().trim()) editor.setMode(saved)

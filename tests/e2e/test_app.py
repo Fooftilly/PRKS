@@ -5535,7 +5535,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.set_viewport_size(viewport)
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-content").tap(position={"x": 2, "y": 2})
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-content").tap(position={"x": 40, "y": 2})
         page.evaluate("""height => {
             const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));

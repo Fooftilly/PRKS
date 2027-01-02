@@ -131,8 +131,8 @@ export interface NoteEditorOptions {
   keys?: Readonly<Record<string, (editor: NoteEditor) => void>>
   /** The safe HTML of a note. */
   previewHtml(text: string): string
-  /** Fills a preview with the HTML of a note. */
-  showPreview(preview: HTMLElement, text: string): void
+  /** Fills a preview with such HTML. */
+  showPreview(preview: HTMLElement, html: string): void
   suggest?(text: NoteText): NoteSuggestions | null
 }
 

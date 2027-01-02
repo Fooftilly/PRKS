@@ -328,6 +328,21 @@ class NoteMarkdownTests(unittest.TestCase):
         page.keyboard.type("s")
         self.assertEqual(page.evaluate(VALUE), "The **moons** pulls the sea")
 
+    def test_a_click_on_a_formula_in_live_shows_how_it_is_written(self):
+        wide = "$$" + " + ".join(f"x_{{{n}}}" for n in range(60)) + "$$"
+        _server, page = self.start(f"first\n\n$$x^2$$\n\nin $a+b$ line\n\n{wide}\n\nend")
+        pieces = page.locator(".note-live__piece")
+        page.locator(".note-live__piece .katex").nth(2).wait_for()
+        self.assertEqual(pieces.count(), 3)
+        lines = page.locator(".cm-line")
+        for at, line, written in ((0, 2, "$$x^2$$"), (1, 4, "in $a+b$ line"), (2, 6, wide)):
+            with self.subTest(line=line):
+                lines.first.click()
+                page.wait_for_function("() => document.querySelectorAll('.note-live__piece').length === 3")
+                pieces.nth(at).click()
+                page.wait_for_function("([at, text]) => document.querySelectorAll('.cm-line')[at].innerText === text", arg=[line, written])
+                self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getCursor().line"), line)
+
     def test_live_opens_a_link_ticks_a_task_and_keeps_the_chosen_mode(self):
         server, page = self.start(TASKS)
         link = "[[work:%s|The other file]]" % server.ids["work_b"]
