@@ -65,7 +65,7 @@ class _WorkNotesPage(_PageBase):
         o._wait_sw_active(page)
         o._open_work_from_home(page, WORK_A_TITLE)
         o._wait_entity_cached(page, 'work', server.ids['work_a'])
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         return server, page, context
 
     def pending(self, page, operation, count):
@@ -173,17 +173,17 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
                          original)
 
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
         status = page.locator('[data-prks-role="editor-status"]')
         status.filter(has_text='Offline').wait_for(timeout=9000)
 
-        offline_editor = page.locator('.CodeMirror').element_handle()
+        offline_editor = page.locator('.cm-editor').element_handle()
         self.reconnect(page, context)
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
         # The page draws again after the sync: the new editor must say it too.
         page.wait_for_function(
-            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
+            "(old) => !old.isConnected && !!document.querySelector('.cm-editor')", arg=offline_editor)
         self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
         status.filter(has_text='All changes saved').wait_for(timeout=9000)
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
@@ -213,13 +213,13 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.offline(page, context)
         page.evaluate("() => prksCreatePersonDurably({first_name: 'Hannah', last_name: 'Arendt'})")
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(offered, arg=PERSON_LAST)
         page.wait_for_function(offered, arg='Arendt')
 
     def test_the_palette_shortcut_in_the_editor_leaves_the_note_alone(self):
         _server, page, _context = self.start()
-        page.locator('.CodeMirror').click()
+        page.locator('.cm-editor').click()
         page.keyboard.press('Control+Home')
         before = self.editor_text(page)
         page.keyboard.press('Control+k')
@@ -247,7 +247,7 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.pending(page, 'SET_WORK_PRIVATE_NOTE', 1)
 
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.locator(selector).wait_for()
         page.wait_for_function(
             """([sel, text]) => (document.querySelector(sel) || {}).value === text""",
@@ -319,7 +319,7 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'], 'Body A then B')
 
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assertEqual(self.editor_text(page), 'Body A then B')
 
     def hold_answers(self, page, path):
@@ -471,7 +471,7 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.reconnect(page, context)
         self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
         o._open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assertEqual(self.editor_text(page), 'This device wrote B')
         self.set_notes(page, 'This device wrote B, then more')
 
@@ -510,7 +510,7 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
             timeout=10000)
         # A same-Work remount must not bring the discarded text back.
         o._open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assertEqual(self.editor_text(page), 'Other device wrote C')
 
         self.set_notes(page, 'Other device wrote C, then this device')
@@ -780,11 +780,11 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         link.wait_for()
         link.click()
         page.wait_for_function("id => location.hash === '#/works/' + id", arg=server.ids['work_a'])
-        hit = page.locator('.CodeMirror .notes-find-hit')
+        hit = page.locator('.cm-editor .notes-find-hit')
         hit.first.wait_for()
         self.assertEqual(''.join(hit.all_inner_texts()), f'[[{WORK_B_TITLE.lower()}|the reply]]')
         self.assertTrue(hit.first.evaluate("""node => {
-            const box = node.getBoundingClientRect(), view = node.closest('.CodeMirror').getBoundingClientRect();
+            const box = node.getBoundingClientRect(), view = node.closest('.cm-editor').getBoundingClientRect();
             return box.top >= view.top && box.bottom <= view.bottom;
         }"""))
         self.reconnect(page, context)
@@ -801,7 +801,7 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         for tab, text in zip(tabs, (f'[[person:{server.ids["person"]}]]', f'[[person:{server.ids["person"]}|Again]]')):
             page.evaluate("tab => { prksWorkspaceActivateTab(tab); }", tab)
             page.wait_for_function(
-                "text => [...document.querySelectorAll('.CodeMirror')].some(cm => cm.checkVisibility()"
+                "text => [...document.querySelectorAll('.cm-editor')].some(cm => cm.checkVisibility()"
                 " && [...cm.querySelectorAll('.notes-find-hit')].map(hit => hit.textContent).join('') === text)", arg=text)
 
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
@@ -829,7 +829,7 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         page.route('**/api/works/*/page-labels', lambda route: held.append(route))
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
         _wait_pdf_viewer(page)
-        page.locator('.CodeMirror').wait_for()
+        page.locator('.cm-editor').wait_for()
         self.set_notes(page, '')
         chapters = page.locator(self.START).locator('button', has_text='Chapter by chapter')
         chapters.wait_for()
@@ -851,14 +851,14 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         server, page, _context = self.start(seed_fn=seed_page_labels_library)
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
         _wait_pdf_viewer(page)
-        page.locator('.CodeMirror').wait_for()
+        page.locator('.cm-editor').wait_for()
         self.set_notes(page, '')
         start = page.locator(self.START)
         chapters = start.locator('button', has_text='Chapter by chapter')
         chapters.wait_for()
 
         # The keyboard: from the text to the first template, then Enter.
-        page.locator('.CodeMirror').click(position={'x': 20, 'y': 10})
+        page.locator('.cm-editor').click(position={'x': 20, 'y': 10})
         page.keyboard.type('x')
         start.wait_for(state='detached')
         page.keyboard.press('Backspace')
@@ -881,7 +881,7 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
             "() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 5")
 
         page.locator('.editor-toolbar .preview').click()
-        page.locator('.CodeMirror textarea').focus()
+        page.locator('.cm-content').focus()
         page.evaluate("""text => {
             const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             while (cm.getValue() && cm.getValue() !== text) cm.undo();
@@ -923,16 +923,16 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
 
         self.offline(page, context)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.open_menu(page)
         self.assertEqual(menu.locator('li').all_inner_texts(), ['Old letters'])
         menu.locator('li button').click()
         self.assertEqual(self.editor_text(page).count(WORK_A_TITLE), 1)
-        offline_editor = page.locator('.CodeMirror').element_handle()
+        offline_editor = page.locator('.cm-editor').element_handle()
         self.reconnect(page, context)
         # The page draws again, and an open menu goes with the old editor.
         page.wait_for_function(
-            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
+            "(old) => !old.isConnected && !!document.querySelector('.cm-editor')", arg=offline_editor)
 
         self.open_menu(page)
         menu.get_by_role('button', name='My templates').click()
@@ -967,7 +967,7 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
     def other_window(self, page, context):
         other = context.new_page()
         other.goto(page.url, wait_until='domcontentloaded')
-        other.wait_for_selector('.CodeMirror')
+        other.wait_for_selector('.cm-editor')
         other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         other.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
         return other
@@ -998,8 +998,7 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         self.shows(page, own)
         view = """() => {
             const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
-            const top = cm.getScrollInfo().top;
-            return [cm.getLine(cm.lineAtHeight(top, 'local')), cm.getLine(cm.getCursor().line), cm.getCursor().ch];
+            return [cm.getLine(cm.topLine().line), cm.getLine(cm.getCursor().line), cm.getCursor().ch];
         }"""
         before = other.evaluate(view)
 
@@ -1112,7 +1111,7 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         server, page, _context = self.start()
         work = server.ids['work_a']
         page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
-        page.locator('.CodeMirror').click()
+        page.locator('.cm-editor').click()
         page.keyboard.type('Mine. ')
         page.locator(self.STATUS, has_text='Drafting').wait_for()
         typed = self.editor_text(page)
@@ -1156,7 +1155,7 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
                 self.assertEqual(page.get_by_role('dialog').count(), 0)
 
                 page.evaluate('() => releaseNotes()')
-                page.locator('.CodeMirror-focused').wait_for()
+                page.locator('.cm-focused').wait_for()
                 self.assertEqual(page.locator(self.PANE).bounding_box(), place)
                 self.assertEqual(self.editor_text(page), 'Related notes.')
                 page.keyboard.press('Control+Home')
@@ -1170,8 +1169,8 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
         page.set_viewport_size({'width': 1440, 'height': 900})
         page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '0')", server.ids['work_b'])
         page.evaluate("""() => {
-            const real = window.initEasyMDE;
-            window.initEasyMDE = () => { window.initEasyMDE = real; throw new Error('no editor'); };
+            const real = window.prksStartNotesEditor;
+            window.prksStartNotesEditor = () => { window.prksStartNotesEditor = real; throw new Error('no editor'); };
         }""")
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
         page.locator('[data-prks-role="work-notes-readonly"]').wait_for()
@@ -1190,7 +1189,7 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
     def test_a_note_opened_while_collapsed_shows_its_text_when_it_expands(self):
         server, page, context = self.start()
         work = server.ids['work_a']
-        shown = """text => [...document.querySelectorAll('.work-notes-pane .CodeMirror-line')]
+        shown = """text => [...document.querySelectorAll('.work-notes-pane .cm-line')]
             .some(line => line.textContent.includes(text) && line.getBoundingClientRect().height > 0)"""
         for width, online in ((1440, True), (885, False)):
             with self.subTest(width=width, online=online):
@@ -1201,7 +1200,7 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
                     self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
                 page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '1')", work)
                 page.reload(wait_until='domcontentloaded')
-                page.locator('.work-workspace--notes-collapsed .CodeMirror').wait_for(state='attached')
+                page.locator('.work-workspace--notes-collapsed .cm-editor').wait_for(state='attached')
                 page.get_by_role('button', name='Expand file notes', exact=False).click()
                 text = 'Initial research notes.' if online else 'The cobalt lantern.'
                 page.wait_for_function(shown, arg=text)
@@ -1285,7 +1284,7 @@ class _RecoveryPage(_WorkNotesPage):
         return server, page, context
 
     def type_marker(self, page, marker):
-        page.locator('.CodeMirror').click()
+        page.locator('.cm-editor').click()
         page.keyboard.press('Control+End')
         page.keyboard.type(marker)
         page.locator('[data-prks-role="editor-status"]', has_text='Drafting').wait_for()
@@ -1312,7 +1311,7 @@ class _RecoveryPage(_WorkNotesPage):
         # prks-allow-wait-for-timeout: the contract is "reload within N ms of the last keystroke"
         page.wait_for_timeout(ms)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
 
     def wait_server_text(self, page, work, text):
         wait_for_async(
@@ -1448,7 +1447,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.wait_recorded(page, work, ' Mine')
         self.other_device_writes_research(server, work, 'Another device wrote this.')
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(
             "() => !!prksGetFocusedTabContext().ui.researchNotesRecovery")
         notice = self.recovery_notice(page)
@@ -1473,7 +1472,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
         other = context.new_page()
         other.goto(page.url, wait_until='domcontentloaded')
-        other.wait_for_selector('.CodeMirror')
+        other.wait_for_selector('.cm-editor')
         other.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         self.assertEqual(self.editor_text(other), 'This device wrote B')
@@ -1497,7 +1496,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
             }
         }""", work)
         other.reload(wait_until='domcontentloaded')
-        other.wait_for_selector('.CodeMirror')
+        other.wait_for_selector('.cm-editor')
         other.wait_for_function("() => !!prksGetFocusedTabContext().ui.researchNotesRecovery")
         notice = self.recovery_notice(other)
         self.assertEqual([c['reason'] for c in notice['candidates']], ['base-unverified'], notice)
@@ -1529,7 +1528,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.assertEqual(len(self.records(page, work)), 1)
         self.reconnect(page, context)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assert_restored_and_saved(server, page, work, original + ' Typed offline')
 
     def test_blocked_body_survives_reload_and_resumes_on_its_own_predecessor(self):
@@ -1567,7 +1566,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         [held] = self.note_ops(page)
 
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(
             "() => prksGetFocusedTabContext().getResource('workNotes')?.editor.value() === 'Body A then B'")
         page.locator('[data-prks-role="editor-status"]', has_text='Still syncing').wait_for()
@@ -1604,14 +1603,14 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.set_notes(page, 'Body A')
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
         o._open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.assertEqual(self.editor_text(page), 'Body A')
         self.set_notes(page, 'Body A then B')
         self.wait_recorded(page, work, 'Body A then B')
         self.assertEqual(self.note_rows(page), ['Body A'])
 
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(
             "() => prksGetFocusedTabContext().getResource('workNotes')?.editor.value() === 'Body A then B'")
         self.assertIsNone(self.recovery_notice(page))
@@ -1628,7 +1627,7 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         other = context.new_page()
         other.on('dialog', lambda d: (self.dialogs.append(d.type), d.accept()))
         other.goto(page.url, wait_until='domcontentloaded')
-        other.wait_for_selector('.CodeMirror')
+        other.wait_for_selector('.cm-editor')
         other.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         self.type_marker(page, ' From tab one')
@@ -1666,7 +1665,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         tab = context.new_page()
         tab.on('dialog', lambda d: (self.dialogs.append(d.type), d.accept()))
         tab.goto(server.origin + '/#/works/' + server.ids['work_a'], wait_until='domcontentloaded')
-        tab.wait_for_selector('.CodeMirror')
+        tab.wait_for_selector('.cm-editor')
         tab.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         return tab
@@ -1684,7 +1683,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         tab = context.new_page()
         tab.on('dialog', lambda d: (self.dialogs.append(d.type), d.accept()))
         tab.goto(page.url, wait_until='domcontentloaded')
-        tab.wait_for_selector('.CodeMirror')
+        tab.wait_for_selector('.cm-editor')
         tab.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         return tab
@@ -1968,7 +1967,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         original = self.server_text(server, work)
         context.add_init_script(_WITHOUT_RECOVERY_STORAGE)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         page.route('**/api/sync/operations', lambda route: route.abort('connectionrefused'))
@@ -2005,7 +2004,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         self.assertEqual(len(self.records(tab, work)), 1)
         # Back on the next mount; Escape and Close change nothing.
         tab.reload(wait_until='domcontentloaded')
-        tab.wait_for_selector('.CodeMirror')
+        tab.wait_for_selector('.cm-editor')
         self.notice(tab).wait_for()
         self.open_review(tab)
         tab.keyboard.press('Escape')
@@ -2019,7 +2018,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         self.notice(tab).wait_for(state='detached')
         self.wait_no_records(tab, work)
         tab.reload(wait_until='domcontentloaded')
-        tab.wait_for_selector('.CodeMirror')
+        tab.wait_for_selector('.cm-editor')
         tab.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         self.assertEqual(self.notice(tab).count(), 0)
@@ -2219,7 +2218,7 @@ class WorkRemindersRecoveryTests(_RecoveryPage, unittest.TestCase):
         original = self.server_reminder(server, work)
         context.add_init_script(_WITHOUT_RECOVERY_STORAGE)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         self.field(page, server).wait_for()
         page.route('**/api/sync/operations', lambda route: route.abort('connectionrefused'))
         self.type_reminder(page, server, ' Unprotected')
@@ -2698,7 +2697,7 @@ class EditorRecoveryDiagnosticsTests(_RecoveryPage, unittest.TestCase):
         # editor and, once hidden, in its emergency key.
         page.add_init_script(_WITHOUT_RECOVERY_STORAGE)
         page.reload(wait_until='domcontentloaded')
-        page.wait_for_selector('.CodeMirror')
+        page.wait_for_selector('.cm-editor')
         page.wait_for_function(
             "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
         self.hold_saves(page)

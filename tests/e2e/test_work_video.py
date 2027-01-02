@@ -50,7 +50,7 @@ class WorkVideoTests(unittest.TestCase):
     def _open(self, page, work_id):
         page.evaluate("(id) => { void prksNavigate('#/works/' + id); }", work_id)
         page.locator(".work-video-pane").wait_for()
-        page.locator(".work-notes-pane .CodeMirror").wait_for(state="visible")
+        page.locator(".work-notes-pane .cm-editor").wait_for(state="visible")
 
     def _boxes(self, page):
         """The places once the split observer settled the layout."""
@@ -94,7 +94,7 @@ class WorkVideoTests(unittest.TestCase):
 
         page.set_viewport_size({"width": 390, "height": 500})
         page.locator('[data-prks-role="work-notes-collapse-btn"]').click()
-        page.locator(".work-notes-pane .CodeMirror").wait_for(state="hidden")
+        page.locator(".work-notes-pane .cm-editor").wait_for(state="hidden")
         page.reload()
         page.locator(".work-video-pane").wait_for()
         self.assertEqual(page.locator(".work-workspace--notes-collapsed").count(), 1)
@@ -131,13 +131,13 @@ class WorkVideoTests(unittest.TestCase):
         expect(page.locator(".work-video-pane")).to_contain_text("Your notes still work")
         self.assertEqual(page.locator(".work-video-pane iframe").count(), 0)
         expect(link).to_be_visible()
-        page.locator(".work-notes-pane .CodeMirror").click()
+        page.locator(".work-notes-pane .cm-editor").click()
         page.keyboard.type("Written without a connection")
-        expect(page.locator(".work-notes-pane .CodeMirror")).to_contain_text("Written without a connection")
+        expect(page.locator(".work-notes-pane .cm-editor")).to_contain_text("Written without a connection")
 
         context.set_offline(False)
         page.locator(".work-video-pane iframe").wait_for()
-        expect(page.locator(".work-notes-pane .CodeMirror")).to_contain_text("Written without a connection")
+        expect(page.locator(".work-notes-pane .cm-editor")).to_contain_text("Written without a connection")
 
     def test_a_reader_can_open_the_video_on_youtube(self):
         import psycopg

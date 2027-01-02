@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openNoteEditor } from '../../note-editor/test-support/open-note-editor'
+import type { NoteSuggestions, NoteText } from '../../note-editor/types'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
@@ -8,29 +10,7 @@ import noteStateSource from '../../../../frontend/js/note-state.js?raw'
 import workNotesStateSource from '../../../../frontend/js/work-notes-state.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 
-type Position = { line: number; ch: number }
-
-/** The parts of CodeMirror that an insert touches, on one line of text. */
-class Editor {
-  static Pos = (line: number, ch: number): Position => ({ line, ch })
-  static on = vi.fn()
-  state: { completionActive?: unknown } = {}
-  __prksOwnerCtx?: Ctx
-  focus = vi.fn()
-  constructor(public text: string) {}
-  getCursor = () => Editor.Pos(0, this.text.length)
-  getLine = () => this.text
-  replaceRange = (text: string, from: Position, to: Position) => {
-    this.text = this.text.slice(0, from.ch) + text + this.text.slice(to.ch)
-  }
-}
-
-type Completion = {
-  name: string
-  hint: (cm: Editor, data: unknown, item: unknown) => void
-  render: (li: HTMLElement, data: unknown, item: unknown) => void
-}
-type Completions = { list: Completion[] }
+type Editor = NoteText & { __prksOwnerCtx?: Ctx }
 type Ctx = {
   setResource: (name: string, value: unknown) => void
   resourceTicket: () => unknown
@@ -48,9 +28,9 @@ const page = window as unknown as {
   prksBuildWikiAutocompleteNoteList: (notes: object[]) => unknown
   prksReplaceWikiMarkersWithLinks: (text: string, works: unknown, persons: unknown, notes: unknown) => string
   prksLinksOfNoteText: (ctx: Ctx, text: string) => { type: string; href: string; name: string }[]
-  prksWikiLinkHint: (cm: Editor) => Completions
-  prksPdfAnnLinkHint: (cm: Editor) => Completions
-  prksConceptLinkHint: (cm: Editor) => Completions
+  prksWikiLinkHint: (cm: Editor) => NoteSuggestions
+  prksPdfAnnLinkHint: (cm: Editor) => NoteSuggestions
+  prksConceptLinkHint: (cm: Editor) => NoteSuggestions
   prksOpenConceptPicker: (cm: Editor) => void
   prksOpenArgumentPicker: (cm: Editor, work: { id: string }) => void
 }
@@ -67,6 +47,7 @@ beforeAll(() => {
   for (const source of [researchLinksSource, ownerResourceSource, tabContextSource, noteSaveSource, syncReconcileSource, noteStateSource, workNotesStateSource, worksSource]) page.eval(source)
 })
 
+const open: ReturnType<typeof openNoteEditor>[] = []
 beforeEach(() => {
   vi.stubGlobal('prksIcon', () => '')
   vi.stubGlobal('prksRefreshIcons', () => {})
@@ -81,9 +62,19 @@ beforeEach(() => {
 afterEach(() => {
   page.prksCloseResearchPicker()
   page.prksDestroyAllTabContexts()
+  open.splice(0).forEach((made) => made.destroy())
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
+
+/** An editor with its caret at the end of the text. */
+function editor(text: string): Editor {
+  const made = openNoteEditor(text)
+  open.push(made)
+  const cm = made.codemirror
+  cm.setCursor(cm.posFromIndex(text.length))
+  return cm
+}
 
 function showEditor(ctx: Ctx, cm: Editor, workId = 'W-0') {
   ctx.registerResource(ctx.resourceTicket(), { kind: 'workNotes', value: { workId, editor: { codemirror: cm } }, suspendable: true, dispose: () => {} })
@@ -94,7 +85,7 @@ function openNotes(text: string) {
   document.body.append(host)
   page.prksMountTabContext('main', host)
   const ctx = page.prksGetTabContext('main')
-  const cm = new Editor(text)
+  const cm = editor(text)
   cm.__prksOwnerCtx = ctx
   showEditor(ctx, cm)
   ctx.setResource('wikiWorkList', page.prksBuildWikiAutocompleteWorkList(works))
@@ -104,8 +95,8 @@ function openNotes(text: string) {
   return { ctx, cm }
 }
 
-function firstCompletion(completions: Completions) {
-  return (cm: Editor) => completions.list[0].hint(cm, completions, completions.list[0])
+function firstCompletion({ from, to, list }: NoteSuggestions) {
+  return () => list[0].pick({ from, to })
 }
 
 /** Opens the picker, and returns the press on its record or on its "create" row. */
@@ -118,7 +109,7 @@ function picker(open: () => void, row: string, typed = '') {
   return () => button.click()
 }
 
-const inserts: [string, string, (cm: Editor) => (cm: Editor) => void, string][] = [
+const inserts: [string, string, (cm: Editor) => () => void, string][] = [
   ['a completed file link', 'See [[Bei', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[work:W-1|Being and Time]]'],
   ['a completed person link', 'See [[ada', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[person:P-1|Ada Beier]]'],
   ['a title with brackets', 'See [[A [d', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[work:W-4|A (draft) in two lines]]'],
@@ -136,19 +127,19 @@ const settled = () => new Promise((resolve) => setTimeout(resolve))
 describe('an insert into Research Notes', () => {
   it.each(inserts)('writes %s at the cursor', async (_name, text, prepare, expected) => {
     const { cm } = openNotes(text)
-    prepare(cm)(cm)
+    prepare(cm)()
     await settled()
-    expect(cm.text).toBe(expected)
+    expect(cm.getValue()).toBe(expected)
   })
 
   it.each(inserts)('leaves the text alone for %s once another editor took the pane', async (_name, text, prepare) => {
     const { ctx, cm } = openNotes(text)
     const act = prepare(cm)
-    const next = new Editor(text)
+    const next = editor(text)
     showEditor(ctx, next)
-    act(cm)
+    act()
     await settled()
-    expect([cm.text, next.text]).toEqual([text, text])
+    expect([cm.getValue(), next.getValue()]).toEqual([text, text])
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -156,9 +147,9 @@ describe('an insert into Research Notes', () => {
     const { ctx, cm } = openNotes(text)
     const act = prepare(cm)
     ctx.beginRoute({ name: 'people', params: {} })
-    act(cm)
+    act()
     await settled()
-    expect(cm.text).toBe(text)
+    expect(cm.getValue()).toBe(text)
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -171,11 +162,7 @@ describe('an insert into Research Notes', () => {
 })
 
 describe('the suggestions after "[["', () => {
-  const rows = (completions: Completions) => completions.list.map((completion) => {
-    const li = document.createElement('li')
-    completion.render(li, completions, completion)
-    return [li.querySelector('[data-lucide]')?.getAttribute('data-lucide'), li.getAttribute('aria-label')]
-  })
+  const rows = ({ list }: NoteSuggestions) => list.map(({ icon, name, detail }) => [icon, detail() ? `${name}, ${detail()}` : name])
 
   it('tells two files with one title apart', async () => {
     const { cm } = openNotes('[[okafor')
@@ -184,19 +171,15 @@ describe('the suggestions after "[["', () => {
 
   it('names the folder in an open list when the folders arrive', async () => {
     const { cm } = openNotes('[[being')
-    const data = page.prksWikiLinkHint(cm)
-    const hints = document.createElement('ul')
-    const li = hints.appendChild(document.createElement('li'))
-    data.list[0].render(li, data, data.list[0])
-    expect(li.textContent).toBe('Being and TimeMartin Heidegger · 1927')
-    cm.state.completionActive = { widget: { hints }, data }
-    await settled()
-    expect(li.textContent).toBe('Being and TimeMartin Heidegger · 1927 · Phenomenology')
+    const [row] = page.prksWikiLinkHint(cm).list
+    expect(row.detail()).toBe('Martin Heidegger · 1927')
+    await row.later
+    expect(row.detail()).toBe('Martin Heidegger · 1927 · Phenomenology')
   })
 
   it('starts with the files opened last, without the file of the note', () => {
     const { ctx, cm } = openNotes('[[')
-    const names = () => page.prksWikiLinkHint(cm).list.map((completion) => completion.name)
+    const names = () => page.prksWikiLinkHint(cm).list.map(({ name }) => name)
     expect(names().slice(0, 2)).toEqual(['okafor2019', 'Being and Time'])
     showEditor(ctx, cm, 'W-2')
     expect(names()[0]).toBe('Being and Time')
@@ -211,8 +194,8 @@ describe('the suggestions after "[["', () => {
     showEditor(ctx, cm, open)
     const completions = page.prksWikiLinkHint(cm)
     expect(rows(completions)).toEqual([['notebook-pen', 'Plan of the book, Note']])
-    firstCompletion(completions)(cm)
-    expect(cm.text).toBe(`[[note:${other}|Plan of the book]]`)
+    firstCompletion(completions)()
+    expect(cm.getValue()).toBe(`[[note:${other}|Plan of the book]]`)
   })
 
   it('shows a link to a Note with the name that the Note has now', () => {

@@ -4,7 +4,7 @@ import { mountWorkDetail } from './detail-lifecycle'
 import { failWorkResearchNotes, presentWorkResearchNotes, readyWorkResearchNotes, resetWorkResearchNotesForTests } from './research-note-session'
 
 const g = globalThis as Record<string, unknown>
-const stubbed = ['prksPresentVueRoute', 'prksInferWorkSourceKind', 'prksResearchNotesTextForWork', 'prksEnsureWorkNotesBase', 'initEasyMDE']
+const stubbed = ['prksPresentVueRoute', 'prksInferWorkSourceKind', 'prksResearchNotesTextForWork', 'prksEnsureWorkNotesBase', 'prksStartNotesEditor']
 
 beforeEach(() => { vi.useFakeTimers() })
 
@@ -70,16 +70,16 @@ it('shows a note that failed to open for reading, and opens it on Try again', as
   g.prksPresentVueRoute = (_ctx: unknown, _host: unknown, _name: string, fields: { attach: () => void }) => fields.attach()
   g.prksResearchNotesTextForWork = () => '# Shore <b>notes</b>'
   g.prksEnsureWorkNotesBase = vi.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined)
-  g.initEasyMDE = vi.fn()
+  g.prksStartNotesEditor = vi.fn()
   await mountWorkDetail(ctx, root, { id: 'w1' }, { generation: 1, sourcePrepared: true, workId: 'w1' })
   await vi.advanceTimersByTimeAsync(200)
 
-  expect(g.initEasyMDE).not.toHaveBeenCalled()
+  expect(g.prksStartNotesEditor).not.toHaveBeenCalled()
   expect(part('work-notes-readonly')?.textContent).toBe('# Shore <b>notes</b>')
   expect(field().style.display).toBe('none')
   part('work-notes-opening')!.querySelector('button')!.click()
   await vi.advanceTimersByTimeAsync(0)
-  expect(g.initEasyMDE).toHaveBeenCalledTimes(1)
+  expect(g.prksStartNotesEditor).toHaveBeenCalledTimes(1)
   expect(part('work-notes-opening')).toBeNull()
   expect(field().value).toBe('# Shore <b>notes</b>')
   expect(focus).toHaveBeenCalledTimes(1)

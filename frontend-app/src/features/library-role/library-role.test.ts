@@ -199,7 +199,7 @@ describe('the role of the account', () => {
 
   it('loads the page of a hidden tab again when it is chosen, unless its note is not saved', async () => {
     const at = page('editor')
-    const editor = { codemirror: { setOption: vi.fn() }, value: () => 'Mine', isPreviewActive: () => false, togglePreview: vi.fn() }
+    const editor = { codemirror: { setReadOnly: vi.fn() }, value: () => 'Mine', isPreviewActive: () => false, togglePreview: vi.fn() }
     const hidden = { tabId: 'T-2', suspended: true, unmount: vi.fn(), getResource: () => null }
     const drafting = { tabId: 'T-3', suspended: true, unmount: vi.fn(), lastResolvedRoute: at.pane.lastResolvedRoute,
       getResource: (kind: string) => (kind === 'workNotes' ? { editor, drafting: true } : null) }
@@ -209,7 +209,7 @@ describe('the role of the account', () => {
     await at.become('reader')
     expect(hidden.unmount).toHaveBeenCalledOnce()
     expect(drafting.unmount).not.toHaveBeenCalled()
-    expect(editor.codemirror.setOption).toHaveBeenCalledWith('readOnly', true)
+    expect(editor.codemirror.setReadOnly).toHaveBeenCalledWith(true)
     expect(at.render).not.toHaveBeenCalled()
   })
 
@@ -307,9 +307,9 @@ describe('Research Notes of a Reader', () => {
   function notes(session: { drafting?: boolean; saveError?: boolean } = {}) {
     document.body.innerHTML = '<div><div class="work-notes-editor-wrap"></div></div>'
     let preview = false
-    const setOption = vi.fn()
+    const setReadOnly = vi.fn()
     const editor = {
-      codemirror: { setOption },
+      codemirror: { setReadOnly },
       value: () => 'Not saved yet',
       isPreviewActive: () => preview,
       togglePreview: () => { preview = !preview },
@@ -319,7 +319,7 @@ describe('Research Notes of a Reader', () => {
       getResource: () => resource,
       query: (selector: string) => document.querySelector(selector),
     }
-    return { pane, setOption, preview: () => preview }
+    return { pane, setReadOnly, preview: () => preview }
   }
   const notice = () => document.querySelector('[data-prks-role="notes-read-only"]')
 
@@ -328,12 +328,12 @@ describe('Research Notes of a Reader', () => {
     window.prksLibraryReadOnly = () => true
     applyNotesRole(at.pane)
     expect(at.preview()).toBe(true)
-    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', true)
+    expect(at.setReadOnly).toHaveBeenLastCalledWith(true)
     expect(notice()).toBeNull()
     window.prksLibraryReadOnly = () => false
     applyNotesRole(at.pane)
     expect(at.preview()).toBe(false)
-    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', false)
+    expect(at.setReadOnly).toHaveBeenLastCalledWith(false)
   })
 
   it('stays closed for the text of a deleted record, whatever the role', () => {
@@ -342,11 +342,11 @@ describe('Research Notes of a Reader', () => {
     lockNotes(at.pane, true)
     expect(at.preview()).toBe(true)
     applyNotesRole(at.pane)
-    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', true)
+    expect(at.setReadOnly).toHaveBeenLastCalledWith(true)
     expect(notice()).toBeNull()
     lockNotes(at.pane, false)
     expect(at.preview()).toBe(false)
-    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', false)
+    expect(at.setReadOnly).toHaveBeenLastCalledWith(false)
   })
 
   it('leaves the preview an Editor chose alone', () => {
@@ -355,7 +355,7 @@ describe('Research Notes of a Reader', () => {
     at.pane.getResource().editor.togglePreview()
     applyNotesRole(at.pane)
     expect(at.preview()).toBe(true)
-    expect(at.setOption).not.toHaveBeenCalled()
+    expect(at.setReadOnly).not.toHaveBeenCalled()
   })
 
   it('says that typed text is not saved, and copies it', async () => {

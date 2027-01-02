@@ -77,11 +77,12 @@ class VideoFileTests(unittest.TestCase):
         page.wait_for_function("() => !document.fullscreenElement")
 
         page.get_by_role("button", name="Insert picture").click()
-        notes = page.locator(".CodeMirror").first
-        expect(notes).to_contain_text(f"[[work:{work}#t=10|0:10]]")
-        expect(notes).to_contain_text("![0:10](https://pasted.prks.invalid/")
+        page.wait_for_function("""(link) => {
+          const note = prksGetFocusedTabContext().getResource('workNotes')?.editor.codemirror.getValue() ?? ''
+          return note.includes(link) && note.includes('![0:10](https://pasted.prks.invalid/')
+        }""", arg=f"[[work:{work}#t=10|0:10]]")
         orange = page.evaluate("""async () => {
-          const url = /https:..pasted.prks.invalid.\\w+/.exec(document.querySelector('.CodeMirror').CodeMirror.getValue())[0]
+          const url = /https:..pasted.prks.invalid.\\w+/.exec(prksGetFocusedTabContext().getResource("workNotes").editor.codemirror.getValue())[0]
           const picture = await createImageBitmap(await (await prksRequest(`/api/remote-images?url=${encodeURIComponent(url)}`)).blob())
           const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')
           canvas.drawImage(picture, 0, 0, 1, 1)
