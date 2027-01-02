@@ -70,6 +70,33 @@ describe('the Recent page', () => {
   })
 })
 
+describe('the page of a person', () => {
+  const made = { file_size_bytes: 7, duration_ms: 90000, picture_count: 4, copy_kind: 'paper' }
+  const REVISIONS = Object.fromEntries(['first_name', 'last_name', 'aliases', 'about', 'image_url', 'link_wikipedia', 'link_stanford_encyclopedia', 'link_iep', 'links_other', 'birth_date', 'death_date']
+    .map((field) => [field, 1]))
+  const person = (works: Row[] = []) => ({ id: 'P1', first_name: 'Ada', last_name: 'Byron', works, groups: [], field_revisions: REVISIONS })
+  const cards = async () => ((await render(ctx, '#/people/P1')).person as { works: Row[] }).works
+
+  it('keeps on its cards what a file is made of', async () => {
+    answers.set('/api/persons/P1', person([work('W1', 'Notes', { ...made, role_type: 'Author' })]))
+    expect(await cards()).toMatchObject([{ id: 'W1', ...made }])
+  })
+
+  it('keeps it also for a file that was linked on this device', async () => {
+    page.prksMountWorkDetail = async (owner: unknown, _root: unknown, mounted: unknown) => {
+      ;(owner as ClassicContext).setEntity('work', mounted)
+      return true
+    }
+    answers.set('/api/works/W1', work('W1', 'Notes', { ...made, roles: [], tags: [] }))
+    answers.set('/api/works/W1/people-state', { work_id: 'W1', scopes: [] })
+    answers.set('/api/persons/P1', person())
+    await render(ctx, '#/works/W1')
+    const link = page.prksLinkPersonToOpenFile as (input: object) => Promise<{ code: string }>
+    expect((await link({ work_id: 'W1', person: person(), role_type: 'Author', stillOwns: () => true })).code).toBe('saved')
+    expect(await cards()).toMatchObject([{ id: 'W1', ...made }])
+  })
+})
+
 describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row, detail, create, remove, page: title, noRecord, missing }) => {
   const names = (request: Record<string, unknown>) => (request.items as Row[]).map((item) => item[label])
   const open = (id: string, options?: object) => render(ctx, `#/${index}/${id}`, options)
