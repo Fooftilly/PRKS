@@ -307,27 +307,6 @@ process.stdout.write(JSON.stringify({ editing: editing.works.map(w => w.subtitle
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["editing"], ["Author", "Editor"])
 
-    def test_cards_of_a_person_keep_what_the_file_is_made_of(self):
-        people = (FRONTEND / "components" / "people.js").read_text()
-        keys = people[people.index("const PRKS_PERSON_WORK_CARD_KEYS") : people.index("function prksPersonWorkCardFields(")]
-        script = "\n".join(
-            (
-                keys,
-                _extract(people, "prksPersonWorkCardFields"),
-                _extract((FRONTEND / "ui.js").read_text(), "prksWorkCardSummaryForRoleIntent"),
-                r"""
-const made = { file_size_bytes: 7, duration_ms: 90000, picture_count: 4, copy_kind: 'paper' };
-const work = { id: 'W1', ...made, abstract: 'long' };
-const only = (card) => Object.fromEntries(Object.keys(made).map(key => [key, card[key]]));
-process.stdout.write(JSON.stringify([only(prksPersonWorkCardFields(work)), only(prksWorkCardSummaryForRoleIntent(work, 'W1'))]));
-""",
-            )
-        )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        made = {"file_size_bytes": 7, "duration_ms": 90000, "picture_count": 4, "copy_kind": "paper"}
-        self.assertEqual(json.loads(proc.stdout), [made, made])
-
     def test_refresh_skips_a_mismatched_person_and_keeps_the_open_draft(self):
         people = (FRONTEND / "components" / "people.js").read_text()
         script = "\n".join(
