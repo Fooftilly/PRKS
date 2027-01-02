@@ -77,9 +77,10 @@ class VideoFileTests(unittest.TestCase):
         page.wait_for_function("() => !document.fullscreenElement")
 
         page.get_by_role("button", name="Insert picture").click()
-        notes = page.locator(".cm-editor").first
-        expect(notes).to_contain_text(f"[[work:{work}#t=10|0:10]]")
-        expect(notes).to_contain_text("![0:10](https://pasted.prks.invalid/")
+        page.wait_for_function("""(link) => {
+          const note = prksGetFocusedTabContext().getResource('workNotes')?.editor.codemirror.getValue() ?? ''
+          return note.includes(link) && note.includes('![0:10](https://pasted.prks.invalid/')
+        }""", arg=f"[[work:{work}#t=10|0:10]]")
         orange = page.evaluate("""async () => {
           const url = /https:..pasted.prks.invalid.\\w+/.exec(prksGetFocusedTabContext().getResource("workNotes").editor.codemirror.getValue())[0]
           const picture = await createImageBitmap(await (await prksRequest(`/api/remote-images?url=${encodeURIComponent(url)}`)).blob())
