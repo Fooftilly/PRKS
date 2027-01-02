@@ -62,11 +62,12 @@ _PDF_MARKUP_TOOLS_AVAILABLE_JS = """() => {
     // Catch-up releases its gate before materialization takes its own; the
     // handoff and the catch-up block cover that interval. A scheduled
     // stale-snapshot retry and a catch-up waiting for the gate are catch-ups
-    // still to come. Settled means none of the PDF's annotation gates is held
+    // still to come, and so is a save that runs or waits. Settled means none of the PDF's annotation gates is held
     // or about to be.
     if (pdf && (pdf._annotationMaterializing || pdf._annotationMaterializationHandoff ||
         pdf._annotationCatchUpBlocksMutation || pdf._annotationMaterializationGate ||
-        pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0)) return false;
+        pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0 ||
+        pdf._annotationCatchUpRetryScheduled || pdf.syncState?.inFlight || pdf.syncState?.pendingChanges)) return false;
     const root = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar');
     if (!root) return false;
     // More tools is there also while nothing can be marked. A narrow reader hides these controls.
