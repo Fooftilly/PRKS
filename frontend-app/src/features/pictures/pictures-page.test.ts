@@ -1,7 +1,7 @@
 import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
-import type { PicturePage, PictureRegion } from '../../api/pictures'
+import type { PicturePage, PictureRegion, PicturesFrom } from '../../api/pictures'
 import { assessDetailEditLeave, detailEditOwnerKey, type EditOwner } from '../detail-edit-leave'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -11,6 +11,7 @@ import type { SourcePlace } from '../places/place'
 import { PAGES_MAX, picturesOf } from './add'
 import { foundRegion, registerMapPlaces } from './map-places'
 import OnMapsSection from './OnMapsSection.vue'
+import { rightsName } from './rights'
 import { picturesOfWork, putPages, recordsBroughtBack } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -29,7 +30,7 @@ let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: ++time, regions: [], transcription_revision: 0, ...over })
+const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: over.url === null, changed: ++time, regions: [], transcription_revision: 0, ...over })
 interface Asked { method: string; path: string; query: string; body: Record<string, unknown> }
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
@@ -51,16 +52,18 @@ beforeEach(() => {
       body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
     }
     asked.push(one)
-    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames, ...photo })
+    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames, ...photo })
       : one.path.endsWith('/pages') ? json({ pages: (one.body.pages as { asset_id: string; turn: 0 }[]).map((row) => page(row.asset_id, { turn: row.turn })) })
         : json({}))
   })
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null) {
+const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_search: true, left_out: 0 }
+
+async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null, mayKeep = true) {
   const workId = `W-${++number}`
-  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id)) })!
+  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r`, may_keep: mayKeep } : {})), pictures_from: from })!
   const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
   await flushPromises()
   return pane
@@ -256,7 +259,7 @@ describe('the page of a source of pictures', () => {
     const pane = await show(['P'])
     await openMenu(pane)
     expect([placeNote(), item('download')!.hasAttribute('data-disabled')]).toEqual(['PRKS checks if this photo holds the place where it was taken.', true])
-    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'held', has_copy: true }))
+    reply(json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames: 1, place: 'held', has_copy: true }))
     await flushPromises()
     expect([placeNote(), item('download')!.hasAttribute('data-disabled'), !!item('copy')]).toEqual(['This photo holds the place where it was taken.', false, true])
   })
@@ -781,7 +784,7 @@ describe('marked regions', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect([view.show.mock.calls.length, pane.find('[data-region-shape]').exists()]).toEqual([0, false])
-    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'none', has_copy: false }))
+    reply(json({ width: 1800, height: 2400, tile: 512, tile_height: 512, scales: [1, 2, 4, 8], frames: 1, place: 'none', has_copy: false }))
     await flushPromises()
     await placed()
     await new Promise(requestAnimationFrame)
@@ -1669,5 +1672,160 @@ describe('adding pages', () => {
     await pick(pane, [file('1.jpg'), file('notes.txt', 'text')])
     expect(pane.get('[role="alert"]').text()).toBe('“notes.txt” is not a picture that PRKS can show. Nothing was added.')
     expect(asked.some(({ method }) => method === 'POST')).toBe(false)
+  })
+})
+
+describe('pages that stay at a library', () => {
+  const size = { width: 2600, height: 3900, tile: 1024, tile_height: 1024, scales: [1, 2, 4], frames: 1, place: 'none', has_copy: false }
+
+  it('asks for the pictures through PRKS, and names the library and the terms', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
+    const pane = await show(['A', 'B'], null, library)
+    expect(asked.map(({ path }) => path)).toContain('/api/assets/A/iiif-picture')
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 2600, atLibrary: true }), 0)
+    expect(pane.get('[data-page="B"] img').attributes('src')).toBe('/api/assets/B/iiif-picture/small?turn=0')
+    expect(pane.get('[data-page-now]').text()).toBe('Page 1 of 2 · Ar')
+    expect((await show(['A'], null, { ...library, left_out: 3 })).get('[data-left-out]').text()).toBe('3 pages have no picture of the whole page that PRKS can show')
+    const line = pane.get('[data-library-line]')
+    expect(line.text()).toContain('Pictures from Example Library')
+    expect(line.text()).toContain('Public domain')
+    expect(line.text()).toContain('The pictures stay at the library')
+  })
+
+  it('saves one page in PRKS and then shows the stored one', async () => {
+    answer = ({ path, method }) => (path.endsWith('/iiif-picture') ? json(size)
+      : method === 'PUT' ? json({ pages: [page('A'), page('B', { url: null })] }) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await choose(pane, 'keep')
+    expect(asked.filter(({ method }) => method === 'PUT').map(({ path }) => path)).toEqual(['/api/assets/A/iiif-picture/file'])
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 1800 }), 0)
+    expect(pane.get('[data-library-line]').text()).toContain('1 of 2 pages are saved')
+    pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-page-action="keep"]')).toBeNull()
+    expect(document.querySelector('[data-page-action="download"]')).not.toBeNull()
+  })
+
+  it('shows the stored page when the answer to saving it was lost', async () => {
+    const listeners: ((state: string) => void)[] = []
+    const tellState = (state: string) => { listeners.forEach((run) => { run(state) }) }
+    vi.stubGlobal('prksOfflineRuntimeState', () => 'online')
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { listeners.push(run); return () => {} })
+    let reaches = true
+    let stored = false
+    answer = ({ path, method }) => {
+      if (path.endsWith('/iiif-picture')) return json(size)
+      if (method === 'PUT') { stored = true; throw new TypeError('lost') }
+      if (!path.startsWith('/api/works/')) return null
+      if (!reaches) throw new TypeError('offline')
+      return json({ pictures: [page('A', stored ? {} : { url: null }), page('B', { url: null })] })
+    }
+    const shownFrom = () => (view.open.mock.lastCall![1] as { atLibrary?: boolean }).atLibrary ?? false
+    const pane = await show(['A', 'B'], null, library)
+    await choose(pane, 'keep')
+    expect([shownFrom(), pane.find('[role="alert"]').exists()]).toEqual([false, false])
+
+    stored = reaches = false
+    const other = await show(['A', 'B'], null, library)
+    await choose(other, 'keep')
+    expect([shownFrom(), other.find('[role="alert"]').exists()]).toEqual([true, true])
+    reaches = true
+    tellState('offline')
+    await flushPromises()
+    tellState('online')
+    await flushPromises()
+    expect([shownFrom(), other.find('[role="alert"]').exists()]).toEqual([false, false])
+  })
+
+  it('shows a page from PRKS that another pane saved meanwhile', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await pane.get('[data-page="B"]').trigger('click')
+    await flushPromises()
+    putPages(`W-${number}`, [page('A'), page('B', { url: null })])
+    await flushPromises()
+    await pane.get('[data-page="A"]').trigger('click')
+    await flushPromises()
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 1800 }), 0)
+  })
+
+  it('offers no copy when the terms or the role do not allow one', async () => {
+    const closed = await show(['A', 'B'], null, library, false)
+    closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])
+  })
+
+  it('keeps regions and transcription readable when the library does not answer', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502)
+      : path.endsWith('/transcriptions') ? json({ transcriptions: [{ asset_id: 'A', text: 'Domine labia mea', revision: 1 }] }) : null)
+    const pictures = picturesOfWork({ id: 'W-silent', pictures_from: library, pictures: [page('A', { url: null, transcription_revision: 1, regions: [region('A', { comment: 'A gilded letter' })] })] })!
+    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', pictures, place: null } })
+    await flushPromises()
+    expect(pane.get('.work-pictures__problem').text()).toContain('can still be read')
+    const panel = pane.get('[data-picture-panel]')
+    expect([panel.isVisible(), pane.get('[data-transcription]').text()]).toEqual([true, 'Domine labia mea'])
+    expect(panel.text()).toContain('A gilded letter')
+  })
+
+  it.each([
+    ['http://creativecommons.org/licenses/by-nc/4.0/', 'CC BY-NC 4.0'],
+    ['https://www.creativecommons.org/publicdomain/zero/1.0/', 'CC0'],
+    ['http://rightsstatements.org/vocab/InC/1.0/', 'In copyright'],
+    ['https://library.example/terms/creativecommons.org/publicdomain/mark/1.0/', ''],
+    ['https://library.example/?of=http://rightsstatements.org/vocab/NoC/1.0/', ''],
+  ])('names the terms only at their own address: %s', (address, name) => {
+    expect(rightsName(address)).toBe(name)
+  })
+
+  it('finds words in the text of the library, and opens the page at the place', async () => {
+    const box = [0.1, 0.2, 0.3, 0.25]
+    let hits: unknown = { hits: [{ asset_id: 'B', before: 'in ', match: 'arca', after: ' Noe', box }], more: false }
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : path.endsWith('/iiif-search') ? json(hits) : null)
+    readOnly.value = true
+    const pane = await show(['A', 'B'], null, library)
+    await press(pane, '[data-panel]')
+    const search = pane.get('[data-library-search]')
+    await search.get('input').setValue(' arca ')
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    expect(asked.at(-1)).toMatchObject({ query: 'q=arca' })
+    await search.get('li button').trigger('click')
+    await flushPromises()
+    expect(now(pane)).toBe('B')
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(view.show).toHaveBeenLastCalledWith({ left: 0.1, top: 0.2, right: 0.3, bottom: 0.25 })
+    expect(pane.find('[data-region-draft]').exists()).toBe(true)
+    hits = { hits: [], more: false }
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    expect(search.text()).toContain('found nothing')
+    expect(pane.find('[data-region-draft]').exists()).toBe(false)
+  })
+
+  it('shows no place of an earlier result on the page of a later one', async () => {
+    const hit = { asset_id: 'B', before: '', match: 'arca', after: '' }
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : path.endsWith('/iiif-search') ? json({ hits: [{ ...hit, box: [0.1, 0.2, 0.3, 0.25] }, { ...hit, box: null }], more: false }) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await press(pane, '[data-panel]')
+    const search = pane.get('[data-library-search]')
+    await search.get('input').setValue('arca')
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    const [boxed, whole] = search.findAll('li button')
+    await boxed!.trigger('click')
+    await flushPromises()
+    view.show.mockClear()
+    await whole!.trigger('click')
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await pane.get('[data-page="A"]').trigger('click')
+    await boxed!.trigger('click')
+    await flushPromises()
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await whole!.trigger('click')
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(view.show).not.toHaveBeenCalled()
   })
 })

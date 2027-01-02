@@ -2,7 +2,8 @@
 
 A page is an Asset of the Work's primary Manifestation with a row in
 ``prks.picture_pages``. New pages come from the Processing queue
-(:mod:`backend.domain.processing.imports`). :func:`arrange` writes the order,
+(:mod:`backend.domain.processing.imports`) or stay on the server of a library
+(:mod:`backend.domain.works.iiif_sources`). :func:`arrange` writes the order,
 the turns and what is left in one step. The client sends the pages that it
 shows, so it never undoes the change of another person, and a repeated request
 changes nothing.
@@ -19,16 +20,19 @@ from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.search import text as search_text
 from backend.domain.search.refresh import refresh_work_search
-from backend.domain.works import map_places, metadata, reading_places, revisions
+from backend.domain.works import iiif_manifest, map_places, metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 PAGES_MAX = 2000
 
 _PAGES_SQL: LiteralString = """
-SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
+SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator,
+       coalesce(s.rights_url, '') AS source_rights, coalesce(i.rights, '') AS own_rights
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+LEFT JOIN prks.iiif_pages i ON i.library_id = a.library_id AND i.asset_id = a.id
+LEFT JOIN prks.iiif_sources s ON s.library_id = a.library_id AND s.manifestation_id = a.manifestation_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
@@ -72,7 +76,7 @@ WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'picture_file
 """
 
 _COVER_SQL: LiteralString = """
-SELECT a.storage_locator, p.turn
+SELECT a.id, a.storage_locator, p.turn
 FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 JOIN prks.picture_pages p ON p.library_id = m.library_id AND p.asset_id = m.primary_asset_id
@@ -113,12 +117,13 @@ def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Ite
     texts = {row["asset_id"]: row["revision"] for row in scope.execute(_TEXTS_SQL, values)}
     return [{
         "asset_id": row["asset_id"],
-        "url": asset_content_url(row["asset_id"], row["content_sha256"]),
+        "url": None if row["storage_locator"] is None else asset_content_url(row["asset_id"], row["content_sha256"]),
         "name": row["name"],
         "format": row["media_format"],
-        "byte_size": int(row["byte_size"]),
+        "byte_size": row["byte_size"],
         "turn": row["turn"],
         "changed": row["changed"],
+        "may_keep": row["storage_locator"] is None and iiif_manifest.may_keep(row["source_rights"], row["own_rights"]),
         "regions": regions.get(row["asset_id"], []) if shown is None or row["asset_id"] in shown else None,
         "transcription_revision": texts.get(row["asset_id"], 0),
     } for row in pages]
@@ -127,6 +132,14 @@ def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Ite
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[list[dict[str, Any]]]:
     """The pages of a Work's core row (``projection.work_core``); None for another file."""
     return pages_of(scope, core["primary_manifestation_id"]) if core["source_kind"] == "pictures" else None
+
+
+def pages_of_work(db: Database, ctx: RequestContext, work_id: str) -> list[dict[str, Any]]:
+    def read(scope: LibraryScope) -> list[dict[str, Any]]:
+        row = metadata.target(scope, work_id, for_update=False)
+        return [] if row is None else pages_of(scope, str(row["manifestation_id"]))
+
+    return library_query(db, ctx, read)
 
 
 def stored_name(db: Database, ctx: RequestContext, asset_id: str) -> Optional[str]:
@@ -139,12 +152,12 @@ def stored_name(db: Database, ctx: RequestContext, asset_id: str) -> Optional[st
     return library_query(db, ctx, read)
 
 
-def cover(db: Database, ctx: RequestContext, work_id: str) -> Optional[tuple[str, int]]:
-    """The storage key name and the turn of the first page, or None for another Work."""
+def cover(db: Database, ctx: RequestContext, work_id: str) -> Optional[tuple[str, Optional[str], int]]:
+    """The Asset, the storage key name (None: the page stays at a library) and the turn of the first page, or None for another Work."""
 
-    def read(scope: LibraryScope) -> Optional[tuple[str, int]]:
+    def read(scope: LibraryScope) -> Optional[tuple[str, Optional[str], int]]:
         row = scope.execute(_COVER_SQL, {"work_id": work_id}).fetchone()
-        return None if row is None else (str(row["storage_locator"]), int(row["turn"]))
+        return None if row is None else (str(row["id"]), row["storage_locator"], int(row["turn"]))
 
     return library_query(db, ctx, read)
 
@@ -198,10 +211,10 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
 
     def run(scope: LibraryScope, locked: bool) -> list[dict[str, Any]]:
         row = metadata.target(scope, work_id, for_update=True)
-        if row is None or row["asset_kind"] != media_files.PICTURE_KIND:
+        if row is None or row["asset_kind"] not in media_files.PAGE_KINDS:
             raise NoSuchPictures
         manifestation: dict[str, Any] = {"manifestation_id": row["manifestation_id"]}
-        locators = {str(page["asset_id"]): str(page["storage_locator"]) for page in scope.execute(_PAGES_SQL, manifestation)}
+        locators: dict[str, Optional[str]] = {str(page["asset_id"]): page["storage_locator"] for page in scope.execute(_PAGES_SQL, manifestation)}
         shown = pages_of(scope, manifestation["manifestation_id"])
         now = [(page["asset_id"], page["turn"]) for page in shown]
         if now == wanted:
@@ -221,7 +234,7 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         if gone:
             scope.execute(_REMOVE_SQL, {"asset_ids": gone})
             search_text.drop_assets(scope, gone)
-            for name in sorted(locators[asset_id] for asset_id in gone):
+            for name in sorted(filter(None, map(locators.get, gone))):
                 lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
             if any(page["regions"] for page in shown if page["asset_id"] in gone):
                 refresh_work_search(scope, [work_id])

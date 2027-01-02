@@ -55,6 +55,7 @@ from backend.domain.projects import rules as project_rules
 from backend.domain.research import argument_rules
 from backend.domain.works import player_sites
 from backend.web.routing import Route, compile_pattern
+from tests.iiif_library import MANIFEST as IIIF_MANIFEST, library
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_search_text import pdf_bytes
@@ -399,6 +400,13 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/assets/{asset_id}/picture/copy": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": Case(
         path={"asset_id": "@picture", "level": "0", "column": "0", "row": "0"}),
+    "GET /api/assets/{asset_id}/iiif-picture": Case(path={"asset_id": "@iiif"}),
+    "GET /api/assets/{asset_id}/iiif-picture/small": Case(path={"asset_id": "@iiif"}),
+    "GET /api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": Case(
+        path={"asset_id": "@iiif", "level": "0", "column": "0", "row": "0"}),
+    "PUT /api/assets/{asset_id}/iiif-picture/file": Case(path={"asset_id": "@iiif"}, body={}),
+    "GET /api/works/{work_id}/iiif-search": Case(path={"work_id": "@iiif.work"}, query={"q": "arca"}),
+    "PUT /api/works/{work_id}/iiif-source": Case(path={"work_id": "@work"}, body={"url": IIIF_MANIFEST}),
     "PUT /api/assets/{asset_id}/regions/{region_id}": Case(
         path={"asset_id": "@picture", "region_id": "@picture.region"},
         body={"shape": "rect", "points": [0, 0, 1, 1], "color": "#5eead4", "comment": "", "revision": 1}),
@@ -688,6 +696,10 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "DELETE /api/works/{work_id}/files/{asset_id}": {
         "query.changed": "a time compared with that of the Work's files",
         "query.made": "a digest compared with that of the file"},
+    "GET /api/assets/{asset_id}/iiif-picture/small": {"query.turn": "degrees"},
+    "GET /api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": {
+        "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
+    "GET /api/works/{work_id}/iiif-search": {"query.q": "words that the other library is asked for"},
     "GET /api/player-sites/{site_id}/frame": {"query.video": "the site's own name of a video", "query.autoplay": "a flag"},
     "GET /api/player-sites/test-frame": {"query.player": "an address on another site"},
     "PATCH /api/settings": {
@@ -856,6 +868,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": {
         "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, None)},
     "GET /api/assets/{asset_id}/picture": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/iiif-picture": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/iiif-picture/small": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
+    "PUT /api/assets/{asset_id}/iiif-picture/file": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/works/{work_id}/iiif-search": {"path.work_id": (404, "The Library has no such source with a search of its library.")},
+    "PUT /api/works/{work_id}/iiif-source": {"path.work_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/copy": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
@@ -1146,7 +1164,7 @@ _ACCOUNTS_SQL = (
 _FILM = b"\0\0\0\x20ftypisom" + b"\0" * 60
 _SOUND = b"ID3\x04" + b"\0" * 60
 _SHADES = count(1)
-_WORLD_KINDS = ("more", "film", "picture", "recording", "sound", "playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_WORLD_KINDS = ("iiif", "more", "film", "picture", "recording", "sound", "playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1189,6 +1207,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             patcher = mock.patch(target, lambda *_args, **_kwargs: picture)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Nor does a library: this one answers from memory.
+        iiif = library()
+        iiif.__enter__()
+        self.addCleanup(iiif.__exit__, None, None, None)
         self._library_tables = [row["t"] for row in self.run_sql(
             "SELECT table_schema || '.' || table_name AS t FROM information_schema.columns"
             " WHERE column_name = 'library_id' AND table_schema IN ('prks', 'derived')"
@@ -1377,6 +1399,12 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             self.call("PUT", f"/api/note-images/{made['picture']}", body=portrait_png(), content_type="image/png",
                       cookies=one.cookies, epoch=self.library_epoch(one.library))
         made["id"] = self.ok(side, "GET", f"/api/works/{work}")["primary_asset_id"]
+
+    def _make_iiif(self, side: str, made: dict[str, Any]) -> None:
+        """The first page of a Work whose pages stay at a library."""
+        made["work"] = self.ok(side, "POST", "/api/works", {"title": made["name"]})["id"]
+        self.ok(side, "PUT", f"/api/works/{made['work']}/iiif-source", {"url": IIIF_MANIFEST})
+        made["id"] = self.ok(side, "GET", f"/api/works/{made['work']}")["primary_asset_id"]
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
         """The mark of a new Work's sound file, which also has a transcript."""

@@ -1176,7 +1176,7 @@ class PageCollector:
 class AppServer:
     """One PRKS subprocess + temp storage. Seed before start()."""
 
-    def __init__(self, seed_fn=None, extra_env=None, auth=None, members=(), first_run=False, choosable=False):
+    def __init__(self, seed_fn=None, extra_env=None, auth=None, members=(), first_run=False, choosable=False, script=None):
         self._tmpdir = tempfile.TemporaryDirectory(prefix="prks-e2e-")
         # The storage root is a fresh, empty child directory so PRKS treats it
         # as a new root (storage-architecture §7.1); server output lives beside
@@ -1198,6 +1198,9 @@ class AppServer:
         # best-effort outbound call deterministically). Never used to change how the
         # app talks to its own storage/port.
         self._extra_env = dict(extra_env or {})
+        # A script that runs prks_app.py with a stand-in for what the internet
+        # answers. Never one that changes PRKS's own routes.
+        self._script = script
         # The disposable PostgreSQL Library behind this server; kept across
         # start retries, dropped by stop() (tests/e2e/postgres_identity.py).
         # `auth="session"` signs accounts in by password; `members` adds
@@ -1354,7 +1357,7 @@ class AppServer:
         # server runs from a tree without Git metadata, outside the zygote.
         tree = install_tree(os.path.join(self._tmpdir.name, "prks")) if self._choosable else REPO
         argv = [
-            str(tree / "prks_app.py"),
+            str(self._script or tree / "prks_app.py"),
             *(() if self._choosable else ("--testing",)),
             "--host",
             HOST,

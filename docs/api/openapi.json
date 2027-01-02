@@ -3331,6 +3331,414 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/iiif-picture": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getIiifPictureSize",
+        "summary": "The size of a page that stays at a library, and of its tiles",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "What a viewer needs to ask for tiles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureSize"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such page that stays at a library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/iiif-picture/file": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "keepIiifPicture",
+        "summary": "Store the picture of one page in PRKS",
+        "tags": [
+          "works"
+        ],
+        "description": "The page keeps its id, so everything that is marked and written on it stays.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicturePages"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such page that stays at a library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The terms do not let everyone keep a copy (`IIIF_NOT_FREE`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The picture cannot be read, is too large, or the malware scanner refused it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Scanning is required and gave no clean verdict (`MALWARE_SCAN_INCOMPLETE`). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The disk has too little free space (`STORAGE_FULL`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/iiif-picture/small": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSmallIiifPicture",
+        "summary": "A small copy of a whole page that stays at a library",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "turn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Degrees to the right."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture as the library sent it.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A turn that is not 0, 90, 180 or 270.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such page, or the library does not send a small copy of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "level",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "column",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "row",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getIiifPictureTile",
+        "summary": "One tile of a page that stays at a library",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture as the library sent it.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such page that stays at a library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/assets/{asset_id}/marks/{mark_id}": {
       "parameters": [
         {
@@ -21818,6 +22226,111 @@
         ]
       }
     },
+    "/api/works/iiif-source": {
+      "post": {
+        "operationId": "describeIiifSource",
+        "summary": "What a library says about a manuscript, a map or a book (IIIF)",
+        "tags": [
+          "works"
+        ],
+        "description": "Sends one request from the server to the library, and one for the picture. Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IiifRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record, the terms and the first page. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IiifSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No https address (`IIIF_NOT_AN_ADDRESS`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "No manifest (`IIIF_NOT_A_MANIFEST`), a list of several (`IIIF_COLLECTION`), one without pictures (`IIIF_NO_PAGES`), or one with too many pages (`IIIF_TOO_MANY_PAGES`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/import": {
       "post": {
         "operationId": "importWorks",
@@ -23628,6 +24141,217 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/iiif-search": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "searchIiifSource",
+        "summary": "Ask the library for words in its text of the pages",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The words. The library sees them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "At most 200 places, in the order of the library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IiifHits"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or its library has no search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/iiif-source": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "addIiifSource",
+        "summary": "Give a Work without a file the pages of a IIIF manifest",
+        "tags": [
+          "works"
+        ],
+        "description": "PRKS stores the list of the pages and none of the pictures.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IiifRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pages. The same manifest again changes nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicturePages"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No https address (`IIIF_NOT_AN_ADDRESS`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such Work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Work has a file already (`WORK_HAS_FILE`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "No manifest (`IIIF_NOT_A_MANIFEST`), a list of several (`IIIF_COLLECTION`), one without pictures (`IIIF_NO_PAGES`), or one with too many pages (`IIIF_TOO_MANY_PAGES`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The library did not answer (`IIIF_UNAVAILABLE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -26059,6 +26783,18 @@
               }
             }
           },
+          "307": {
+            "description": "The cover is a page that stays at a library, and has no small copy yet: the address that fetches it.",
+            "headers": {
+              "Location": {
+                "description": "`/api/assets/{asset_id}/iiif-picture/small?turn=\u2026`",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
           },
@@ -27241,9 +27977,16 @@
             "type": "string"
           },
           "url": {
-            "description": "Where the original bytes are, with `Range` support.",
-            "title": "Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.",
+            "title": "Url"
           },
           "name": {
             "description": "The name that the file had where it came from.",
@@ -27251,22 +27994,36 @@
             "type": "string"
           },
           "format": {
-            "enum": [
-              "jpg",
-              "png",
-              "webp",
-              "gif",
-              "bmp",
-              "tif",
-              "avif",
-              "heic"
+            "anyOf": [
+              {
+                "enum": [
+                  "jpg",
+                  "png",
+                  "webp",
+                  "gif",
+                  "bmp",
+                  "tif",
+                  "avif",
+                  "heic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Format",
-            "type": "string"
+            "title": "Format"
           },
           "byte_size": {
-            "title": "Byte Size",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byte Size"
           },
           "turn": {
             "description": "Degrees to the right, after what the file itself says.",
@@ -27278,6 +28035,11 @@
             ],
             "title": "Turn",
             "type": "integer"
+          },
+          "may_keep": {
+            "description": "The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.",
+            "title": "May Keep",
+            "type": "boolean"
           },
           "changed": {
             "description": "When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.",
@@ -27312,6 +28074,7 @@
           "format",
           "byte_size",
           "turn",
+          "may_keep",
           "changed",
           "transcription_revision",
           "regions"
@@ -31815,6 +32578,177 @@
           "year",
           "published_date",
           "linked_people"
+        ],
+        "type": "object"
+      },
+      "IiifHit": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "match": {
+            "title": "Match",
+            "type": "string"
+          },
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left, top, right and bottom as parts of the upright page, or null for the whole page.",
+            "title": "Box"
+          }
+        },
+        "required": [
+          "asset_id",
+          "before",
+          "match",
+          "after",
+          "box"
+        ],
+        "type": "object"
+      },
+      "IiifHits": {
+        "additionalProperties": false,
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/IiifHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "more": {
+            "description": "The library has more places than these.",
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hits",
+          "more"
+        ],
+        "type": "object"
+      },
+      "IiifRequest": {
+        "description": "POST /api/works/iiif-source and PUT /api/works/{id}/iiif-source.",
+        "properties": {
+          "url": {
+            "description": "The address of a IIIF manifest, or of a viewer that names one.",
+            "maxLength": 4096,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "IiifSource": {
+        "additionalProperties": false,
+        "description": "What a library says about a manuscript, a map or a book. Nothing was saved.",
+        "properties": {
+          "manifest_url": {
+            "title": "Manifest Url",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Work fields the manifest fills, as a lookup answers them.",
+            "title": "Fields",
+            "type": "object"
+          },
+          "holder": {
+            "description": "The institution that holds the original, or empty.",
+            "title": "Holder",
+            "type": "string"
+          },
+          "shelfmark": {
+            "title": "Shelfmark",
+            "type": "string"
+          },
+          "rights_url": {
+            "description": "The address of a licence or a statement of rights, or empty.",
+            "title": "Rights Url",
+            "type": "string"
+          },
+          "rights_note": {
+            "description": "The terms in the words of the library, or empty.",
+            "title": "Rights Note",
+            "type": "string"
+          },
+          "homepage": {
+            "description": "The page about the original on the site of the library, or empty.",
+            "title": "Homepage",
+            "type": "string"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "left_out": {
+            "description": "Places of the list without a picture that PRKS can show. They are no pages.",
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "may_keep": {
+            "description": "The terms of some page let anyone keep a copy.",
+            "title": "May Keep",
+            "type": "boolean"
+          },
+          "may_search": {
+            "description": "The library has a search in the text of the pages.",
+            "title": "May Search",
+            "type": "boolean"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small copy of the first page as a ``data:`` URL.",
+            "title": "Picture"
+          }
+        },
+        "required": [
+          "manifest_url",
+          "fields",
+          "holder",
+          "shelfmark",
+          "rights_url",
+          "rights_note",
+          "homepage",
+          "page_count",
+          "left_out",
+          "may_keep",
+          "may_search",
+          "picture"
         ],
         "type": "object"
       },
@@ -38822,16 +39756,23 @@
       },
       "PicturePage": {
         "additionalProperties": false,
-        "description": "One page: a stored picture, which never changes, and how it is shown.",
+        "description": "One page: a stored picture, which never changes, or one that stays at a library, and how it is shown.",
         "properties": {
           "asset_id": {
             "title": "Asset Id",
             "type": "string"
           },
           "url": {
-            "description": "Where the original bytes are, with `Range` support.",
-            "title": "Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.",
+            "title": "Url"
           },
           "name": {
             "description": "The name that the file had where it came from.",
@@ -38839,22 +39780,36 @@
             "type": "string"
           },
           "format": {
-            "enum": [
-              "jpg",
-              "png",
-              "webp",
-              "gif",
-              "bmp",
-              "tif",
-              "avif",
-              "heic"
+            "anyOf": [
+              {
+                "enum": [
+                  "jpg",
+                  "png",
+                  "webp",
+                  "gif",
+                  "bmp",
+                  "tif",
+                  "avif",
+                  "heic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Format",
-            "type": "string"
+            "title": "Format"
           },
           "byte_size": {
-            "title": "Byte Size",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byte Size"
           },
           "turn": {
             "description": "Degrees to the right, after what the file itself says.",
@@ -38866,6 +39821,11 @@
             ],
             "title": "Turn",
             "type": "integer"
+          },
+          "may_keep": {
+            "description": "The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.",
+            "title": "May Keep",
+            "type": "boolean"
           },
           "changed": {
             "description": "When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.",
@@ -38892,6 +39852,7 @@
           "format",
           "byte_size",
           "turn",
+          "may_keep",
           "changed",
           "transcription_revision",
           "regions"
@@ -39084,14 +40045,22 @@
             "type": "integer"
           },
           "tile": {
-            "description": "The width and height of a tile. The last one of a row or column can be smaller.",
+            "description": "The width of a tile. The last one of a row can be smaller.",
             "title": "Tile",
             "type": "integer"
           },
-          "levels": {
-            "description": "Level 0 has the full size, and each next one half of it, rounded up.",
-            "title": "Levels",
+          "tile_height": {
+            "description": "The height of a tile. The last one of a column can be smaller.",
+            "title": "Tile Height",
             "type": "integer"
+          },
+          "scales": {
+            "description": "How many times smaller than the full size each level is, from level 0 on. Each side is rounded up.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Scales",
+            "type": "array"
           },
           "frames": {
             "description": "The pictures that the file holds. PRKS shows the first one.",
@@ -39118,10 +40087,57 @@
           "width",
           "height",
           "tile",
-          "levels",
+          "tile_height",
+          "scales",
           "frames",
           "place",
           "has_copy"
+        ],
+        "type": "object"
+      },
+      "PicturesFrom": {
+        "additionalProperties": false,
+        "description": "The library whose list of pages a source of pictures came from.",
+        "properties": {
+          "manifest_url": {
+            "title": "Manifest Url",
+            "type": "string"
+          },
+          "holder": {
+            "title": "Holder",
+            "type": "string"
+          },
+          "rights_url": {
+            "title": "Rights Url",
+            "type": "string"
+          },
+          "rights_note": {
+            "title": "Rights Note",
+            "type": "string"
+          },
+          "homepage": {
+            "title": "Homepage",
+            "type": "string"
+          },
+          "may_search": {
+            "description": "``GET /api/works/{id}/iiif-search`` asks the library.",
+            "title": "May Search",
+            "type": "boolean"
+          },
+          "left_out": {
+            "description": "Places of the list of the library without a picture that PRKS can show. They are no pages.",
+            "title": "Left Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "manifest_url",
+          "holder",
+          "rights_url",
+          "rights_note",
+          "homepage",
+          "may_search",
+          "left_out"
         ],
         "type": "object"
       },
@@ -49273,6 +50289,17 @@
             "description": "The pages of a source of pictures in their order, or null.",
             "title": "Pictures"
           },
+          "pictures_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicturesFrom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The library that the pictures came from, or null."
+          },
           "folder_id": {
             "anyOf": [
               {
@@ -49426,6 +50453,7 @@
           "more_files",
           "book",
           "pictures",
+          "pictures_from",
           "folder_id",
           "folder_title",
           "playlist_id",

@@ -13,10 +13,14 @@ export type PlaceLink = components['schemas']['PlaceLink']
 export type MapPlaces = components['schemas']['MapPlaces']
 export type PlaceElsewhere = components['schemas']['PlaceElsewhere']
 export type MapPlace = components['schemas']['MapPlace']
+export type PicturesFrom = components['schemas']['PicturesFrom']
+export type LibraryHit = components['schemas']['IiifHit']
+export type LibraryHits = components['schemas']['IiifHits']
+export type LibrarySource = components['schemas']['IiifSource']
 export type PageTranscription = components['schemas']['PageTranscription']
 
 const asset = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
-const path = (assetId: string) => `${asset(assetId)}/picture`
+const path = (assetId: string, atLibrary = false) => `${asset(assetId)}/${atLibrary ? 'iiif-picture' : 'picture'}`
 
 /** Another tab or member changed the pages, or the region, first; `now` is what the pages are. */
 export class PagesChanged extends Error {
@@ -25,11 +29,42 @@ export class PagesChanged extends Error {
   }
 }
 
-export const smallPictureUrl = ({ asset_id: id, turn }: Pick<PicturePage, 'asset_id' | 'turn'>) => `${path(id)}/small?turn=${turn}`
-export const pictureTileUrl = (assetId: string, level: number, column: number, row: number) => `${path(assetId)}/${level}/${column}/${row}`
+/** Its picture stays on the server of a library, and PRKS asks for the parts that somebody looks at. */
+export const atLibrary = ({ url }: Pick<PicturePage, 'url'>): boolean => url === null
 
-export async function pictureSize(assetId: string, signal?: AbortSignal): Promise<PictureSize> {
-  return await prksApiRequest(path(assetId), { signal }) as PictureSize
+/** The size of a picture, and where its tiles come from. */
+export interface ShownPicture extends PictureSize { readonly atLibrary?: boolean }
+
+export const smallPictureUrl = (page: Pick<PicturePage, 'asset_id' | 'turn' | 'url'>) => `${path(page.asset_id, atLibrary(page))}/small?turn=${page.turn}`
+export const pictureTileUrl = (assetId: string, level: number, column: number, row: number, library = false) => `${path(assetId, library)}/${level}/${column}/${row}`
+
+export async function pictureSize(assetId: string, signal?: AbortSignal, library = false): Promise<ShownPicture> {
+  const size = await prksApiRequest(path(assetId, library), { signal }) as PictureSize
+  return library ? { ...size, atLibrary: true } : size
+}
+
+/** What a library says at the address of a IIIF manifest. Nothing is saved. */
+export async function readLibrarySource(url: string, signal?: AbortSignal): Promise<LibrarySource> {
+  const answer = await prksApiRequest('/api/works/iiif-source', { method: 'POST', body: JSON.stringify({ url }), signal }) as Partial<LibrarySource> | null
+  if (!answer || typeof answer.manifest_url !== 'string' || !answer.fields || typeof answer.page_count !== 'number') {
+    throw new PrksApiError('PRKS answered about the source in a form it cannot read.', 200, 'invalid_response')
+  }
+  return answer as LibrarySource
+}
+
+/** Gives the pages of a manifest to a file without one. The same request can be sent again. */
+export async function addLibraryPages(workId: string, url: string): Promise<void> {
+  await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/iiif-source`, { method: 'PUT', body: JSON.stringify({ url }) })
+}
+
+/** Stores the picture of one page in PRKS. */
+export function keepPage(assetId: string): Promise<AnsweredPage[]> {
+  return change(`${path(assetId, true)}/file`, { method: 'PUT' })
+}
+
+/** Asks the library for words in its own text of the pages. */
+export async function searchLibrary(workId: string, words: string, signal: AbortSignal): Promise<LibraryHits> {
+  return await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/iiif-search`, { query: { q: words }, signal }) as LibraryHits
 }
 
 /** The picture without the place where it was taken. Only a picture with `has_copy` has it. */

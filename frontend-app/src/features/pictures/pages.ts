@@ -1,11 +1,13 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import { readPages, type AnsweredPage, type PicturePage, type PictureRegion, type PlaceElsewhere, type PlaceLink } from '../../api/pictures'
+import { readPages, type AnsweredPage, type PicturePage, type PictureRegion, type PicturesFrom, type PlaceElsewhere, type PlaceLink } from '../../api/pictures'
 
 export interface WorkPictures {
   readonly pages: PicturePage[]
   /** Where the reader stopped, as the server knows it. */
   readonly left: ReadingPlace | null
+  /** The library where the pages come from, or null for own pictures. */
+  readonly from?: PicturesFrom | null
 }
 
 /** One list for each file, so that two panes with the same file show the same pages. */
@@ -108,7 +110,7 @@ function withoutGone(page: PicturePage): PicturePage {
 export function picturesOfWork(work: Record<string, unknown>): WorkPictures | null {
   const pages = work.pictures as PicturePage[] | null | undefined
   if (!pages?.length) return null
-  return { pages: putPages(String(work.id ?? ''), pages), left: (work.reading_place as ReadingPlace | null | undefined) ?? null }
+  return { pages: putPages(String(work.id ?? ''), pages), left: (work.reading_place as ReadingPlace | null | undefined) ?? null, from: (work.pictures_from as PicturesFrom | null | undefined) ?? null }
 }
 
 export function moved<T>(list: readonly T[], from: number, to: number): T[] {

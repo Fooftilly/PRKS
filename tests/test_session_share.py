@@ -150,6 +150,13 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
+            ("POST", "/api/works/iiif-source"): Cost.LOOKUP,
+            ("PUT", "/api/works/{work_id}/iiif-source"): Cost.LOOKUP,
+            ("GET", "/api/works/{work_id}/iiif-search"): Cost.LOOKUP,
+            ("GET", "/api/assets/{asset_id}/iiif-picture"): Cost.FETCH,
+            ("GET", "/api/assets/{asset_id}/iiif-picture/small"): Cost.FETCH,
+            ("GET", "/api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}"): Cost.FETCH,
+            ("PUT", "/api/assets/{asset_id}/iiif-picture/file"): Cost.PICTURE,
             ("POST", "/api/sources/describe"): Cost.LOOKUP,
             ("POST", "/api/processing-items/from-source"): Cost.LOOKUP,
             ("POST", "/api/works/video-details"): Cost.LOOKUP,
@@ -171,6 +178,7 @@ _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_
                             "picture_cache", "epub"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
+    ("backend/api/iiif.py", "keep"): "request",
     ("backend/api/persons.py", "_fetched"): "request",
     ("backend/api/persons.py", "prepare"): "request",
     ("backend/api/persons.py", "upload_portrait"): "request",
@@ -221,6 +229,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/assets/{asset_id}/picture/small"),
     ("GET", "/api/assets/{asset_id}/picture/copy"),
     ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"),
+    ("PUT", "/api/assets/{asset_id}/iiif-picture/file"),
     ("POST", "/api/processing-items"),
     ("POST", "/api/file-uploads/{upload_id}/finish"),
 )

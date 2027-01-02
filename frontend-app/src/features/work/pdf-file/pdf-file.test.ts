@@ -6,6 +6,8 @@ import { prksCoordinatedMutation } from '../../../api/http'
 import { processingItemRow } from '../../../api/processing-items.fixtures'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 import { readOnly } from '../../library-role/role'
+import { giveNewFilePages } from '../../pictures/library-pages'
+import { registerTriedManifests, triedManifests } from '../../pictures/tried-manifests'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
 import '../../../../../frontend/js/research-links.js'
@@ -366,5 +368,187 @@ describe('the notice before a PDF is added', () => {
     await wrapper.setProps({ source: null })
     await nextTick()
     expect(wrapper.find('[data-prks-pdf-notice]').exists()).toBe(false)
+  })
+})
+
+describe('pages from a library for a file without one', () => {
+  const url = '/api/works/W1/iiif-source'
+  const typed = 'https://library.example/ms-7/manifest'
+
+  it('adds them from the address, and says why a library sent none', async () => {
+    answers[url] = { status: 422, body: { error: 'No', code: 'IIIF_NOT_A_MANIFEST' } }
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.text()).toContain('no list of pages')
+    expect(navigate).not.toHaveBeenCalled()
+    answers[url] = { status: 200, body: { pages: [] } }
+    await form.trigger('submit')
+    await flushPromises()
+    expect(sent.at(-1)).toMatchObject({ url, method: 'PUT', body: JSON.stringify({ url: typed }) })
+    expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
+  })
+
+  it.each([
+    ['closed', () => button('Pages from a library').trigger('click'), 1],
+    ['left with its page', async () => wrapper!.unmount(), 0],
+  ])('tells every view about the pages when the form was %s before the answer', async (_name, leave, shownAgain) => {
+    const passages = vi.fn()
+    vi.stubGlobal('prksPassageSourceChanged', passages)
+    vi.stubGlobal('prksContextFromElement', (element: Element | null) => element && ({ tabId: 'tab-2', lastResolvedRoute: { canonicalHash: '#/works/W1' } }))
+    let respond = (_response: Response) => {}
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    const later = vi.fn(() => new Promise<Response>((resolve) => { respond = resolve }))
+    vi.stubGlobal('fetch', later)
+    installCoordinator(later)
+    await form.trigger('submit')
+    await flushPromises()
+    await leave()
+    expect(document.querySelector('[data-library-address]')).toBeNull()
+    respond(new Response(JSON.stringify({ pages: [] })))
+    await flushPromises()
+    expect([passages.mock.calls, navigate.mock.calls.length]).toEqual([[['W1']], shownAgain])
+  })
+
+  const shown = ['#/works/W1', { replace: true, tabId: 'tab-2' }]
+  async function giveWithoutAnswer(): Promise<void> {
+    answers[url] = 'lost'
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    await form.trigger('submit')
+    await flushPromises()
+  }
+
+  it('asks again when the answer was lost, and shows the pages', async () => {
+    let asked = 0
+    const once = vi.fn(async (_input: RequestInfo | URL) => {
+      if (++asked === 1) throw new TypeError('lost')
+      return new Response(JSON.stringify({ pages: [] }))
+    })
+    await empty()
+    await button('Pages from a library').trigger('click')
+    vi.stubGlobal('fetch', once)
+    installCoordinator(once)
+    await wrapper!.get('[data-library-address] input').setValue(typed)
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(asked).toBe(2)
+    expect(navigate.mock.calls).toEqual([shown])
+  })
+
+  it('keeps the typed address while there is no connection', async () => {
+    const follow: ((state: string) => void)[] = []
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (one: (state: string) => void) => { follow.push(one); return () => {} })
+    await empty()
+    await button('Pages from a library').trigger('click')
+    await wrapper!.get('[data-library-address] input').setValue('https://iiif.example/half')
+    const connection = async (state: string) => { follow.forEach((tell) => { tell(state) }); await flushPromises() }
+    await connection('offline')
+    expect(wrapper!.get('[data-library-address]').isVisible()).toBe(false)
+    await connection('online')
+    expect(wrapper!.get('[data-library-address]').isVisible()).toBe(true)
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe('https://iiif.example/half')
+  })
+
+  it('asks again when the connection is back', async () => {
+    const follow: ((state: string) => void)[] = []
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (one: (state: string) => void) => { follow.push(one); return () => {} })
+    await giveWithoutAnswer()
+    expect(navigate).not.toHaveBeenCalled()
+    answers[url] = { status: 200, body: { pages: [] } }
+    for (const state of ['offline', 'online']) follow.forEach((tell) => { tell(state) })
+    await flushPromises()
+    expect(navigate.mock.calls).toEqual([shown])
+  })
+
+  it('says that the file has other pages, which are not the ones of this address', async () => {
+    triedManifests.set('W1', typed)
+    answers[url] = { status: 409, body: { error: 'No', code: 'WORK_HAS_FILE' } }
+    answers['/api/works/W1'] = { status: 200, body: { pictures: [{ asset_id: 'A' }] } }
+    await empty()
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(wrapper!.get('[data-library-address]').text()).toContain('has a file already')
+    expect(triedManifests.has('W1')).toBe(true)
+    triedManifests.delete('W1')
+  })
+
+  it('offers the address again when a new file reached the server too late', async () => {
+    vi.stubGlobal('prksWaitForWorkOnServer', async () => false)
+    expect(await giveNewFilePages('W1', typed)).toBe(false)
+    expect(sent).toEqual([])
+    await empty()
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.delete('W1')
+  })
+
+  it.each([
+    'https://reader:secret@iiif.example/one/manifest.json',
+    'reader:secret@iiif.example/one/manifest.json',
+    'https://viewer.example/?manifest=https%3A%2F%2Freader:secret@iiif.example/one/manifest.json',
+  ])('keeps no address with a password: %s', async (secret) => {
+    localStorage.clear()
+    answers[url] = { status: 400, body: { error: 'No', code: 'IIIF_NOT_AN_ADDRESS' } }
+    await empty()
+    await button('Pages from a library').trigger('click')
+    await wrapper!.get('[data-library-address] input').setValue(secret)
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(triedManifests.has('W1')).toBe(false)
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret')
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(secret)
+  })
+
+  it('offers the address also after a reload, to the account that typed it', async () => {
+    localStorage.clear()
+    let account = 'a'
+    vi.stubGlobal('prksBrowserScope', { current: () => ({ key: account }), pageEpoch: () => 'E1' })
+    triedManifests.set('W1', typed)
+    vi.resetModules()
+    const { triedManifests: reloaded } = await import('../../pictures/tried-manifests')
+    expect(reloaded.get('W1')).toBe(typed)
+    account = 'b'
+    expect(reloaded.has('W1')).toBe(false)
+    account = 'a'
+    registerTriedManifests(window)
+    const [prefix] = window.prksTriedManifestStoredNames!('a').prefixes
+    expect(Object.keys(localStorage).filter((name) => name.startsWith(prefix))).toHaveLength(1)
+    reloaded.delete('W1')
+    vi.resetModules()
+    expect((await import('../../pictures/tried-manifests')).triedManifests.has('W1')).toBe(false)
+    triedManifests.delete('W1')
+    delete window.prksTriedManifestStoredNames
+  })
+
+  it('offers a corrected address again when no answer came and the form was closed', async () => {
+    triedManifests.set('W1', 'https://library.example/wrong')
+    const lost = vi.fn()
+    vi.stubGlobal('prksOfflineNoteRequestFailure', lost)
+    answers[url] = 'lost'
+    await empty()
+    await wrapper!.get('[data-library-address] input').setValue(typed)
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(lost).toHaveBeenCalledOnce()
+    await button('Pages from a library').trigger('click')
+    await button('Pages from a library').trigger('click')
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.delete('W1')
+  })
+
+  it('offers the address again that the library did not answer to', async () => {
+    triedManifests.set('W1', typed)
+    await empty()
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.delete('W1')
   })
 })

@@ -98,7 +98,7 @@ def _fields(meta: dict[str, Any], medium: Medium) -> dict[str, str]:
     year = re.search(r"(?<!\d)\d{4}(?!\d)", _first(meta.get("date")) or _first(meta.get("year")))
     return lookup.kept_fields({
         "title": _first(meta.get("title")), "doc_type": "book" if medium == "book" else "online",
-        "author_text": _creators(meta.get("creator")), "publisher": publisher, "location": location,
+        "author_text": lookup.creators(_strings(meta.get("creator"))), "publisher": publisher, "location": location,
         "year": year.group() if year else "", "published_date": lookup.whole_day_text(day.group()) if day else "",
         "isbn": _first(meta.get("isbn")) if medium == "book" else "",
     })

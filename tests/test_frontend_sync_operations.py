@@ -25,10 +25,11 @@ QUEUE_READERS = [
     "frontend/js/components/works-pdf.js",
 ]
 # How often each file asks for a connection. No operation covers these actions: aliases of a Tag, relationships and merges
-# of People, bulk organize, publishers, saved views and new files with a PDF.
+# of People, bulk organize, publishers, saved views, new files with a PDF and
+# the pages of a library, which its own server has.
 NEED_A_CONNECTION = {
     "frontend-app/src/features/create-forms/NewFileForm.vue": 1,
-    "frontend-app/src/features/create-forms/new-file/save.ts": 1,
+    "frontend-app/src/features/create-forms/new-file/save.ts": 2,
     "frontend-app/src/features/publishers/intents.ts": 2,
     "frontend-app/src/features/saved-views/SavedViewForm.vue": 1,
     "frontend-app/src/features/saved-views/records.ts": 1,

@@ -137,6 +137,11 @@ A source without a player, such as arXiv, Gallica or HathiTrust, names no provid
 address of the item in `source_url`, with its version when it has one, and a saved PDF keeps the
 identifier in `origin_ref`.
 
+A source whose pages stay at a library (IIIF, #2373) is a source of pictures: its
+identity is the address of its manifest in `prks.iiif_sources`. The same manifest
+sent again to the same Work changes nothing. PRKS does not read the manifest
+again later, so the pages keep their ids.
+
 A site that the Owner added has no provider: its video keeps only the address. Whether
 that address plays is decided when the file is opened, from the Library's list
 (`frontend-app/src/domain/player-sites.ts`), so nothing stored changes when a site

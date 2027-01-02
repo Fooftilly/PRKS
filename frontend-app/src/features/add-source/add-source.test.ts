@@ -101,4 +101,13 @@ describe('a typed source', () => {
   ])('reads %j', (text, source) => {
     expect(readTypedSource(text)).toEqual(source)
   })
+  it.each([
+    'https://gallica.bnf.fr/iiif/ark:/12148/btv1b8449691v/manifest.json',
+    'https://iiif.wellcomecollection.org/presentation/v2/b18035723',
+    'https://iiif.lib.harvard.edu/manifests/drs:48309543',
+    'https://projectmirador.org/embed/?iiif-content=https://purl.stanford.edu/qm670kv1873/iiif/manifest',
+    'https://uv.example/#?manifest=https%3A%2F%2Flibrary.example%2Fms-7',
+  ])('knows that %s names the pages of a library', (url) => {
+    expect(readTypedSource(url)).toEqual({ kind: 'library', url })
+  })
 })

@@ -28,6 +28,8 @@ const emit = defineEmits<{
   video: [url: string]
   /** An item of an outside source. */
   source: [url: string, item: SourceAddress]
+  /** Pages at a library, by the address of a IIIF manifest. */
+  library: [url: string]
   identifier: [identifier: Identifier]
   /** An entry without a file. */
   entry: [url: string]
@@ -53,6 +55,7 @@ const KINDS = [
   { icon: 'image', label: 'addSource.kind.pictures' },
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },
+  { icon: 'scroll', label: 'addSource.kind.library' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
 ] as const
 
@@ -78,6 +81,7 @@ function look(): void {
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
   else if (source.kind === 'source') emit('source', source.url, source.item)
+  else if (source.kind === 'library') emit('library', source.url)
   else void lookAtPage(source)
 }
 
@@ -140,7 +144,13 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (['video', 'source'].includes(readTypedSource(text)?.kind ?? '')) look()
+  if (['video', 'source', 'library'].includes(readTypedSource(text)?.kind ?? '')) look()
+}
+
+/** Not every address of a IIIF manifest looks like one. */
+function asLibrary(url: string): void {
+  stop()
+  emit('library', url)
 }
 
 function reset(): void {
@@ -203,7 +213,10 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
       <div role="status">
         <PrksInlineMessage v-if="link" data-unknown-address>{{ t('addSource.unknownAddress', { host: link.host }) }}</PrksInlineMessage>
       </div>
-      <PrksButton v-if="link" class="new-file-choose__entry" data-entry-with-link @click="withoutFile('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
+      <div v-if="link" class="new-file-choose__offers">
+        <PrksButton class="new-file-choose__entry" data-entry-with-link @click="withoutFile('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
+        <PrksButton class="new-file-choose__entry" variant="ghost" icon="landmark" data-address-as-library @click="asLibrary(link.url)">{{ t('addSource.library.try') }}</PrksButton>
+      </div>
     </div>
 
     <ul class="new-file-choose__kinds" :aria-label="t('addSource.canAdd')">
@@ -286,7 +299,7 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
   border: 1px solid var(--border);
 }
 .new-file-choose__kinds :deep(svg) { color: var(--accent-text); }
-.new-file-choose__entry { align-self: flex-start; justify-self: start; }
+.new-file-choose__offers { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .new-file-choose__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 
 @media (max-width: 900px), (any-pointer: coarse) {

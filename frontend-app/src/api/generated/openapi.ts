@@ -489,6 +489,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/iiif-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** The size of a page that stays at a library, and of its tiles */
+        get: operations["getIiifPictureSize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                column: string;
+                level: string;
+                row: string;
+            };
+            cookie?: never;
+        };
+        /** One tile of a page that stays at a library */
+        get: operations["getIiifPictureTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/iiif-picture/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store the picture of one page in PRKS
+         * @description The page keeps its id, so everything that is marked and written on it stays.
+         */
+        put: operations["keepIiifPicture"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/iiif-picture/small": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /** A small copy of a whole page that stays at a library */
+        get: operations["getSmallIiifPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/marks/{mark_id}": {
         parameters: {
             query?: never;
@@ -3496,6 +3578,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/iiif-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** Ask the library for words in its text of the pages */
+        get: operations["searchIiifSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/iiif-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a Work without a file the pages of a IIIF manifest
+         * @description PRKS stores the list of the pages and none of the pictures.
+         */
+        put: operations["addIiifSource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/main-file": {
         parameters: {
             query?: never;
@@ -4046,6 +4169,26 @@ export interface paths {
          * @description Needs the right to edit, as the merge that shows them does.
          */
         post: operations["readWorkFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/iiif-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a library says about a manuscript, a map or a book (IIIF)
+         * @description Sends one request from the server to the library, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeIiifSource"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4639,17 +4782,19 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /** Byte Size */
-            byte_size: number;
+            byte_size: number | null;
             /**
              * Changed
              * @description When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
              */
             changed: number;
+            /** Format */
+            format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
-             * Format
-             * @enum {string}
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
              */
-            format: "jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic";
+            may_keep: boolean;
             /**
              * Name
              * @description The name that the file had where it came from.
@@ -4673,9 +4818,9 @@ export interface components {
             turn: 0 | 90 | 180 | 270;
             /**
              * Url
-             * @description Where the original bytes are, with `Range` support.
+             * @description Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.
              */
-            url: string;
+            url: string | null;
         };
         /** @description Standard JSON error body at the HTTP adapter boundary. */
         ApiErrorEnvelope: {
@@ -6507,6 +6652,94 @@ export interface components {
             title: string;
             /** Year */
             year: string | null;
+        };
+        IiifHit: {
+            /** After */
+            after: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Before */
+            before: string;
+            /**
+             * Box
+             * @description Left, top, right and bottom as parts of the upright page, or null for the whole page.
+             */
+            box: number[] | null;
+            /** Match */
+            match: string;
+        };
+        IiifHits: {
+            /** Hits */
+            hits: components["schemas"]["IiifHit"][];
+            /**
+             * More
+             * @description The library has more places than these.
+             */
+            more: boolean;
+        };
+        /** @description POST /api/works/iiif-source and PUT /api/works/{id}/iiif-source. */
+        IiifRequest: {
+            /**
+             * Url
+             * @description The address of a IIIF manifest, or of a viewer that names one.
+             */
+            url: string;
+        };
+        /** @description What a library says about a manuscript, a map or a book. Nothing was saved. */
+        IiifSource: {
+            /**
+             * Fields
+             * @description Work fields the manifest fills, as a lookup answers them.
+             */
+            fields: {
+                [key: string]: string;
+            };
+            /**
+             * Holder
+             * @description The institution that holds the original, or empty.
+             */
+            holder: string;
+            /**
+             * Homepage
+             * @description The page about the original on the site of the library, or empty.
+             */
+            homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
+            /** Manifest Url */
+            manifest_url: string;
+            /**
+             * May Keep
+             * @description The terms of some page let anyone keep a copy.
+             */
+            may_keep: boolean;
+            /**
+             * May Search
+             * @description The library has a search in the text of the pages.
+             */
+            may_search: boolean;
+            /** Page Count */
+            page_count: number;
+            /**
+             * Picture
+             * @description A small copy of the first page as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Rights Note
+             * @description The terms in the words of the library, or empty.
+             */
+            rights_note: string;
+            /**
+             * Rights Url
+             * @description The address of a licence or a statement of rights, or empty.
+             */
+            rights_url: string;
+            /** Shelfmark */
+            shelfmark: string;
         };
         /** @description An author as People knows them. Only a ``known`` one can be linked. */
         ImportAuthor: {
@@ -9203,22 +9436,24 @@ export interface components {
             /** Year */
             year: string | null;
         };
-        /** @description One page: a stored picture, which never changes, and how it is shown. */
+        /** @description One page: a stored picture, which never changes, or one that stays at a library, and how it is shown. */
         PicturePage: {
             /** Asset Id */
             asset_id: string;
             /** Byte Size */
-            byte_size: number;
+            byte_size: number | null;
             /**
              * Changed
              * @description When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
              */
             changed: number;
+            /** Format */
+            format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
-             * Format
-             * @enum {string}
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
              */
-            format: "jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic";
+            may_keep: boolean;
             /**
              * Name
              * @description The name that the file had where it came from.
@@ -9239,9 +9474,9 @@ export interface components {
             turn: 0 | 90 | 180 | 270;
             /**
              * Url
-             * @description Where the original bytes are, with `Range` support.
+             * @description Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.
              */
-            url: string;
+            url: string | null;
         };
         PicturePages: {
             /** Pages */
@@ -9321,6 +9556,29 @@ export interface components {
              */
             shape: "rect" | "free" | "point";
         };
+        /** @description The library whose list of pages a source of pictures came from. */
+        PicturesFrom: {
+            /** Holder */
+            holder: string;
+            /** Homepage */
+            homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list of the library without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
+            /** Manifest Url */
+            manifest_url: string;
+            /**
+             * May Search
+             * @description ``GET /api/works/{id}/iiif-search`` asks the library.
+             */
+            may_search: boolean;
+            /** Rights Note */
+            rights_note: string;
+            /** Rights Url */
+            rights_url: string;
+        };
         /** @description What a viewer needs to ask for the tiles of a picture. */
         PictureSize: {
             /**
@@ -9336,21 +9594,26 @@ export interface components {
             /** Height */
             height: number;
             /**
-             * Levels
-             * @description Level 0 has the full size, and each next one half of it, rounded up.
-             */
-            levels: number;
-            /**
              * Place
              * @description Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
              * @enum {string}
              */
             place: "none" | "held" | "unknown";
             /**
+             * Scales
+             * @description How many times smaller than the full size each level is, from level 0 on. Each side is rounded up.
+             */
+            scales: number[];
+            /**
              * Tile
-             * @description The width and height of a tile. The last one of a row or column can be smaller.
+             * @description The width of a tile. The last one of a row can be smaller.
              */
             tile: number;
+            /**
+             * Tile Height
+             * @description The height of a tile. The last one of a column can be smaller.
+             */
+            tile_height: number;
             /**
              * Width
              * @description Pixels, with the picture upright and before the turn of its page.
@@ -13140,6 +13403,8 @@ export interface components {
              * @description The pages of a source of pictures in their order, or null.
              */
             pictures: components["schemas"]["PicturePage"][] | null;
+            /** @description The library that the pictures came from, or null. */
+            pictures_from: components["schemas"]["PicturesFrom"] | null;
             /** Playlist Id */
             playlist_id: string | null;
             /** Playlist Title */
@@ -14027,6 +14292,10 @@ export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
 export type HighlightPassage = components['schemas']['HighlightPassage'];
 export type HighlightWork = components['schemas']['HighlightWork'];
+export type IiifHit = components['schemas']['IiifHit'];
+export type IiifHits = components['schemas']['IiifHits'];
+export type IiifRequest = components['schemas']['IiifRequest'];
+export type IiifSource = components['schemas']['IiifSource'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
@@ -14193,6 +14462,7 @@ export type PicturePages = components['schemas']['PicturePages'];
 export type PicturePagesConflict = components['schemas']['PicturePagesConflict'];
 export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
 export type PictureRegion = components['schemas']['PictureRegion'];
+export type PicturesFrom = components['schemas']['PicturesFrom'];
 export type PictureSize = components['schemas']['PictureSize'];
 export type Pin = components['schemas']['Pin'];
 export type PinChange = components['schemas']['PinChange'];
@@ -16392,6 +16662,231 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getIiifPictureSize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a viewer needs to ask for tiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureSize"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such page that stays at a library. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getIiifPictureTile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                column: string;
+                level: string;
+                row: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture as the library sent it. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such page that stays at a library. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    keepIiifPicture: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pages as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such page that stays at a library. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The terms do not let everyone keep a copy (`IIIF_NOT_FREE`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The picture cannot be read, is too large, or the malware scanner refused it. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Scanning is required and gave no clean verdict (`MALWARE_SCAN_INCOMPLETE`). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The disk has too little free space (`STORAGE_FULL`). */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSmallIiifPicture: {
+        parameters: {
+            query?: {
+                /** @description Degrees to the right. */
+                turn?: string;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture as the library sent it. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description A turn that is not 0, 90, 180 or 270. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such page, or the library does not send a small copy of it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     putTimeMark: {
@@ -26993,6 +27488,132 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    searchIiifSource: {
+        parameters: {
+            query?: {
+                /** @description The words. The library sees them. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 200 places, in the order of the library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IiifHits"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or its library has no search. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addIiifSource: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IiifRequest"];
+            };
+        };
+        responses: {
+            /** @description The pages. The same manifest again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            /** @description No https address (`IIIF_NOT_AN_ADDRESS`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Work has a file already (`WORK_HAS_FILE`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No manifest (`IIIF_NOT_A_MANIFEST`), a list of several (`IIIF_COLLECTION`), one without pictures (`IIIF_NO_PAGES`), or one with too many pages (`IIIF_TOO_MANY_PAGES`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     useAsMainFile: {
         parameters: {
             query?: never;
@@ -28269,6 +28890,15 @@ export interface operations {
                     "image/webp": string;
                 };
             };
+            /** @description The cover is a page that stays at a library, and has no small copy yet: the address that fetches it. */
+            307: {
+                headers: {
+                    /** @description `/api/assets/{asset_id}/iiif-picture/small?turn=…` */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such Work, no stored PDF or pictures, or the page cannot be rendered. */
@@ -28487,6 +29117,67 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    describeIiifSource: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IiifRequest"];
+            };
+        };
+        responses: {
+            /** @description The record, the terms and the first page. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IiifSource"];
+                };
+            };
+            /** @description No https address (`IIIF_NOT_AN_ADDRESS`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No manifest (`IIIF_NOT_A_MANIFEST`), a list of several (`IIIF_COLLECTION`), one without pictures (`IIIF_NO_PAGES`), or one with too many pages (`IIIF_TOO_MANY_PAGES`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The library did not answer (`IIIF_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

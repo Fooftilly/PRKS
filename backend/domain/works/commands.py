@@ -296,7 +296,7 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     """
     row = metadata.target(scope, work_id, for_update=True)
     refused = refuse_file(row, file.saved_from)
-    if row is not None and row["asset_kind"] == media_files.PICTURE_KIND and file.media_format in media_files.PICTURES:
+    if row is not None and row["asset_kind"] in media_files.PAGE_KINDS and file.media_format in media_files.PICTURES:
         return add_pages(scope, work_id, [(asset_id, file)], objects)
     if row is None or refused is not None:
         return refused
@@ -319,7 +319,7 @@ def add_pages(scope: LibraryScope, work_id: str, files: Sequence[tuple[str, Mana
     row = metadata.target(scope, work_id, for_update=True)
     if row is None:
         return WORK_NOT_FOUND
-    if row["asset_kind"] != media_files.PICTURE_KIND:
+    if row["asset_kind"] not in media_files.PAGE_KINDS:
         return WORK_HAS_FILE
     first = pictures.room(scope, str(row["manifestation_id"]), len(files))
     if first is None:

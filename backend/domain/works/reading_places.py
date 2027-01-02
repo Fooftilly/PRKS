@@ -33,14 +33,14 @@ _READ_SQL: LiteralString = (
     " WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND user_id = %(user_id)s"
 )
 _HOLD_FILE_SQL: LiteralString = """
-SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'book_file', 'text_file')
+SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'iiif_picture', 'book_file', 'text_file')
    FOR KEY SHARE
 """
 # An arrangement holds the Work for update and then deletes Assets: the Work is held first here too, and the numbers stay the same until this place is kept.
 _HOLD_PICTURES_SQL: LiteralString = """
 SELECT a.manifestation_id FROM prks.assets a
 JOIN prks.works w ON w.library_id = a.library_id AND w.primary_manifestation_id = a.manifestation_id
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('picture_file', 'iiif_picture')
   FOR SHARE OF w
 """
 _NUMBER_SQL: LiteralString = """

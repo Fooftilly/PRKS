@@ -123,6 +123,7 @@ export interface MessageParams {
   'addSource.item.why.volume': { site: string | number }
   'addSource.kind.ebook': never
   'addSource.kind.identifier': never
+  'addSource.kind.library': never
   'addSource.kind.pdf': never
   'addSource.kind.pictures': never
   'addSource.kind.sound': never
@@ -152,6 +153,20 @@ export interface MessageParams {
   'addSource.leave.confirm': never
   'addSource.leave.message': never
   'addSource.leave.title': never
+  'addSource.library.asking': never
+  'addSource.library.from': never
+  'addSource.library.fromHolder': { holder: string | number }
+  'addSource.library.getting': never
+  'addSource.library.leftOut': { count: number }
+  'addSource.library.mayKeep': never
+  'addSource.library.missing': never
+  'addSource.library.needsConnection': never
+  'addSource.library.notAdded': never
+  'addSource.library.several': never
+  'addSource.library.silent': never
+  'addSource.library.stored': never
+  'addSource.library.tooMany': never
+  'addSource.library.try': never
   'addSource.missing': never
   'addSource.notRead': never
   'addSource.onPaper': never
@@ -2564,6 +2579,37 @@ export interface MessageParams {
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
+  'pictures.library.addPages': never
+  'pictures.library.adding': never
+  'pictures.library.address': never
+  'pictures.library.addressHint': never
+  'pictures.library.addressLabel': never
+  'pictures.library.find': never
+  'pictures.library.from': never
+  'pictures.library.fromHolder': { holder: string | number }
+  'pictures.library.hits': { count: number }
+  'pictures.library.inCopyright': never
+  'pictures.library.keep': never
+  'pictures.library.keeping': never
+  'pictures.library.kept': never
+  'pictures.library.leftOut': { count: number }
+  'pictures.library.more': { count: string | number }
+  'pictures.library.noCopyright': never
+  'pictures.library.noManifest': never
+  'pictures.library.noPicture': never
+  'pictures.library.notStored': never
+  'pictures.library.nothing': never
+  'pictures.library.open': never
+  'pictures.library.page': { page: string | number }
+  'pictures.library.publicDomain': never
+  'pictures.library.search': never
+  'pictures.library.searchHint': never
+  'pictures.library.several': never
+  'pictures.library.silent': never
+  'pictures.library.stored': { count: number; stored: string | number }
+  'pictures.library.terms': never
+  'pictures.library.tooMany': never
+  'pictures.library.words': never
   'pictures.mark': never
   'pictures.menu': never
   'pictures.moveEarlier': never

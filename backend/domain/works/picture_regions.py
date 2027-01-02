@@ -51,7 +51,7 @@ _CONTROL_IN_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
 _PICTURE_SQL: LiteralString = """
 SELECT m.work_id, m.id AS manifestation_id, m.primary_asset_id FROM prks.assets a
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('picture_file', 'iiif_picture')
 """
 _REGION_SQL: LiteralString = """
 SELECT shape, points, color, name, comment, revision FROM prks.picture_regions

@@ -63,6 +63,7 @@ import { registerSoundPlayer } from './features/sound/player'
 import { registerPaletteActions } from './palette/actions'
 import { registerActivity } from './features/activity/activity'
 import { registerPins } from './features/pins/pins'
+import { registerTriedManifests } from './features/pictures/tried-manifests'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
@@ -142,5 +143,6 @@ registerPageLabelsBridge(window)
 registerPdfDownload(window)
 registerSoundPlayer(window)
 registerReadingPlaces(window)
+registerTriedManifests(window)
 registerPaletteActions(window)
 registerPageStatePresenter(window)

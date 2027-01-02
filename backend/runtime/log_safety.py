@@ -72,6 +72,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/import-preview",
         "/api/works/import",
         "/api/works/lookup",
+        "/api/works/iiif-source",
         "/api/sources/describe",
         "/api/works/video-details",
         "/api/works/alike",
@@ -192,10 +193,12 @@ _NESTED_STATIC = {
             "tag-options",
             "folder-state",
             "playlist-state",
+            "iiif-source",
+            "iiif-search",
         }
     ),
     "playlists": frozenset({"items", "reorder"}),
-    "assets": frozenset({"content", "marks", "pages", "picture", "reading-place", "recording", "regions", "transcription", "transcripts"}),
+    "assets": frozenset({"content", "iiif-picture", "marks", "pages", "picture", "reading-place", "recording", "regions", "transcription", "transcripts"}),
     "persons": frozenset({"profile-image", "portrait", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
@@ -226,6 +229,7 @@ _NESTED_STATIC_TAIL = {
     ("works", "annotations"): frozenset({"adopt"}),
     ("projects", "questions"): frozenset({"order"}),
     ("assets", "picture"): frozenset({"small"}),
+    ("assets", "iiif-picture"): frozenset({"small", "file"}),
 }
 
 _FIRST_PARTY_EXACT = frozenset(
@@ -452,7 +456,7 @@ def safe_route(path: str) -> str:
     if nested_slot is not None and len(rest) == 2:
         out.append(nested_slot)
         return "/".join(out)
-    if (family, rest[0]) == ("assets", "picture") and len(rest) == 4:
+    if family == "assets" and rest[0] in ("picture", "iiif-picture") and len(rest) == 4:
         return "/".join([*out, ":level", ":column", ":row"])
     return "/api/:unknown"
 

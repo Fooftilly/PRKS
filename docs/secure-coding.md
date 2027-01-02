@@ -111,7 +111,7 @@ its own tests, and names it in this table.
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
 | Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`), `backend/domain/maintenance/staging.py` (`_check_object_types`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
 | Costly requests per session, error reports per account | `backend/web/session_share.py` (lanes before a thread, 429 past the server's places less a reserve for other sessions), `backend/api/diagnostics.py` `ReportWindows` | `tests/test_session_share.py`, `tests/test_web_asgi.py`, `tests/pg/test_server_api_core.py` |
-| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects except a download's inside the service's own domain, bounded body, deadline, slots, URL bound; `visit` for a page on a host that the Owner names: public unicast only, checked address, checked redirects), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
+| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects except a download's inside the service's own domain, bounded body, deadline, slots, URL bound; `visit` for a page on a host that the Owner names, and for the server of a library with IIIF: public unicast only, checked address, checked redirects), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
 | Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
 | HTML from Markdown | `renderNoteMarkdown` (`frontend-app/src/note-markdown/render.ts`), which cleans with `frontend/js/markdown-sanitize.js`; Vue pages reach it through `frontend-app/src/research-index/markdown.ts`. Task boxes, footnote buttons and formulas are DOM elements that PRKS makes after the sanitizer; the sanitizer never allows them from a note | `tests/test_markdown_security.py` |
 | Text of an e-book or a Markdown file | `openSection` (`frontend-app/src/features/book/section.ts`): the markup is parsed into an inert document, and each allowed element is made again with allowed attributes. No markup of the book is attached to the page. Its styles pass the list of properties in `styles.ts`. Markdown comes there from `renderNoteMarkdown`; a plain text is only set as text | `frontend-app/src/features/book/book.test.ts`, `frontend-app/src/features/text-file/text-file.test.ts`, `tests/e2e/test_books.py` |
@@ -228,7 +228,8 @@ its own tests, and names it in this table.
   the same checks on the new target. New features MUST reuse or extend the
   `person_image.py` client or `outbound.visit`. One host MAY be in a private
   network only when the Owner of the Library names that host for that use
-  (player sites).
+  (player sites). The server of a library that an editor names (IIIF,
+  `backend/domain/works/iiif_images.py`) MUST be public.
 - Every outbound request MUST have a total deadline, a maximum body size, an
   allowed content type, a slot of its service, and a URL of at most
   `outbound.MAX_URL_BYTES` bytes. The deadline MUST start once the request

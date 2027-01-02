@@ -14,8 +14,8 @@ import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibr
 import { PAGES_MAX, pictureRefused } from '../../pictures/add'
 import { processingErrorMessage, uploadWasRefused, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound` and `film`: a sound file and a video of this device. `ebook`: an EPUB. `text`: Markdown or plain text. `video`: one of a site. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'film' | 'ebook' | 'text' | 'pictures' | 'video' | 'source' | 'reference' | 'paper'
+/** `sound` and `film`: a sound file and a video of this device. `ebook`: an EPUB. `text`: Markdown or plain text. `video`: one of a site. `pictures`: one or more, each a page. `library`: the pages stay at a library. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'film' | 'ebook' | 'text' | 'pictures' | 'video' | 'source' | 'library' | 'reference' | 'paper'
 
 const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'film', 'ebook', 'text', 'pictures', 'source'])
 /** What one chosen file makes. */
@@ -58,6 +58,8 @@ export interface NewFileDraft {
   pdfMissing: boolean
   /** What plays an item of an outside source that is not kept as a PDF, or null. */
   player: { url: string; picture: string } | null
+  /** The address of the IIIF manifest whose pages the new file gets, or ''. */
+  manifest: string
   title: string
   status: string
   docType: string
@@ -126,6 +128,8 @@ export interface NewFileSaveDeps {
   waitForPeople: (personIds: string[]) => Promise<boolean>
   /** Resolves once the Tags' queued creations reached the server (false: timed out). */
   waitForTags: (tagIds: string[]) => Promise<boolean>
+  /** Gives the new Work its pages, once the server has it. Tells whether it did. */
+  addLibraryPages: (workId: string, manifest: string) => Promise<boolean>
   /** This opening's upload key for `file`: the same key until the PDF or the opening changes. */
   uploadKeys: (file: PdfOrigin) => PdfUploadKeys
   /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
@@ -155,7 +159,7 @@ export function validateDraft(
   if (draft.pdfMissing) errors.push(['itemFile', t('addSource.item.fileMissing')])
   const borrowed = draft.borrowedUntil.trim()
   if (draft.kind === 'paper' && borrowed && !deps.parseDate(borrowed)) errors.push(['borrowed', BAD_DATE()])
-  if ((draft.kind === 'reference' || draft.kind === 'paper' || draft.kind === 'source') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
+  if ((draft.kind === 'reference' || draft.kind === 'paper' || draft.kind === 'source' || draft.kind === 'library') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
   if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
   if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
@@ -349,8 +353,15 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     const tags = draft.tags.filter((tag) => tag.id).map((tag) => ({ id: tag.id, name: tag.name || '' }))
     try {
       if (!stillOpening()) return
+      if (draft.manifest && deps.offlineRefused(t('addSource.library.needsConnection'))) return
       const batch = await deps.createDurably(fields, tags, newPeople(credited))
       const newId = batch && batch.create && batch.create.entity_id
+      // The entry exists now: its pages come also when the form was closed.
+      if (newId && draft.manifest) {
+        if (stillOpening()) deps.setStatus(t('addSource.library.getting'))
+        const added = await deps.addLibraryPages(newId, draft.manifest)
+        if (!added) showMessage(t('addSource.library.notAdded'))
+      }
       if (!stillOpening()) return
       deps.closeAndOpen(newId || '')
     } catch (error) {

@@ -2,6 +2,7 @@ import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
 import type { SourceItem, SourcePdf } from '../../../api/sources'
+import type { LibrarySource } from '../../../api/pictures'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import type { SourceAddress } from '../../../domain/sources'
 import type { FolderRow, PersonRow, RoleLink } from './runtime'
@@ -89,6 +90,8 @@ export function createNewFileState() {
   const itemFile = shallowRef<File | null>(null)
   /** The identifier of one part of the item, or '' for all of it. */
   const part = ref('')
+  /** A source at a library, `asking` while the library is asked, or why there is none. */
+  const library = shallowRef<LibrarySource | 'asking' | 'missing' | 'several' | 'tooMany' | 'silent' | null>(null)
   /** Whether the browser still tries the chosen video. */
   const triesFilm = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
@@ -192,6 +195,7 @@ export function createNewFileState() {
     sourcePdf.value = null
     itemFile.value = null
     part.value = ''
+    library.value = null
     triesFilm.value = false
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
@@ -217,6 +221,7 @@ export function createNewFileState() {
     videoMeta,
     itemAddress,
     item,
+    library,
     triesFilm,
     keep,
     sourcePdf,

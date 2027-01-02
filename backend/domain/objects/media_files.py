@@ -50,6 +50,10 @@ CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **BOOKS,
 SOUND_KIND: Final = "media_file"
 VIDEO_KIND: Final = "video_file"
 PICTURE_KIND: Final = "picture_file"
+#: A page that stays on the server of a library (#2373): it has no bytes here.
+IIIF_KIND: Final = "iiif_picture"
+#: The pages of a source of pictures.
+PAGE_KINDS: Final = frozenset({PICTURE_KIND, IIIF_KIND})
 BOOK_KIND: Final = "book_file"
 TEXT_KIND: Final = "text_file"
 #: Any other file, only beside the main file of a Work: PRKS keeps it and never reads it.

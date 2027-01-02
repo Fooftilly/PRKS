@@ -66,3 +66,51 @@ CREATE TABLE prks.picture_texts (
     REFERENCES prks.assets (library_id, id) ON DELETE CASCADE
 );
 CREATE INDEX picture_texts_library ON prks.picture_texts (library_id, asset_id);
+
+-- The list of pages of a library (a IIIF manifest, #2373) that the pages of a
+-- Manifestation came from, with what the library says about the original.
+-- `backend/domain/works/iiif_sources.py` owns this table and the next one.
+CREATE TABLE prks.iiif_sources (
+  library_id       text        NOT NULL,
+  manifestation_id text        PRIMARY KEY,
+  manifest_url     text        NOT NULL CHECK (manifest_url ~ '^https://.' AND octet_length(manifest_url) <= 2048),
+  -- The institution that holds the original.
+  holder           text        NOT NULL DEFAULT '' CHECK (char_length(holder) <= 200),
+  rights_url       text        NOT NULL DEFAULT '' CHECK (rights_url ~ '^(https?://.*)?$' AND char_length(rights_url) <= 600),
+  rights_note      text        NOT NULL DEFAULT '' CHECK (char_length(rights_note) <= 1000),
+  homepage         text        NOT NULL DEFAULT '' CHECK (homepage ~ '^(https://.*)?$' AND octet_length(homepage) <= 2048),
+  -- The search in the text of the pages, when the library has one.
+  search_url       text        NOT NULL DEFAULT '' CHECK (search_url ~ '^(https://.*)?$' AND octet_length(search_url) <= 2048),
+  search_version   smallint    NOT NULL DEFAULT 0 CHECK (search_version BETWEEN 0 AND 2),
+  -- Places of the list without a picture that PRKS can show.
+  left_out         integer     NOT NULL DEFAULT 0 CHECK (left_out >= 0),
+  added_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT iiif_sources_manifestation_fkey FOREIGN KEY (library_id, manifestation_id)
+    REFERENCES prks.manifestations (library_id, id) ON DELETE CASCADE,
+  CONSTRAINT iiif_sources_search_check CHECK ((search_url = '') = (search_version = 0))
+);
+CREATE INDEX iiif_sources_library ON prks.iiif_sources (library_id, manifestation_id);
+
+-- How to ask for the picture of one page, whose address is the `url` of its
+-- Asset. The row stays when PRKS stores the picture: a search in the text of
+-- the library answers with `canvas`.
+CREATE TABLE prks.iiif_pages (
+  library_id    text     NOT NULL,
+  asset_id      text     PRIMARY KEY,
+  -- The version of the image service; 0 for a plain picture.
+  version       smallint NOT NULL CHECK (version BETWEEN 0 AND 3),
+  -- 0 when the library does not tell.
+  width         integer  NOT NULL CHECK (width >= 0),
+  height        integer  NOT NULL CHECK (height >= 0),
+  small_url     text     NOT NULL DEFAULT '' CHECK (small_url ~ '^(https://.*)?$' AND octet_length(small_url) <= 2048),
+  canvas        text     NOT NULL DEFAULT '' CHECK (octet_length(canvas) <= 2048),
+  -- The size that places on the canvas are counted in.
+  canvas_width  integer  NOT NULL CHECK (canvas_width >= 0),
+  canvas_height integer  NOT NULL CHECK (canvas_height >= 0),
+  -- The terms of this page alone, as the library writes them.
+  rights        text     NOT NULL DEFAULT '' CHECK (char_length(rights) <= 600),
+  CONSTRAINT iiif_pages_size_check CHECK (version > 0 OR (width > 0 AND height > 0)),
+  CONSTRAINT iiif_pages_asset_fkey FOREIGN KEY (library_id, asset_id)
+    REFERENCES prks.assets (library_id, id) ON DELETE CASCADE
+);
+CREATE INDEX iiif_pages_library ON prks.iiif_pages (library_id, asset_id);

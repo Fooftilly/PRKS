@@ -287,7 +287,7 @@ class PagesTests(PicturesTestCase):
 class CopiesTests(PicturesTestCase):
     def test_a_viewer_gets_the_tiles_of_every_size(self) -> None:
         path = f"/api/assets/{self.pages(self.add(RED))[0]['asset_id']}/picture"
-        self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "levels": 3, "frames": 1,
+        self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "tile_height": 512, "scales": [1, 2, 4], "frames": 1,
                                                       "place": "none", "has_copy": False})
         first, last = self.image(f"{path}/0/0/0"), self.image(f"{path}/0/2/1")
         self.assertEqual((first.size, last.size), ((512, 512), (276, 188)))

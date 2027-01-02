@@ -115,6 +115,13 @@ ROWS: tuple[Row, ...] = (
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/small", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/copy", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/0/0/0", allowed=(404,)),
+    Row("iiif", READ, "GET", "/api/assets/{asset}/iiif-picture", allowed=(404,)),
+    Row("iiif", READ, "GET", "/api/assets/{asset}/iiif-picture/small", allowed=(404,)),
+    Row("iiif", READ, "GET", "/api/assets/{asset}/iiif-picture/0/0/0", allowed=(404,)),
+    Row("iiif", READ, "GET", "/api/works/{work}/iiif-search?q=x", allowed=(404,)),
+    Row("iiif", EDIT, "PUT", "/api/assets/{asset}/iiif-picture/file", {}, allowed=(404,)),
+    Row("iiif", EDIT, "POST", "/api/works/iiif-source", {"url": "https://127.0.0.1/"}, allowed=(400,)),
+    Row("iiif", EDIT, "PUT", "/api/works/{work}/iiif-source", {"url": "https://127.0.0.1/"}, allowed=(400,)),
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32, {
         "shape": "rect", "points": [0, 0, 1, 1], "color": "#ffcd45", "comment": "", "revision": None}, allowed=(404,)),
     Row("pictures", EDIT, "DELETE", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "?revision=1", allowed=(404,)),

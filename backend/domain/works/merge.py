@@ -169,6 +169,11 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: what is marked and written on a picture follows it.
     Relationship("picture_regions", "picture_regions_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#2371", peer=False),
+    # Nothing to do: where a source of pictures came from follows its Manifestation, and its pages.
+    Relationship("iiif_sources", "iiif_sources_manifestation_fkey", "manifestations", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2373", peer=False),
+    Relationship("iiif_pages", "iiif_pages_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2373", peer=False),
     # Equal links collapse into the target's.
     Relationship("place_links", "place_links_work_fkey", "works", Disposition.UNION,
                  OnSourceDelete.CASCADE, "#2372", peer=True),

@@ -6,7 +6,10 @@ import PrksButton from '../../../components/PrksButton.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../../components/PrksPictureState.vue'
 import { t } from '../../../i18n'
+import LibraryAddress from '../../pictures/LibraryAddress.vue'
+import { triedManifests } from '../../pictures/tried-manifests'
 import QueuedPdfPicker from './QueuedPdfPicker.vue'
+import { managedPdfChanged } from '../managed-pdf-changed'
 import SaveCopy from './SaveCopy.vue'
 import { pickedFile, usePdfFile } from './use-pdf-file'
 
@@ -24,6 +27,7 @@ const queueButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const queue = ref<InstanceType<typeof QueuedPdfPicker> | null>(null)
 const copy = ref<InstanceType<typeof SaveCopy> | null>(null)
 const choosing = ref(false)
+const fromLibrary = ref(triedManifests.has(props.workId))
 const dragging = ref(false)
 let dragDepth = 0
 const { blocked, working, failure, change, reload } = usePdfFile(() => props.workId, root, () => '')
@@ -37,6 +41,11 @@ async function addQueued(itemId: string, revision: number): Promise<void> {
   void window.prksRefreshProcessingNavBadge?.()
   if (added) reload()
   else void queue.value?.load()
+}
+
+function added(workId: string): void {
+  managedPdfChanged(workId)
+  if (workId === props.workId) reload()
 }
 
 function closeQueue(): void {
@@ -84,11 +93,13 @@ function dropped(event: DragEvent): void {
           ref="queueButton" :busy="working === 'queue'" :busy-label="t('work.pdfFile.adding')" :disabled="!!working"
           :aria-expanded="choosing" data-prks-queued-pdf @click="choosing = !choosing"
         >{{ navLinkLabel(PROCESSING_LINK) }}</PrksButton>
+        <PrksButton :aria-expanded="fromLibrary" :disabled="!!working" data-prks-from-library @click="fromLibrary = !fromLibrary">{{ t('pictures.library.address') }}</PrksButton>
       </template>
       <a v-if="webPage" class="prks-btn prks-btn--secondary" :href="webPage" target="_blank" rel="noopener noreferrer" data-prks-web-page>{{ t('work.pdfFile.openWebPage') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     </PrksPictureState>
     <SaveCopy v-if="webPage" ref="copy" :work-id="workId" :address="webPage" />
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
+    <LibraryAddress v-if="fromLibrary" v-show="!blocked" class="work-pdf-state__below" :work-id="workId" :added="added" />
     <QueuedPdfPicker
       v-if="choosing && !blocked" ref="queue" class="work-pdf-state__below" :disabled="!!working"
       @choose="addQueued" @close="closeQueue"

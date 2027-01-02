@@ -151,8 +151,8 @@ def _own(table: str, kind: LiteralString, column: LiteralString = "id",
 
 _WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.library_id = t.library_id AND a.id = t.asset_id "
                               "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id")
-_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m "
-                                      "ON m.library_id = t.library_id AND m.id = t.manifestation_id "
+_WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.library_id = %(library_id)s "
+                                      "AND m.library_id = t.library_id AND m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
 _PARENT = "(SELECT p.other FROM _entry p WHERE p.kind = e.kind AND p.id = t.parent_id)"
 
@@ -283,6 +283,8 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.transcripts", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_pages", _WORK_ASSET, {"updated_at": "clock_timestamp()"}),
+    _Copy("prks.iiif_sources", _WORK_MANIFESTATION, {}),
+    _Copy("prks.iiif_pages", _WORK_ASSET, {}),
     _Copy("prks.picture_regions", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
@@ -522,7 +524,7 @@ class _Rows:
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 if asset["kind"] == "managed_file":
                     marked_text.queue_unread(self._scope, str(asset["id"]))
-            elif asset["kind"] in ("media_file", "video_file", "picture_file"):
+            elif asset["kind"] in ("media_file", "video_file", "picture_file", "iiif_picture"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))

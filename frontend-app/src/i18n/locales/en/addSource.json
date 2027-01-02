@@ -12,6 +12,7 @@
     "pictures": "Photos",
     "sound": "Sound",
     "video": "Video",
+    "library": "Manuscript at a library",
     "identifier": "DOI, ISBN",
     "text": "Text"
   },
@@ -132,6 +133,23 @@
       "notUs": "Full view only outside the United States",
       "search": "Search only"
     }
+  },
+  "library": {
+    "from": "From a library",
+    "fromHolder": "From {{holder}}",
+    "try": "Pages from a library (IIIF)",
+    "asking": "Asking the library about this source…",
+    "stored": "PRKS stores the list of the pages, and everything you write and mark on them. The pictures stay at the library, so looking at them needs a connection.",
+    "mayKeep": "You can save single pages in PRKS later.",
+    "leftOut_one": "{{count}} page of the list has no picture that PRKS can show, and is left out.",
+    "leftOut_other": "{{count}} pages of the list have no picture that PRKS can show, and are left out.",
+    "missing": "There is no list of pages (IIIF manifest) that PRKS can read at this address. You can keep an entry with the link.",
+    "several": "This address lists several sources. Open one of them at the library and paste its address, or keep an entry with the link.",
+    "tooMany": "This source has more than 2,000 pages, and PRKS cannot show so many. You can keep an entry with the link.",
+    "silent": "The library does not answer. Try again, or keep an entry with the link.",
+    "needsConnection": "Pages from a library can only be added while PRKS is connected.",
+    "getting": "Getting the list of the pages from the library…",
+    "notAdded": "The entry was created, but the library did not send the pages. Add them from the page of the entry."
   },
   "playsHere": "Videos of {{site}} play in PRKS.",
   "large": {

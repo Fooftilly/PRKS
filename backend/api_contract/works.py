@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.api_contract.boundary import omittable
 from backend.api_contract.reading_places import ReadingPlace
 from backend.api_contract.more_files import MoreFiles
-from backend.api_contract.pictures import PicturePage
+from backend.api_contract.pictures import PicturePage, PicturesFrom
 from backend.api_contract.recordings import Recording
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
@@ -301,6 +301,7 @@ class WorkDetail(BaseModel):
     more_files: MoreFiles
     book: Optional[BookFile] = Field(description="The e-book of the Work, or null.")
     pictures: Optional[list[PicturePage]] = Field(description="The pages of a source of pictures in their order, or null.")
+    pictures_from: Optional[PicturesFrom] = Field(description="The library that the pictures came from, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]

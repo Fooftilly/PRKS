@@ -15,6 +15,7 @@ import { openCamera, readIsbn, ScanError } from '../scan/reader'
 import { receiveForProcessing } from '../add-source/to-processing'
 import { startNewFileOnPaper, startNewFileWith, startNewFileWithFiles } from '../add-by-identifier/start'
 import { lookupMetadata } from '../../api/metadata-lookup'
+import { addLibraryPages } from '../../api/pictures'
 import { findAlikeWorks } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
 import { largeUploads } from '../add-source/large-uploads'
@@ -23,6 +24,7 @@ vi.mock('./new-file/save', { spy: true })
 vi.mock('../../api/processing-items', { spy: true })
 vi.mock('../../api/metadata-lookup', { spy: true })
 vi.mock('../../api/works-alike', { spy: true })
+vi.mock('../../api/pictures', { spy: true })
 vi.mock('../../api/copy-places', { spy: true })
 vi.mock('../scan/reader', { spy: true })
 
@@ -309,6 +311,19 @@ describe('New File form', () => {
     expect(called.splice(0).sort()).toEqual(cards)
     markCreated({ people: true })
     expect(called.sort()).toEqual([...cards, 'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged'].sort())
+  })
+
+  it('stales them again when the pages of a library came', async () => {
+    const changed = vi.fn()
+    vi.stubGlobal('prksMarkWorkBrowseDisplayChanged', changed)
+    open()
+    await flushPromises()
+    byId('save-work-btn').click()
+    await vi.waitFor(() => expect(saveNewFile).toHaveBeenCalledOnce())
+    const { addLibraryPages: add } = vi.mocked(saveNewFile).mock.calls[0]![0]
+    vi.mocked(addLibraryPages).mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce()
+    expect([await add('W-1', 'https://library.example/m'), changed.mock.calls.length]).toEqual([false, 0])
+    expect([await add('W-1', 'https://library.example/m'), changed.mock.calls.length]).toEqual([true, 1])
   })
 })
 
@@ -834,6 +849,20 @@ describe('New File sources', () => {
     byId('save-work-btn').click()
     await flushPromises()
     expect(create.mock.calls[0]![0]).toMatchObject({ title: 'An essay', source: null, source_url: 'https://www.example.org/essay' })
+  })
+
+  it('asks a library when the address does not look like one of a IIIF manifest', async () => {
+    let respond = (_response: Response) => {}
+    const asked = vi.fn(() => new Promise<Response>((resolve) => { respond = resolve }))
+    await enter('https://library.example/records/123.json')
+    vi.stubGlobal('fetch', asked)
+    await press('[data-address-as-library]')
+    expect(byId('work-source-kind').value).toBe('library')
+    expect(JSON.parse((asked.mock.calls as unknown as [string, RequestInit][])[0]![1].body as string)).toEqual({ url: 'https://library.example/records/123.json' })
+    expect(byId('save-work-btn').disabled).toBe(true)
+    respond(new Response(JSON.stringify({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }), { status: 422 }))
+    await flushPromises()
+    expect(byId('save-work-btn').disabled).toBe(false)
   })
 
   it('has no second address beside the player of the Internet Archive', async () => {
