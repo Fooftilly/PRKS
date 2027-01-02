@@ -404,16 +404,50 @@ function guessed(name: string): string {
   return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }[ending] ?? ''
 }
 
+/** A book needs few, and sheets that load each other twice would grow without an end. */
+const MOST_SHEETS = 64
+const IMPORT = /(?:@charset[^;]*;|@layer[^;{]*;|@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"');]+))\s*\)?([^;]*);)/iy
+
+/** The sheets that the sheet `text` of the entry `name` loads from the book, each before the one that loads it. */
+async function withImports(book: Book, name: string, text: string, found: string[], above: readonly string[] = []): Promise<void> {
+  let at = 0
+  while (at < text.length) {
+    if (/\s/.test(text[at]!)) {
+      at += 1
+      continue
+    }
+    if (text.startsWith('/*', at)) {
+      const end = text.indexOf('*/', at + 2)
+      at = end < 0 ? text.length : end + 2
+      continue
+    }
+    IMPORT.lastIndex = at
+    const rule = IMPORT.exec(text)
+    if (!rule) break
+    at += rule[0].length
+    const href = rule[1] ?? rule[2] ?? rule[3]
+    const entry = href && /^\s*(all|screen)?\s*$/i.test(rule[4]!) ? entryOf(name, href) : null
+    if (entry && !above.includes(entry.name)) await addSheet(book, entry.name, found, above)
+  }
+  found.push(text)
+}
+
+async function addSheet(book: Book, name: string, found: string[], above: readonly string[] = []): Promise<void> {
+  if (found.length + above.length >= MOST_SHEETS) return
+  // A style sheet that is not there changes only the look.
+  const text = await book.zip.bytes(name, MOST_TEXT).then(decoded, () => '')
+  if (text) await withImports(book, name, text, found, [...above, name])
+}
+
 export async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
   const found: string[] = []
   for (const one of source.querySelectorAll('link[rel~="stylesheet"][href], style')) {
     if (tagOf(one) === 'style') {
-      found.push(one.textContent ?? '')
+      await withImports(book, name, one.textContent ?? '', found)
       continue
     }
     const entry = entryOf(name, one.getAttribute('href')!)
-    // A style sheet that is not there changes only the look.
-    if (entry) found.push(await book.zip.bytes(entry.name, MOST_TEXT).then(decoded, () => ''))
+    if (entry) await addSheet(book, entry.name, found)
   }
   return found
 }
