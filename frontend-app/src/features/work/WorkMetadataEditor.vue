@@ -34,7 +34,7 @@ const emit = defineEmits<{
 
 const isVideo = props.formKind === 'video'
 const hasPlayer = isVideo || props.formKind === 'reader'
-const isSound = props.formKind === 'audio'
+const isSound = props.formKind === 'audio' || props.formKind === 'video_file'
 const filled = (...fields: WorkMetaField[]) => fields.some((field) => props.draft[field] || props.baseline?.[field])
 const isArchival = computed(() => props.draft.doc_type === 'archival')
 /** What a recording or an archive document cannot have stays out of its form, unless the field is filled. */

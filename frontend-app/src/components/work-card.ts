@@ -184,14 +184,14 @@ export function workCardThumbUrl(
     if (!wid) return ''
     return `/api/works/${wid}/thumbnail?page=${encodeURIComponent(String(workCardResolvedThumbPage(work, options)))}`
   }
-  if (workCardSourceKind(work) === 'video' && work.thumb_url) {
+  if (workCardIsVideoKind(work) && work.thumb_url) {
     return String(work.thumb_url).trim()
   }
   return ''
 }
 
 export function workCardIsVideoKind(work: PrksWorkCardWork | null | undefined): boolean {
-  return !workCardHasPdf(work) && workCardSourceKind(work) === 'video'
+  return !workCardHasPdf(work) && ['video', 'video_file'].includes(workCardSourceKind(work))
 }
 
 export function workCardEmptyThumbTitle(

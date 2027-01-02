@@ -1,4 +1,4 @@
-"""Recording HTTP controller (#2370): the length, the sound shape, the marks and the transcripts of a sound file.
+"""Recording HTTP controller (#2370): the length, the sound shape, the cover, the marks and the transcripts of a sound file or video.
 
 ``GET /api/works/:id`` answers them with the Work, without the text of the transcripts, and ``/api/assets/:id/content``
 sends the bytes. The domain module is imported when a route runs.
@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.recordings import (
+    RecordingCoverRequest,
     RecordingMeasureRequest,
     RecordingState,
     TimeMarkConflict,
@@ -53,6 +54,13 @@ def measure(req: Request) -> Response:
 
     return _answer(req, lambda: recordings.measure(
         *req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars")))
+
+
+def cover(req: Request) -> Response:
+    from backend.domain.works import recordings
+
+    return _answer(req, lambda: recordings.set_cover(
+        *req.actor, req.params["asset_id"], req.data.get("picture_id"), req.data.get("chosen", True)))
 
 
 def put_mark(req: Request) -> Response:
@@ -99,7 +107,7 @@ def delete_transcript(req: Request) -> Response:
         *req.actor, req.params["asset_id"], req.params["transcript_id"], revision))
 
 
-_NOT_FOUND = error("The Library has no such sound file.")
+_NOT_FOUND = error("The Library has no such sound file or video.")
 _MARK = "/api/assets/{asset_id}/marks/{mark_id}"
 _TRANSCRIPT = "/api/assets/{asset_id}/transcripts/{transcript_id}"
 _REVISION = (Param("revision", required=True, description="The revision that the client shows."),)
@@ -111,6 +119,12 @@ ROUTES = (
         request=body(RecordingMeasureRequest),
         description="A browser measures the file, because it can decode what it plays. Without ``bars``, the ones that "
                     "are kept stay.")),
+    route("PUT", "/api/assets/{asset_id}/cover", cover, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "setVideoCover", "Make a saved picture the cover of a video", "works",
+        {200: ok(RecordingState, "Kept."), 400: error("A bad id, or the Library has no such picture."), 404: _NOT_FOUND},
+        request=body(RecordingCoverRequest),
+        description="A browser takes the picture from the video and saves it with ``PUT /api/note-images/{picture_id}`` "
+                    "first. A sound file keeps no cover.")),
     route("PUT", _MARK, put_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTimeMark", "Make or change a named moment of a recording", "works",
         {200: ok(RecordingState, "Kept."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,

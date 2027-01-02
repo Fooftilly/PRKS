@@ -39,7 +39,7 @@ _RECORDINGS_SQL: LiteralString = """
 SELECT count(*) AS files, COALESCE(sum(byte_size), 0)::bigint AS bytes FROM (
   SELECT DISTINCT a.storage_locator, a.byte_size
     FROM prks.assets a
-   WHERE a.library_id = %(library_id)s AND a.kind = 'media_file' AND a.storage_locator IS NOT NULL
+   WHERE a.library_id = %(library_id)s AND a.kind IN ('media_file', 'video_file') AND a.storage_locator IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM prks.left_out_objects l
                       WHERE l.library_id = a.library_id AND l.name = a.storage_locator)) AS recordings
 """

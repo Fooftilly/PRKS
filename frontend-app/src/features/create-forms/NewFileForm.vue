@@ -218,7 +218,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' ? 'misc' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'film' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -496,7 +496,7 @@ function onFound(result: LookupResult): void {
 }
 
 async function onSave(): Promise<void> {
-  if (state.busy.value || state.item.value === 'asking') return
+  if (state.busy.value || state.item.value === 'asking' || state.triesFilm.value) return
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
@@ -915,7 +915,7 @@ useDialogLifecycle({
       class="prks-btn prks-btn--primary"
       :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      :disabled="state.busy.value || state.item.value === 'asking'"
+      :disabled="state.busy.value || state.item.value === 'asking' || state.triesFilm.value"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"

@@ -138,7 +138,7 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
-    media_format: MediaFormat | PictureFormat | None = Field(description="The format of a sound file or picture; null for a PDF.")
+    media_format: MediaFormat | PictureFormat | None = Field(description="The format of a sound file, video or picture; null for a PDF.")
     status: ProcessingItemStatus
     revision: int
     created_at: str

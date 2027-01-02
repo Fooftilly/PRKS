@@ -612,7 +612,7 @@ it('offers a backup without recordings only to a library that has some, and send
   activateSettingsCategory('backup')
   const wrapper = mountPanel(SettingsBackup)
   await flushPromises()
-  expect(wrapper.get('#prks-backup-last').text()).toMatch(/by Ada\. It was made without 2 recordings\.$/)
+  expect(wrapper.get('#prks-backup-last').text()).toMatch(/by Ada\. It was made without 2 recordings and videos\.$/)
   expect(wrapper.find('#prks-backup-without-recordings').exists()).toBe(false)
   await wrapper.get('#prks-backup-download-btn').trigger('click')
   await flushPromises()
@@ -632,7 +632,7 @@ it('names what the backup was made without, before and after the restore', async
   await flushPromises()
   for (const shown of [panel, dialog]) {
     const note = shown.get('[data-prks-left-out]')
-    expect(note.text()).toContain('This backup was made without 3 recordings (2.0 GB).')
+    expect(note.text()).toContain('This backup was made without 3 recordings and videos (2.0 GB).')
     expect(note.findAll('li').map((item) => item.text())).toEqual(['Interview', 'Lecture', 'and 1 more'])
   }
   keepRestoreResult({ works: 4, files_left_out: 1 })
@@ -640,5 +640,5 @@ it('names what the backup was made without, before and after the restore', async
   window.prksAlertDialog = alert as typeof window.prksAlertDialog
   mountPanel(SettingsDialogs)
   await flushPromises()
-  expect(alert.mock.calls[0][0].message).toContain('1 recording was not in the backup.')
+  expect(alert.mock.calls[0][0].message).toContain('1 recording or video was not in the backup.')
 })

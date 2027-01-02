@@ -7,6 +7,7 @@
  */
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
+import { isVideoType } from '../features/video-file/formats'
 import { sendLarge } from '../features/add-source/large-uploads'
 import { LARGE_FILE_BYTES } from './file-uploads'
 import { SOURCE_REFUSALS, type SavedFrom } from './sources'
@@ -174,7 +175,7 @@ export interface ProcessingItemUploaded {
 }
 
 /**
- * Upload one PDF, or one sound file or picture under its own content type. `key` is the upload's idempotency key: send the same key
+ * Upload one PDF, or one sound file, video or picture under its own content type. `key` is the upload's idempotency key: send the same key
  * again to retry, and the queue answers with the item it already holds. A large file goes up in parts,
  * and `largeUploads` tells how far it is.
  */
@@ -183,7 +184,7 @@ export async function uploadProcessingItem(
   key: string,
   options: { folderId?: string; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
-  const typed = file.type === 'application/pdf' || isSoundType(file.type) || isPictureType(file.type)
+  const typed = file.type === 'application/pdf' || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type)
   if (file.size > LARGE_FILE_BYTES && file instanceof File) {
     const known = typed ? file : new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified })
     return uploadedAnswer(record(await sendLarge(file, known, key, options.folderId, readRefusal)))

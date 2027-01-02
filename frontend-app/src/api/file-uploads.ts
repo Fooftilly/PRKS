@@ -6,6 +6,7 @@
 import { formatByteSize } from '../features/create-forms/new-file/byte-size'
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
+import { isVideoType } from '../features/video-file/formats'
 import { t } from '../i18n'
 import { PrksApiError, prksApiRequest } from './http'
 import type { components } from './generated/openapi'
@@ -40,7 +41,7 @@ export async function storageSpace(signal?: AbortSignal): Promise<StorageSpace> 
   const answer = await prksApiRequest('/api/storage-space', { signal }) as Record<string, unknown> | null
   return {
     ...numbers(answer, 'free_bytes', 'total_bytes', 'part_bytes'),
-    limits: numbers(answer?.limits, 'pdf', 'sound', 'picture'),
+    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture'),
   }
 }
 
@@ -50,7 +51,7 @@ function refuse(message: string, status: number, code: string): never {
 
 /** Refuses a file that is larger than the server takes. */
 function checkSize({ size, type }: File, space: StorageSpace): void {
-  const kind = isSoundType(type) ? 'sound' : isPictureType(type) ? 'picture' : 'pdf'
+  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : 'pdf'
   const limit = space.limits[kind]
   if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
 }

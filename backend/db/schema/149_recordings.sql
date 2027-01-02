@@ -1,4 +1,4 @@
--- What PRKS knows of a sound file besides its bytes (#2370).
+-- What PRKS knows of a sound file or video besides its bytes (#2370).
 -- `backend/domain/works/recordings.py` owns this file.
 --
 -- The browser that adds a recording measures it, so `duration_ms` is missing for

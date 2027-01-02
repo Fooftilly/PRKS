@@ -1,6 +1,7 @@
 import { t, type LiveText } from '../../i18n'
 import { pictureType } from '../pictures/formats'
 import { soundType } from '../sound/formats'
+import { videoType } from '../video-file/formats'
 import type { FileKind, KnownFile } from './file-kind'
 
 const WHY = {
@@ -19,7 +20,7 @@ const WHY = {
 
 /** Why PRKS cannot take a file, and what to do instead. Null for a file that it takes. */
 export function refusal({ kind, format }: KnownFile, name: string): LiveText | null {
-  if (kind === 'pdf' || (kind === 'audio' && soundType(format)) || (kind === 'picture' && pictureType(format))) return null
+  if (kind === 'pdf' || (kind === 'audio' && soundType(format)) || (kind === 'video' && videoType(format)) || (kind === 'picture' && pictureType(format))) return null
   // A damaged PDF is not told as the text or the unknown bytes it holds.
   if (/\.pdf$/i.test(name) && (kind === 'unknown' || kind === 'text')) return () => t('addSource.refused.brokenPdf')
   return () => t(WHY[kind], { format: format ? ` (${format})` : '' })

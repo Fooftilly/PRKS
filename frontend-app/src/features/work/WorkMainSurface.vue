@@ -18,6 +18,7 @@ import type { WorkSound } from '../sound/recordings'
 import type { WorkPictures } from '../pictures/pages'
 import WorkPicturesPane from '../pictures/WorkPicturesPane.vue'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
+import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
 import AddedAnyway from '../alike/AddedAnyway.vue'
 
 const props = defineProps<{
@@ -94,6 +95,7 @@ function showProblem(event: Event): void {
           </div>
           <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
           <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
+          <WorkVideoFilePane v-else-if="kind === 'video_file' && sound" :key="'video ' + sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
           <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" :found="found" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />

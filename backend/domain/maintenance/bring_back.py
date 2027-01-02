@@ -519,7 +519,7 @@ class _Rows:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 marked_text.queue_unread(self._scope, str(asset["id"]))
-            elif asset["kind"] in ("media_file", "picture_file"):
+            elif asset["kind"] in ("media_file", "video_file", "picture_file"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))

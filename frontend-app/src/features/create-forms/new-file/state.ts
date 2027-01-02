@@ -89,6 +89,8 @@ export function createNewFileState() {
   const itemFile = shallowRef<File | null>(null)
   /** The identifier of one part of the item, or '' for all of it. */
   const part = ref('')
+  /** Whether the browser still tries the chosen video. */
+  const triesFilm = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -190,6 +192,7 @@ export function createNewFileState() {
     sourcePdf.value = null
     itemFile.value = null
     part.value = ''
+    triesFilm.value = false
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -214,6 +217,7 @@ export function createNewFileState() {
     videoMeta,
     itemAddress,
     item,
+    triesFilm,
     keep,
     sourcePdf,
     itemFile,

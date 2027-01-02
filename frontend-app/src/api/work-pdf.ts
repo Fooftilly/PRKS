@@ -4,6 +4,7 @@
  */
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
+import { isVideoType } from '../features/video-file/formats'
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
 import { isAbortError, PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
@@ -101,7 +102,7 @@ export const saveSourceCopy = (workId: string, pdf: SourcePdf, attempt: CopyAtte
 
 /** Give a Work a PDF that a person downloaded from an outside source. */
 export async function saveOwnCopy(workId: string, file: File, from: SavedFrom, attempt: CopyAttempt): Promise<void> {
-  if (isSoundType(file.type) || isPictureType(file.type)) throw new CopyRefused(() => t('addSource.refused.itemNotPdf'))
+  if ([isSoundType, isVideoType, isPictureType].some((has) => has(file.type))) throw new CopyRefused(() => t('addSource.refused.itemNotPdf'))
   return takeCopy(workId, attempt, () => uploadProcessingItem(file, attempt.key), from.source, from)
 }
 

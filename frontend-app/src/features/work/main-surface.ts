@@ -10,7 +10,7 @@ import type { WorkVideoSource } from './video-embed'
  * mount into the anchor afterwards.
  */
 
-export type WorkMainSurfaceKind = 'pdf' | 'video' | 'audio' | 'pictures' | 'empty'
+export type WorkMainSurfaceKind = 'pdf' | 'video' | 'video_file' | 'audio' | 'pictures' | 'empty'
 
 export interface WorkMainSurfaceModel {
   workId: string

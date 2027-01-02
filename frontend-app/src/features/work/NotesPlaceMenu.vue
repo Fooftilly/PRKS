@@ -5,6 +5,7 @@ import { t } from '../../i18n'
 import { openPlaces, type OpenPlace } from '../places/open'
 import { placeMarkup } from '../places/place'
 import type { NoteEditor } from './note-find'
+import { spaceBefore } from './note-space'
 import { placeNotesPopover } from './notes-popover'
 
 const props = defineProps<{ currentEditor: () => NoteEditor | null }>()
@@ -27,10 +28,7 @@ async function open(asked?: string | null): Promise<void> {
 function insert({ workId, title, place, label }: OpenPlace): void {
   const cm = props.currentEditor()?.codemirror
   if (!cm || !place) return
-  const { line, ch } = cm.getCursor()
-  const before = ch && cm.getRange({ line, ch: ch - 1 }, { line, ch })
-  const space = before && !/[\s([{„“"'«‘]/u.test(before) ? ' ' : ''
-  window.prksInsertNotesMarkup?.(cm, space + placeMarkup(workId, place, title ? `${title}, ${label}` : label))
+  window.prksInsertNotesMarkup?.(cm, spaceBefore(cm) + placeMarkup(workId, place, title ? `${title}, ${label}` : label))
 }
 
 function choose(place: OpenPlace): void {

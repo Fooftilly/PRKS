@@ -2137,14 +2137,23 @@ function prksInsertPlace(ctx, cm) {
     cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true }));
 }
 
-/** The player `el` puts the time of the file `workId` into the notes beside it. */
-window.prksInsertPlaceInNotes = function (el, workId) {
+function prksTellNotesBeside(el, type, detail) {
     const ctx = window.prksContextFromElement(el);
     prksShowWorkNotes(el.closest('.work-workspace'), true);
     const cm = prksWorkNotesEditor(ctx)?.codemirror;
     if (!cm || cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
-    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true, detail: workId }));
+    cm.getWrapperElement().dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
     cm.focus();
+}
+
+/** The player `el` puts the time of the file `workId` into the notes beside it. */
+window.prksInsertPlaceInNotes = function (el, workId) {
+    prksTellNotesBeside(el, 'prks-insert-place', workId);
+};
+
+/** The same with a picture of the video, which shows the second `at`. */
+window.prksInsertPictureInNotes = function (el, workId, picture, at) {
+    prksTellNotesBeside(el, 'prks-insert-picture', { workId, picture, at });
 };
 
 /** The level tools are for list items and quotes only. */

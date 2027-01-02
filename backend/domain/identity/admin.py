@@ -265,7 +265,7 @@ def _parser() -> argparse.ArgumentParser:
     backup.add_argument("--library", required=True, help="the id of the Library")
     backup.add_argument("--out", required=True, help="an existing directory to write the archive into")
     backup.add_argument("--without-recordings", action="store_true",
-                        help="leave out the sound files of Works; the archive names them")
+                        help="leave out the sound files and videos of Works; the archive names them")
     backup.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     restore = commands.add_parser("restore", help="restore a format-2 backup in place of a Library's contents")

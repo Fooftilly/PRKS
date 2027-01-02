@@ -57,7 +57,7 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    without_recordings: bool = Field(False, description="Leaves out the sound files of Works. The archive names them.")
+    without_recordings: bool = Field(False, description="Leaves out the sound files and videos of Works. The archive names them.")
 
 
 class LeftOutFiles(BaseModel):

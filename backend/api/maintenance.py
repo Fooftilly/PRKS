@@ -105,8 +105,8 @@ def _lookup_reason(exc: BaseException) -> str:
 # -- backup -----------------------------------------------------------------------------
 
 
-INCOMPLETE_BACKUP: Final = "This backup is not complete: the server does not have the files of some recordings."
-WITHOUT_RECORDINGS: Final = "This backup is without recordings."
+INCOMPLETE_BACKUP: Final = "This backup is not complete: the server does not have the files of some recordings or videos."
+WITHOUT_RECORDINGS: Final = "This backup is without recordings and videos."
 
 
 def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]], None], *,

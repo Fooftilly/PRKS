@@ -38,9 +38,9 @@ const pixels = ({ width, height }: { width: number; height: number }) => `${widt
 
 /**
  * Puts pictures into the note where they were pasted, as one change, once the Library has them.
- * `live` tells whether the editor still holds the note.
+ * `live` tells whether the editor still holds the note. `before` comes in front of them.
  */
-export async function pastePictures(cm: PictureEditor, files: File[], live: () => boolean): Promise<PictureMessage | null> {
+export async function pastePictures(cm: PictureEditor, files: File[], live: () => boolean, before = ''): Promise<PictureMessage | null> {
   if (inNoteCode(cm, cm.getCursor('from'))) return { tone: 'error', text: t('work.notes.picture.code') }
   const selected = cm.getSelection()
   const replaced = selected ? cm.markText(cm.getCursor('from'), cm.getCursor('to'), {}) : null
@@ -74,6 +74,6 @@ export async function pastePictures(cm: PictureEditor, files: File[], live: () =
   wait.clear()
   // The mark is gone when other text took the place of the note, such as a recovered draft.
   if (!at || !live() || cm.isReadOnly()) return { tone: 'error', text: t('work.notes.picture.closed') }
-  if (written.length) cm.replaceRange(written.join(' '), place?.from ?? at, place?.to ?? at, 'paste')
+  if (written.length) cm.replaceRange(before + written.join(' '), place?.from ?? at, place?.to ?? at, 'paste')
   return messages.length ? { tone: failed ? 'error' : 'neutral', text: messages.join(' ') } : null
 }

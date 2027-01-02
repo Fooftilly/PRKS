@@ -5,6 +5,7 @@ frontend-app/** text=auto eol=lf
 tools/** text=auto eol=lf
 *.png binary
 *.pdf binary
+*.webm binary
 *.wasm binary
 *.woff2 binary
 
