@@ -619,11 +619,14 @@ function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
  */
 function prksRetryNotePictures(ctx, notes) {
     const wrap = ctx.query('.work-notes-editor-wrap');
-    notes.retriedPictures ||= new Set();
-    for (const picture of wrap ? wrap.querySelectorAll('img[src*="/api/remote-images?"]') : []) {
-        if (!picture.complete || picture.naturalWidth || notes.retriedPictures.has(picture.src)) continue;
-        notes.retriedPictures.add(picture.src);
-        picture.setAttribute('src', picture.getAttribute('src'));
+    const retried = (notes.retriedPictures ||= new Set());
+    const pictures = [...(wrap ? wrap.querySelectorAll('img[src*="/api/remote-images?"]') : [])]
+        .filter((picture) => !picture.naturalWidth && !retried.has(picture.src));
+    for (const picture of pictures) {
+        const again = () => picture.setAttribute('src', picture.getAttribute('src'));
+        retried.add(picture.src);
+        if (picture.complete) again();
+        else picture.addEventListener('error', again, { once: true });
     }
 }
 

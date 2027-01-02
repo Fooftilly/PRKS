@@ -262,6 +262,28 @@ class NoteMarkdownTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
         self.assertEqual(len(asked), 2)
 
+    def test_a_picture_that_fails_only_after_the_save_shows_too(self):
+        _server, page = self.start("words\n\nend")
+        asked = []
+
+        def answer(route):
+            asked.append(route)
+            if len(asked) > 1:
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+
+        page.route("**/api/remote-images**", answer)
+        page.evaluate("""() => {
+            window.noteSaved = new Promise((resolve) => prksSync.subscribe((event) => { if (event?.acknowledged) resolve(); }));
+            prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+                .replaceRange('![kelp](https://kelp.example/a.png)', { line: 1, ch: 0 });
+        }""")
+        page.locator(".note-live__piece img").wait_for(state="attached")
+        page.evaluate("() => window.noteSaved")
+        self.assertEqual(len(asked), 1)
+        asked[0].fulfill(status=404, body="")
+        page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
+        self.assertEqual(len(asked), 2)
+
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")
         line = page.locator(".cm-line").first
