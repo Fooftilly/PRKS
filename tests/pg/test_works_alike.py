@@ -11,10 +11,11 @@ from unittest import mock
 import psycopg
 
 from backend.domain.annotations import annotation_commands
+from backend.domain.identity.library_scope import library_query
 from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.people import role_commands
 from backend.domain.processing import commands as processing
-from backend.domain.works import alike, facts, work_commands
+from backend.domain.works import alike, facts, player_sites, work_commands
 from tests import people_fixtures, works_fixtures
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_annotations import annotation
@@ -24,7 +25,7 @@ from tests.pg.test_search_text import TextTestCase
 _TITLE = "Facing Up to the Problem of Consciousness"
 _TABLES = ("prks.works", "prks.manifestations", "prks.roles", "prks.persons", "prks.folder_files", "prks.folders",
            "prks.processing_items", "prks.assets", "prks.work_notes", "prks.annotations", "prks.work_tags",
-           "derived.work_search", "derived.asset_text")
+           "derived.work_search", "derived.asset_text", "prks.player_sites")
 
 
 class AlikeTestCase(TextTestCase):
@@ -147,6 +148,49 @@ class AlikeWorkTests(AlikeTestCase):
         self.assertEqual(self.find(video_url="https://player.vimeo.com/video/12"), [(ours, "same")])
         self.assertEqual(self.find(ctx=other, video_url="https://vimeo.com/12"), [(theirs, "same")])
         self.assertEqual(self.find(video_url="https://vimeo.com/12/abcdef"), [])
+
+    def test_each_address_of_a_video_on_an_added_site_names_one_video_in_this_library_only(self) -> None:
+        short, long = "kkGMgK9ZtnKfYAgnEtQxbv", "9c9de5e8-0a1e-484a-b099-e80766180a6d"
+        other = self.other_actor().context
+        self.without_row_security()
+        for ctx in (self.ctx, other):
+            player_sites.added(self.db, ctx, player_sites.Learned(
+                "tube.example", "/w/{id}", "https://tube.example/videos/embed/{id}", "https://tube.example/videos/embed/a"))
+            player_sites.added(self.db, ctx, player_sites.Learned(
+                "view.example", "/see?v={id}", "https://view.example/e/{id}", "https://view.example/e/a"))
+
+        def entry(ctx: Any, url: str) -> str:
+            work = self.work("Clocks", ctx)
+            with psycopg.connect(self.harness.fixture_conninfo(self.database_name), autocommit=True) as conn:
+                conn.execute("UPDATE prks.manifestations SET url = %s WHERE work_id = %s", (url, work))
+            return work
+
+        theirs = entry(other, f"https://tube.example/w/{short}")
+        self.assertEqual(self.find(video_url=f"https://tube.example/w/{short}"), [])
+        ours = entry(self.ctx, f"https://tube.example/w/{short}?start=1m")
+        plain = entry(self.ctx, f"https://view.example/see?v={short}")
+        entry(self.ctx, "https://tube.example/about")
+        for address in (f"https://tube.example/videos/watch/{long}", f"https://www.tube.example/w/{long.upper()}",
+                        f"http://tube.example/w/{short}?autoplay=1"):
+            with self.subTest(address=address):
+                self.assertEqual(self.find(video_url=address), [(ours, "same")])
+        self.assertEqual(self.find(ctx=other, video_url=f"https://tube.example/w/{long}"), [(theirs, "same")])
+        self.assertEqual(self.find(video_url=f"https://tube.example/w/{long}", doi="10.48550/arXiv.2410.11112"), [(ours, "same")])
+        # Only PeerTube writes one video in two ways.
+        self.assertEqual(self.find(video_url=f"https://view.example/see?lang=en&v={short}"), [(plain, "same")])
+        for address in (f"https://view.example/see?v={long}", f"https://tube.example/w/{short[:-1]}c",
+                        "https://tube.example/about", "https://else.example/w/" + short, "https://[", "tube.example"):
+            with self.subTest(address=address):
+                self.assertEqual(self.find(video_url=address), [])
+
+        def holding(address: str) -> list[str]:
+            return library_query(self.db, self.ctx, lambda scope: player_sites.holding(scope, address))
+
+        self.assertEqual(holding(f"https://tube.example/w/{long}"), [ours])
+        player_sites.added(self.db, other, player_sites.Learned(
+            "theirs.example", "/v/{id}", "https://theirs.example/e/{id}", "https://theirs.example/e/a"))
+        entry(self.ctx, "https://theirs.example/v/1")
+        self.assertEqual(holding("https://theirs.example/v/1"), [])
 
     def test_an_item_of_the_internet_archive_is_found_by_its_page_and_its_recordings(self) -> None:
         def add(ctx: Any, **source: str) -> str:

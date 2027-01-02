@@ -26,6 +26,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.sources import registry
 from backend.domain.sources.interface import Source
+from backend.domain.works import player_sites
 from backend.domain.works.publication import Citation, identifier_keys
 from backend.domain.works.video_sites import SITES, read_video
 
@@ -102,6 +103,11 @@ _SAME_VIDEO: LiteralString = _WORK + """
     UNION ALL
     SELECT 1 WHERE w.id = ANY(%(named)s::text[])
 )
+ORDER BY w.created_at, w.id
+LIMIT %(limit)s
+"""
+_THESE: LiteralString = _WORK + """
+  AND w.id = ANY(%(work_ids)s::text[])
 ORDER BY w.created_at, w.id
 LIMIT %(limit)s
 """
@@ -257,7 +263,8 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     if probe.item_id:
         for row in scope.execute(_SAME_FILE, {"item_id": probe.item_id, "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "file")
-    named = registry.read_address(probe.video_url) or read_video(probe.video_url) or registry.read_doi(probe.doi)
+    at_known_site = registry.read_address(probe.video_url) or read_video(probe.video_url)
+    named = at_known_site or registry.read_doi(probe.doi)
     if named is not None:
         provider, video_id = named
         source = registry.SOURCES.get(provider)
@@ -269,6 +276,10 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
                 "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if source is not None and source.has_parts and video_id == whole else None,
                 "versions": f"^{re.escape(whole)}(?:{source.version})$" if source is not None and source.version else None,
                 "pages": [page(one) for one in ids], "named": [] if source is None else _named(scope, source, video_id, whole), "limit": LIMIT}):
+            found.setdefault(row["id"], _answer(dict(row), "same"))
+    if at_known_site is None and probe.video_url:
+        work_ids = player_sites.holding(scope, probe.video_url)
+        for row in scope.execute(_THESE, {"work_ids": work_ids, "limit": LIMIT}) if work_ids else ():
             found.setdefault(row["id"], _answer(dict(row), "same"))
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))

@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import MINIMAL_PDF, seed_playlists_library
+from tests.e2e.fixtures import MINIMAL_PDF, PLAYLIST_B_TITLE, seed_playlists_library
 from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium, wait_for_async
 
 
@@ -508,6 +508,8 @@ class OutsideSourceTests(unittest.TestCase):
 
 
 _TUBE = "https://tube.example.org/w/kLm4NoPqRsTuVwXy"
+# One video of PeerTube, as it writes it in its two addresses.
+_SHORT_ID, _LONG_ID = "kkGMgK9ZtnKfYAgnEtQxbv", "9c9de5e8-0a1e-484a-b099-e80766180a6d"
 
 
 class PlayerSiteTests(unittest.TestCase):
@@ -533,6 +535,12 @@ class PlayerSiteTests(unittest.TestCase):
                                     "https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy")
         store.run(player_sites.added, site)
         return store.run(player_sites.listed)
+
+    def _switch(self, site, enabled):
+        from backend.domain.works import player_sites
+        from tests.e2e.library_store import library_for
+
+        library_for(self.server).run(player_sites.switched, site, enabled)
 
     def _settings(self):
         page = self.page
@@ -599,6 +607,57 @@ class PlayerSiteTests(unittest.TestCase):
         page.get_by_role("button", name="Play from tube.example.org").wait_for()
         page.locator(".work-workspace:not(.work-workspace--notes-collapsed)").wait_for()
         self.assertEqual(page.locator('[data-prks-role="work-notes-collapse-btn"]').get_attribute("aria-expanded"), "true")
+
+    def test_such_a_video_goes_into_a_playlist_and_is_known_by_its_other_address(self):
+        from playwright.sync_api import expect
+
+        self._allow()
+        page = self.page
+        page.locator("#prks-ribbon-new-file").click()
+        page.locator("#work-source-address").fill(f"https://tube.example.org/w/{_SHORT_ID}")
+        page.locator("[data-look-up-source]").click()
+        page.locator("[data-prks-plays-here]").wait_for()
+        page.locator("#work-title").fill("Tides")
+        page.locator("#work-upload-more-details > summary").click()
+        page.locator("#work-video-playlist-search").fill("Unvisited")
+        page.locator("#work-video-playlist-results").get_by_text(PLAYLIST_B_TITLE).click()
+        page.locator("#save-work-btn").click()
+        card = page.locator('[data-prks-role="work-playlist-card"]')
+        expect(card).to_contain_text(PLAYLIST_B_TITLE)
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+
+        # The sites come after the panel of a page that is opened first.
+        page.reload()
+        expect(card).to_contain_text(PLAYLIST_B_TITLE)
+        card.get_by_role("button", name="Edit").click()
+        new = card.get_by_role("button", name="New…")
+        expect(new).to_be_visible()
+        # Without its site the entry is a link: it can only leave the playlist.
+        site = page.evaluate("async () => (await (await prksRequest('/api/player-sites')).json()).added[0].id")
+        self._switch(site, False)
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        expect(new).to_be_hidden()
+        expect(page.locator("#prks-work-playlist-search")).to_be_hidden()
+        card.get_by_role("button", name="Remove from playlist").click()
+        expect(card).to_contain_text("Not in a playlist")
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        page.reload()
+        page.get_by_role("link", name="Open the web page").wait_for()
+        expect(card).to_be_hidden()
+        self._switch(site, True)
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        expect(card).to_contain_text("Not in a playlist")
+
+        page.locator("#prks-ribbon-new-file").click()
+        page.locator("#work-source-address").fill(f"https://tube.example.org/videos/watch/{_LONG_ID}")
+        page.locator("[data-look-up-source]").click()
+        expect(page.locator("#work-modal [data-alike-match='same']").first).to_contain_text("Tides")
+
+        page = self.context.new_page()
+        page.goto(f"{self.server.origin}/#/playlists/{self.server.ids['playlist_b']}")
+        page.locator("#prks-playlist-toggle-edit").click()
+        page.locator("#prks-playlist-add-search").fill("Tides")
+        expect(page.locator("#prks-playlist-add-results")).to_contain_text("Tides")
 
     def test_a_reader_sees_which_sites_play_and_changes_nothing(self):
         from playwright.sync_api import expect

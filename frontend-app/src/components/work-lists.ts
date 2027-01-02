@@ -1,5 +1,6 @@
 import { joinFacts } from '../i18n/bidi'
-import { workCardCreditText, workCardId, workCardSourceKind, workCardTitle, workCardYearPlain, type PrksWorkCardWork } from './work-card'
+import { isVideoWork } from '../features/player-sites/video-work'
+import { workCardCreditText, workCardId, workCardTitle, workCardYearPlain, type PrksWorkCardWork } from './work-card'
 
 export interface ListedWork {
   readonly id: string
@@ -57,6 +58,7 @@ export function listedWork(work: PrksWorkCardWork, shown: boolean): ListedWork {
     title: workCardTitle(work),
     meta: joinFacts([workCardCreditText(work), workCardYearPlain(work)]),
     shown,
-    video: workCardSourceKind(work) === 'video',
+    // The sites can come after the list.
+    get video() { return isVideoWork(work) },
   }
 }

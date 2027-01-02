@@ -30,6 +30,7 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerLookUpBridge } from './features/look-up/cards'
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
+import { registerVideoWork } from './features/player-sites/video-work'
 import { registerWorkLists } from './components/work-lists'
 import { registerWorkSelection } from './features/work-selection/selection'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
@@ -115,6 +116,7 @@ registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerLookUpBridge(window)
 registerWorkLists(window)
+registerVideoWork(window)
 registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)

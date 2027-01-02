@@ -4237,7 +4237,7 @@ function prksWorkRightPanelStackHtml(work, mode = 'view', ownerCtx) {
     const notes = renderPrksPrivateNotesCard('work', work.id, work.private_notes);
     const inferred = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
     const playlistCard =
-        inferred === 'video' && typeof renderPlaylistAttachControlsHtml === 'function'
+        (inferred === 'video' || work.playlist_id || (!inferred && work.source_url)) && typeof renderPlaylistAttachControlsHtml === 'function'
             ? renderPlaylistAttachControlsHtml(work, ownerCtx)
             : '';
     const folderCard =

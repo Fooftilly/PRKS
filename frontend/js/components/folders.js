@@ -1033,7 +1033,7 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
             <div id="prks-work-folder-search-selection" class="meta-row folder-picker__selection"></div>
             <div class="prks-work-folder-controls">
                 <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn" disabled>${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">${prksWorkFolderEsc(prksI18n.t('bulk.clear'))}</button>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.clear'))}</button>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-new-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.new'))}</button>
             </div>
             <p id="prks-work-folder-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
