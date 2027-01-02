@@ -1844,6 +1844,7 @@ export interface MessageParams {
   'moreFiles.notRead': never
   'moreFiles.notSaved': never
   'moreFiles.offline': never
+  'moreFiles.oldHighlights': never
   'moreFiles.onlyDownload': never
   'moreFiles.opening': never
   'moreFiles.passages': { count: number }
