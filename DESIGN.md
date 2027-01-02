@@ -854,7 +854,7 @@ Tab and Shift+Tab leave the editor and never change the note. **One level deeper
 - **Live** is the default. The note is formatted while it is written. The marks of a bold word, a link or a code span stand there only while the caret is at it; the marks of a heading and a quote while the caret is in the line, and the fences of a code block while it is in the block. A selection shows marks only at its two ends, and nothing changes while the pointer is pressed. The mark of a list item takes the same room as its sign, so the words do not move.
 - **Source** shows the Markdown with all marks.
 - **Preview** is for reading. Ctrl/Cmd+P opens it and goes back to the mode before it.
-- The device keeps the chosen mode for the next note. An empty note opens in Live, because it is opened to write. Find in note leaves Preview for a moment and does not change the choice.
+- The device keeps the chosen mode for the next note. A device that kept Preview opens an empty note in Live, because it is opened to write. Find in note leaves Preview for a moment and does not change the choice.
 - A mode MUST NOT change the note, its save state or Undo. Copied text is always Markdown.
 - A click on a link in Live opens it, as in Preview, with the same card. To change the link, go to it with the arrow keys or click beside it. A box ticks its task. Neither is a stop for Tab, which leaves the editor; the keyboard opens links in Preview.
 - Pictures and formulas in a line show as in Preview. Tables, footnotes, formulas over several lines and links by reference stay as they are written.

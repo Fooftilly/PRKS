@@ -460,7 +460,7 @@ body {
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], [data-prks-role="research-text-save"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
+        .live, .source, .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
         .prks-task-list, .prks-outdent, .prks-indent),
     .work-notes-more-tools > button:not(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen),
     .prks-notes-more:not(:has(+ .work-notes-more-tools > button:is(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen)))
@@ -17704,9 +17704,11 @@ a.prks-project-link__title:focus-visible {
 .note-live .note-live__item-6 { --note-depth: 6; }
 
 .note-live .cm-line.note-live__todo { --note-sign: 2.4em; }
+.note-live .cm-line.note-live__todo--numbered { --note-sign: 4em; }
 .work-notes-pane[data-notes-font="serif"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 1.9em; }
 .work-notes-pane[data-notes-font="mono"] .note-live .cm-line[class*="note-live__item-"] { --note-step: 2.5em; }
 .work-notes-pane[data-notes-font="mono"] .note-live .cm-line.note-live__todo { --note-sign: 3.7em; }
+.work-notes-pane[data-notes-font="mono"] .note-live .cm-line.note-live__todo--numbered { --note-sign: 6.1em; }
 
 /* The sign stands before the words, so a written mark in its place moves nothing. */
 .note-live__mark {

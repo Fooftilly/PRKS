@@ -64,12 +64,12 @@ class Sign extends WidgetType {
 const TASK = /^\[[ xX]\]/
 
 class TaskBox extends WidgetType {
-  constructor(readonly done: boolean, readonly locked: boolean, readonly label: string) {
+  constructor(readonly done: boolean, readonly locked: boolean, readonly label: string, readonly number: string) {
     super()
   }
 
   override eq(other: TaskBox): boolean {
-    return other.done === this.done && other.locked === this.locked && other.label === this.label
+    return other.done === this.done && other.locked === this.locked && other.label === this.label && other.number === this.number
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -91,7 +91,7 @@ class TaskBox extends WidgetType {
         changes: { from: line.from + at + 1, to: line.from + at + 2, insert: this.done ? ' ' : 'x' }, userEvent: 'input.task',
       })
     })
-    place.append(box)
+    place.append(this.number, box)
     return place
   }
 }
@@ -235,8 +235,10 @@ class Drawing {
     const mark = node.getChild('ListMark')
     if (!mark || mark.from < within.from) return
     const marker = node.getChild('Task')?.getChild('TaskMarker')
+    const isNumbered = node.parent?.name === 'OrderedList'
     const words = this.pastSpace(marker?.to ?? mark.to, line)
     if (marker) this.look(line, 'note-live__todo')
+    if (marker && isNumbered) this.look(line, 'note-live__todo--numbered')
     // An item around this one took the line for its text.
     this.indents.delete(line.from)
     const first = this.pastQuotes(node, line)
@@ -250,9 +252,9 @@ class Drawing {
     this.hide(start, mark.from)
     if (marker) {
       const label = this.state.sliceDoc(words, line.to)
-      const box = new TaskBox(/x/i.test(this.state.sliceDoc(marker.from, marker.to)), this.state.readOnly, label)
+      const box = new TaskBox(/x/i.test(this.state.sliceDoc(marker.from, marker.to)), this.state.readOnly, label, isNumbered ? this.state.sliceDoc(mark.from, marker.from) : '')
       this.ranges.push(Decoration.replace({ widget: box }).range(mark.from, words))
-    } else if (node.parent?.name === 'BulletList') this.ranges.push(BULLETS[Math.min(depth, BULLETS.length) - 1]!.range(mark.from, words))
+    } else if (!isNumbered) this.ranges.push(BULLETS[Math.min(depth, BULLETS.length) - 1]!.range(mark.from, words))
     else this.ranges.push(MARK.range(mark.from, words))
   }
 

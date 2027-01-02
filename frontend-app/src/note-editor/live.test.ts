@@ -105,6 +105,13 @@ describe('Live', () => {
     expect(piece()).not.toBe(first)
   })
 
+  it('shows the number of a task beside its box', () => {
+    start('10. [ ] read\n\nend\n')
+    expect(lines()[0]).toBe('10. read')
+    document.querySelector<HTMLInputElement>('.note-task__box')!.click()
+    expect(editor.value()).toBe('10. [x] read\n\nend\n')
+  })
+
   it('knows a formula as soon as its end is written, and only there', () => {
     start('$$\n\n**a**\n\n')
     expect(lines()[2]).toBe('a')

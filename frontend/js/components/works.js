@@ -613,6 +613,20 @@ function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     if (place) place.restore();
 }
 
+/**
+ * Asks once more for the pictures of other sites that failed. The server fetches only what a saved note names, and a
+ * picture is asked for as soon as it is written.
+ */
+function prksRetryNotePictures(ctx, notes) {
+    const wrap = ctx.query('.work-notes-editor-wrap');
+    notes.retriedPictures ||= new Set();
+    for (const picture of wrap ? wrap.querySelectorAll('img[src*="/api/remote-images?"]') : []) {
+        if (!picture.complete || picture.naturalWidth || notes.retriedPictures.has(picture.src)) continue;
+        notes.retriedPictures.add(picture.src);
+        picture.setAttribute('src', picture.getAttribute('src'));
+    }
+}
+
 function prksPaintNotePreview(preview, html) {
     preview.innerHTML = html;
     prksNotesPreviewHtml.set(preview, html);
@@ -2211,6 +2225,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             if (!prksIsNoteBodyOperation(ack.op) || ack.op.entity_id !== workNotes.workId) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
+            prksRetryNotePictures(ctx, workNotes);
             if (workNotes.drafting) return;
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;

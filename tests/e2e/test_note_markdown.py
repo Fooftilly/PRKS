@@ -203,7 +203,7 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(self.server_note(server), "# Tides\n\nThe **moonlight** pulls.\n\n- one\n- two")
 
     def test_the_words_of_an_item_stay_where_they_are_when_its_mark_is_written(self):
-        _server, page = self.start("- one\n  - two\n    more\n      - deep\n- [ ] task\n  - [x] inner\n\n10. ten\n    11. more\n\nend")
+        _server, page = self.start("- one\n  - two\n    more\n      - deep\n- [ ] task\n  - [x] inner\n\n10. ten\n    11. more\n\n12. [x] done\n\nend")
         words = """(line) => {
             const row = document.querySelectorAll('.cm-line')[line];
             const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -214,11 +214,11 @@ class NoteMarkdownTests(unittest.TestCase):
             const { left, top } = range.getBoundingClientRect();
             return [last.data, Math.round(left), Math.round(top)];
         }"""
-        places = ((0, 1), (1, 1), (1, 3), (2, 2), (3, 7), (4, 3), (5, 4), (7, 1), (8, 5))
+        places = ((0, 1), (1, 1), (1, 3), (2, 2), (3, 7), (4, 3), (5, 4), (7, 1), (8, 5), (10, 3), (10, 5))
         for font, (line, ch) in product(("inter", "serif", "mono"), places):
             with self.subTest(font=font, line=line, ch=ch):
                 page.locator(".work-notes-pane").evaluate("(pane, font) => { pane.dataset.notesFont = font; }", font)
-                self.caret(page, 10, 0)
+                self.caret(page, 12, 0)
                 before = page.evaluate(words, line)
                 self.caret(page, line, ch)
                 self.assertEqual(page.evaluate("line => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.getLine(line)", line),
@@ -242,6 +242,25 @@ class NoteMarkdownTests(unittest.TestCase):
                 self.caret(page, line, 0)
                 self.assertEqual(page.locator(".cm-line").nth(line if line == 1 else line + 1).text_content(), mark)
                 self.assertEqual(page.evaluate(tops), before)
+
+    def test_a_picture_from_another_site_shows_when_the_note_that_names_it_is_saved(self):
+        _server, page = self.start("words\n\nend")
+        asked = []
+
+        def answer(route):
+            asked.append(route.request.url)
+            if len(asked) == 1:
+                route.fulfill(status=404, body="")
+            else:
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+
+        page.route("**/api/remote-images**", answer)
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+            .replaceRange('![kelp](https://kelp.example/a.png)', { line: 1, ch: 0 })""")
+        picture = page.locator(".note-live__piece img")
+        picture.wait_for(state="attached")
+        page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
+        self.assertEqual(len(asked), 2)
 
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")
@@ -490,6 +509,8 @@ class NoteMarkdownTests(unittest.TestCase):
         page.locator(PREVIEW + " .note-task").first.wait_for()
         boxes = page.locator(PREVIEW + " input[type=checkbox]")
         self.assertEqual(boxes.evaluate_all("all => all.map((el) => el.disabled)"), [True, True, True])
+        for mode in ("live", "source", "preview"):
+            self.assertFalse(page.locator(f".editor-toolbar .{mode}").is_visible(), mode)
 
 
 if __name__ == "__main__":
