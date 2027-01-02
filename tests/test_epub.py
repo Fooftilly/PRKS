@@ -16,6 +16,17 @@ from backend.pdf.pdf_text import PDFTextExtractionError
 from tests.epub_files import HOSTILE, PROTECTED, book
 
 
+def without_utf8_flag(data: bytes) -> bytes:
+    """The archive as tools write it that do not say how they write the names."""
+    plain = bytearray(data)
+    for header, flags in ((b"PK\x03\x04", 7), (b"PK\x01\x02", 9)):
+        at = plain.find(header)
+        while at >= 0:
+            plain[at + flags] &= ~0x08
+            at = plain.find(header, at + 1)
+    return bytes(plain)
+
+
 class EpubTests(unittest.TestCase):
     def stored(self, data: bytes) -> str:
         folder = tempfile.TemporaryDirectory()
@@ -48,6 +59,14 @@ class EpubTests(unittest.TestCase):
         self.assertEqual((found.pages, found.empty, found.truncated), (2, False, False))
         self.assertIn("First\nMarmalade & tea\nHostile\nPlain words.", found.text)
         self.assertNotIn("window.hurt", found.text)
+
+    def test_names_with_letters_outside_ascii_are_found_without_the_flag_of_the_archive(self) -> None:
+        plain = without_utf8_flag(book(sections={"luka-č": "<p>Marmalade</p>"}, files={"OEBPS/é.txt": b"note"}))
+        self.assertEqual({entry.flag_bits & 0x800 for entry in zipfile.ZipFile(io.BytesIO(plain)).infolist()}, {0})
+        self.assertEqual(epub.extract_text(self.stored(plain), 1000).text, "Marmalade")
+        # A name that is no UTF-8 takes only its own file away.
+        ascii_only = without_utf8_flag(book(sections={"one": "<p>Marmalade</p>"}, files={"OEBPS/é.txt": b"note"}))
+        self.assertEqual(epub.extract_text(self.stored(ascii_only.replace("é.txt".encode(), b"\x82_.txt")), 1000).text, "Marmalade")
 
     def test_the_number_of_a_printed_page_is_no_text(self) -> None:
         words = "The keeper wrote a long letter to the harbour of the north."

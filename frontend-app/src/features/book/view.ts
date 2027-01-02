@@ -29,7 +29,8 @@ export class BookView {
   private atEnd = false
   /** How far under the top of the screen it stands. */
   private under = 0
-  private held = false
+  /** Where the scroller last stood, and its size then. */
+  private stood = { left: 0, top: 0, width: 0, height: 0 }
   private readonly watcher: ResizeObserver
 
   constructor(private readonly host: HTMLElement, private readonly moved: () => void) {
@@ -55,11 +56,14 @@ export class BookView {
     if (this.pages) this.put()
   }
 
+  /** The event of a move comes later. The view itself moves the text, and the browser does when the text gets shorter: both say nothing about the reader. */
   private readonly onScroll = () => {
-    if (this.held) {
-      this.held = false
-      return
-    }
+    const { left, top, width, height } = this.stood
+    const now = this.standing()
+    // After a new size the watcher puts the words back.
+    if (now.width !== width || now.height !== height) return
+    if (now.left === left && now.top === top) return
+    this.stood = now
     this.anchor = this.placeNow()
     this.under = 0
     this.atEnd = false
@@ -148,10 +152,13 @@ export class BookView {
   }
 
   private scrollTo(left: number, top: number): void {
-    const { scrollLeft, scrollTop } = this.scroller
     this.scroller.scrollTo({ left, top, behavior: 'instant' })
-    // The event of this move comes later, and says nothing about the reader.
-    this.held = scrollLeft !== this.scroller.scrollLeft || scrollTop !== this.scroller.scrollTop
+    this.stood = this.standing()
+  }
+
+  private standing(): BookView['stood'] {
+    const { scrollLeft: left, scrollTop: top, clientWidth: width, clientHeight: height } = this.scroller
+    return { left, top, width, height }
   }
 
   private get turn(): number {
