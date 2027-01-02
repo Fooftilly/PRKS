@@ -333,6 +333,10 @@ class FirstRunSetupTests(unittest.TestCase):
             assert with_picture is not None
             self.assertGreaterEqual(with_picture["y"], 0)
             self.assertLessEqual(with_picture["y"] + with_picture["height"], height)
+            room = picture.bounding_box()
+            assert room is not None
+            self.assertTrue(any(one[side] + one[size] <= other[side] for one, other in ((room, with_picture), (with_picture, room))
+                                for side, size in (("x", "width"), ("y", "height"))), (width, room, with_picture))
             page.evaluate("() => { document.querySelector('.prks-reading-room').style.display = 'none'; }")
             self.assertEqual(form.bounding_box(), with_picture)
             page.evaluate("() => { document.querySelector('.prks-reading-room').style.display = ''; }")
