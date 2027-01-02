@@ -459,7 +459,7 @@ jobs:
            github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
         timeout-minutes: 1
-        uses: Mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        uses: Mergifyio/gha-mergify-ci@c7ca96a211d5013e205c833587bb92f2e321f9f3 # v51
         with:
           action: junit-process
           token: ${{ secrets.MERGIFY_TOKEN }}
