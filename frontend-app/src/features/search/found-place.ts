@@ -5,7 +5,7 @@ import { withBrokenWords } from './broken-words'
 import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
-export const FOUND_FIELDS = ['pdf', 'transcript', 'transcription', 'book', 'place', 'region', 'notes'] as const
+export const FOUND_FIELDS = ['pdf', 'transcript', 'transcription', 'book', 'text', 'place', 'region', 'notes'] as const
 export type FoundField = (typeof FOUND_FIELDS)[number]
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */

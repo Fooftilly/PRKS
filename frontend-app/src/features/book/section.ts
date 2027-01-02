@@ -86,6 +86,8 @@ export interface Section {
   readonly pages: readonly SectionPage[]
   /** Where the element with this id stands in the text. */
   readonly places: ReadonlyMap<string, number>
+  /** What stands on the page for a text that the page does not show, such as the drawing of a formula. */
+  readonly drawings: ReadonlyMap<Text, Element>
   readonly links: WeakMap<Element, Target>
   /** The style sheets that the section names, as text. */
   readonly styles: readonly string[]
@@ -106,6 +108,7 @@ function keepSize(from: Element, image: HTMLElement): void {
 
 /** What one parsed section says, before anything is built for the page. */
 export async function readSection(book: Book, number: number): Promise<Document> {
+  if (book.read) return book.read(number)
   const text = undeclared(await book.zip.bytes(book.sections[number]!.name, MOST_TEXT))
   const read = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   // Old books hold HTML that is no XML.
@@ -126,7 +129,7 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places' |
         parts.push((node as Text).data)
         at += (node as Text).data.length
       }
-      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
+      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG && !NOT_COUNTED.has(node)) {
         if (node.id && !places.has(node.id)) places.set(node.id, at)
         if (isPageMark(node)) {
           const label = pageOfMark(node)
@@ -173,12 +176,14 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
+  const drawings = new Map<Text, Element>()
   const urls: Promise<string>[] = []
   const shared = new Map<string, Promise<string>>()
   let room = MOST_PICTURES
   let before: Promise<unknown> = Promise.resolve()
   let at = 0
   let broken = false
+  let counted = true
   let closed = false
 
   /** One picture after the other, so that only one of them is in memory twice. */
@@ -260,9 +265,10 @@ export async function openSection(book: Book, number: number, pictures = true): 
         const text = node as Text
         if (!text.data) continue
         const shown = document.createTextNode(text.data)
+        to.append(shown)
+        if (!counted) continue
         pieces.push({ source: text, shown, start: at, end: at += text.data.length, block, afterBreak: broken })
         broken = false
-        to.append(shown)
       } else if (node instanceof Element) element(node, to, block)
     }
   }
@@ -301,6 +307,15 @@ export async function openSection(book: Book, number: number, pictures = true): 
     }
     if (from.namespaceURI === SVG) {
       if (tag === 'svg') to.append(drawing(from))
+      return
+    }
+    if (NOT_COUNTED.has(from) && counted) {
+      to.lastElementChild?.setAttribute('aria-hidden', 'true')
+      counted = false
+      const text = pieces.at(-1)?.shown
+      element(from, to, block)
+      if (text && text.parentElement === to.lastElementChild?.previousElementSibling) drawings.set(text, to.lastElementChild!)
+      counted = true
       return
     }
     if (from.namespaceURI === MATH) {
@@ -345,7 +360,8 @@ export async function openSection(book: Book, number: number, pictures = true): 
 
   const inlineStyles: [HTMLElement, string][] = []
   const shown = document.createElement('div')
-  shown.className = 'section'
+  shown.className = `section ${book.format}`
+  if (book.lines) shown.style.setProperty('counter-reset', `line ${book.lines[number]! - 1}`)
   const body = bodyOf(source)
   const root = source.documentElement
   shown.lang = body.getAttribute('lang') || root.getAttribute('lang') || root.getAttribute('xml:lang') || book.language
@@ -366,7 +382,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     return place === undefined ? [] : [{ label: page.label, at: place }]
   })
   return {
-    number, source, shown, pieces, signs, places, links,
+    number, source, shown, pieces, signs, places, links, drawings,
     text: pieces.map(({ source: { data } }) => data).join(''),
     pages: (listed.length ? listed : pages).sort((one, two) => one.at - two.at),
     styles: await stylesOf(book, name, source),
@@ -376,6 +392,9 @@ export async function openSection(book: Book, number: number, pictures = true): 
     },
   }
 }
+
+/** Elements that are shown and are no text of the section: the text beside them says the same. */
+export const NOT_COUNTED = new WeakSet<Element>()
 
 /** The `style` attribute that an element of the book had. `styles.ts` takes the harmless part of it. */
 export const INLINE = new WeakMap<HTMLElement, string>()

@@ -198,7 +198,7 @@ class Target:
 
 
 def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[str] = None, books: bool = False) -> Target:
-    kinds = ["managed_file", "book_file"] if books else ["managed_file"]
+    kinds = ["managed_file", "book_file", "text_file"] if books else ["managed_file"]
     row = scope.execute(_PRIMARY_FILE if named is None else _NAMED_FILE,
                         {"work_id": work_id, "asset_id": named, "kinds": kinds}).fetchone()
     if row is None:
@@ -236,7 +236,7 @@ def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
 
 
 def is_main(scope: LibraryScope, target: Target) -> bool:
-    row = scope.execute(_PRIMARY_FILE, {"work_id": target.work_id, "kinds": ["managed_file", "book_file"]}).fetchone()
+    row = scope.execute(_PRIMARY_FILE, {"work_id": target.work_id, "kinds": ["managed_file", "book_file", "text_file"]}).fetchone()
     return row is not None and str(row["id"]) == target.asset_id
 
 

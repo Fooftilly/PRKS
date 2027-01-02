@@ -231,7 +231,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     asset = _locked_asset(scope, asset_id)
     if asset is None:
         raise refuse(SOURCE_NOT_FOUND)
-    if asset["kind"] != ("book_file" if method == "reader_text" else "managed_file") or asset["state"] != "active":
+    if asset["kind"] not in (("book_file", "text_file") if method == "reader_text" else ("managed_file",)) or asset["state"] != "active":
         raise refuse(SOURCE_UNAVAILABLE)
     now = version(scope)
     if now is None or now[1] != document:

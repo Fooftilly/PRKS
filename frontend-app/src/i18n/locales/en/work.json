@@ -575,7 +575,11 @@
     "final": "You cannot undo it.",
     "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",
-    "failed": "Error deleting file!"
+    "failed": "Error deleting file!",
+    "text": "This deletes the text, its notes and its highlights.",
+    "textPassages_one": "This deletes the text, its notes, its highlights and {{count}} Passage.",
+    "textPassages_other": "This deletes the text, its notes, its highlights and {{count}} Passages.",
+    "textPassagesUnknown": "This deletes the text, its notes, its highlights and any Passages."
   },
   "browse": {
     "layout": "Work browse layout",

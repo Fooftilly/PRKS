@@ -257,10 +257,10 @@ describe('Processing queue', () => {
       upload: vi.fn(async () => ({ item: item('a'), created: true, duplicates: NO_DUPLICATES })),
       remove: vi.fn(async () => item('a', { status: 'deleted' })),
     }))
-    await queue.upload([new File(['%PDF-'], 'a.pdf'), new File(['notes'], 'notes.txt')])
+    await queue.upload([new File(['%PDF-'], 'a.pdf'), new File(['notes'], 'notes.log')])
     expect(queue.state.uploads).toHaveLength(2)
     await queue.remove('a')
-    expect(queue.state.uploads.map(note => note.filename)).toEqual(['notes.txt'])
+    expect(queue.state.uploads.map(note => note.filename)).toEqual(['notes.log'])
   })
 
   it('uploads each PDF with its own key and refuses other files', async () => {
@@ -272,7 +272,7 @@ describe('Processing queue', () => {
     const queue = new ProcessingQueue(fakeApi({ upload }))
     await queue.upload([
       new File(['%PDF-'], 'one.pdf', { type: 'application/pdf' }),
-      new File(['Some notes'], 'notes.txt', { type: 'text/plain' }),
+      new File(['Some notes'], 'notes.log'),
       new File(['%PDF-'], 'again.pdf'),
     ])
     expect(upload).toHaveBeenCalledTimes(2)
@@ -280,7 +280,7 @@ describe('Processing queue', () => {
     expect(new Set(keys).size).toBe(2)
     expect(queue.state.uploads.map((one) => [one.filename, one.state, one.message()])).toEqual([
       ['one.pdf', 'done', 'Added to the queue.'],
-      ['notes.txt', 'failed', 'This is a text. PRKS cannot open it yet. Save it as a PDF and add that.'],
+      ['notes.log', 'failed', expect.stringContaining('.txt')],
       ['again.pdf', 'done', 'Already in the queue.'],
     ])
     expect(queue.state.items.map((one) => one.id)).toEqual(['one.pdf', 'again.pdf'])
@@ -290,7 +290,7 @@ describe('Processing queue', () => {
     } finally {
       window.prksI18n!.setPreference('en')
     }
-    expect(queue.state.uploads[1]?.message()).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
+    expect(queue.state.uploads[1]?.message()).toEqual(expect.stringContaining('.txt'))
   })
 
   it('shows progress while a file goes up, and no item for a failed upload', async () => {

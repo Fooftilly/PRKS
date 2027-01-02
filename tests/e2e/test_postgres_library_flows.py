@@ -761,7 +761,7 @@ class AlreadyHereTests(unittest.TestCase):
         first = self._create(page)
         self._add(page, "again.pdf")
         same_file = page.locator('.prks-create-section--source [data-alike-match="file"]')
-        expect(same_file).to_contain_text("This PDF is already in your library: The tide tables · Boris Kovac")
+        expect(same_file).to_contain_text("This file is already in your library: The tide tables · Boris Kovac")
         with context.expect_page() as opened:
             same_file.get_by_role("link").click()
         self.assertTrue(opened.value.url.endswith("#/works/" + first), opened.value.url)

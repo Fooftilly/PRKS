@@ -326,7 +326,7 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
   })
 
   return {
-    editable, selected, notice, busy, highlight, savePassage, toProject, follow, copyWords, dropSelection,
+    editable, readOnly, selected, notice, busy, highlight, savePassage, toProject, follow, copyWords, dropSelection,
     popup, popupWords, onDraft, openComment, closeComment, saveComment, setMeaning, remove, quote,
     drawer, copyLink, showHighlight, editFromList, clicked, wanted,
   }

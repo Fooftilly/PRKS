@@ -22,12 +22,12 @@ HEADS = {
     "heic": (b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypmif1"),
     "epub": (b"PK\x03\x04\x14\0\0\0\0\0\0\0",),
 }
-#: The formats that PRKS reads. ``bin`` is any other file.
-READ = set(media_files.CONTENT_TYPES) - set(media_files.OTHERS)
+#: The formats that PRKS reads. ``bin`` is any other file, and a text has no fixed start (``test_text_file``).
+READ = set(media_files.CONTENT_TYPES) - set(media_files.OTHERS) - set(media_files.TEXTS)
 # The first bytes do not tell a video from a sound, or WebM from Matroska.
 SAME = {"m4a": ["m4a", "mp4"], "webm": ["mkv", "webm"]}
 OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
-          b"<html><body>", b"\0" * 12, b"\xff", b"")
+          b"<html><body>", b"\0" * 12, b"\xff", "\ufeff# Note".encode("utf-16-le")[:12], b"")
 
 
 class MediaFileTests(unittest.TestCase):

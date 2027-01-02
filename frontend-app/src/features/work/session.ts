@@ -95,12 +95,12 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   const availability = input.availability
   // A web page can be a video of a site that the Owner added: the surface decides when it knows the sites.
   const file = surface?.kind === 'video' || surface?.sound || (surface?.kind === 'empty' && surface.webPage) ? 'video'
-    : surface?.kind === 'pictures' ? 'pictures' : surface?.kind === 'ebook' ? 'book' : surface?.hasFile ? 'pdf' : 'other'
+    : surface?.kind === 'pictures' ? 'pictures' : surface?.kind === 'ebook' || surface?.kind === 'text' ? 'book' : surface?.hasFile ? 'pdf' : 'other'
   const tabId = String(owner.tabId ?? '')
   const linked = availability === 'ready' && surface ? takePlaceOnOpen(workId, tabId, file) : null
   const marked = surface?.kind === 'pictures' ? takeFoundRegion(workId, tabId) : null
   const place = linked ?? (marked && foundRegion(surface?.pictures?.pages ?? [], marked))
-  const written = surface?.sound ? 'transcript' : surface?.kind === 'pictures' ? 'transcription' : surface?.kind === 'ebook' ? 'book' : null
+  const written = surface?.sound ? 'transcript' : surface?.kind === 'pictures' ? 'transcription' : surface?.kind === 'ebook' ? 'book' : surface?.kind === 'text' ? 'text' : null
   const found = place === null && written ? takeFoundInText(written, workId, tabId) : null
   const painted = presentRouteSurface({
     owner,

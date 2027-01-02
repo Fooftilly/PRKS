@@ -49,6 +49,7 @@ let picks = 0
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
   { icon: 'book-open', label: 'addSource.kind.ebook' },
+  { icon: 'scroll-text', label: 'addSource.kind.text' },
   { icon: 'image', label: 'addSource.kind.pictures' },
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },

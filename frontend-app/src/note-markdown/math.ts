@@ -46,13 +46,17 @@ export function mathPlaceholder(tex: string, block: boolean): HTMLElement {
   return el
 }
 
+function renderInto(el: HTMLElement, katex: Katex, output: 'htmlAndMathml' | 'mathml' = 'htmlAndMathml'): void {
+  katex.render(el.textContent ?? '', el, {
+    displayMode: el.classList.contains('note-math--block'), throwOnError: true, strict: false, trust: false, maxSize: 20, output,
+  })
+}
+
 function draw(el: HTMLElement, katex: Katex): void {
   const tex = el.textContent ?? ''
   el.classList.remove(PENDING)
   try {
-    katex.render(tex, el, {
-      displayMode: el.classList.contains('note-math--block'), throwOnError: true, strict: false, trust: false, maxSize: 20,
-    })
+    renderInto(el, katex)
   } catch {
     el.classList.add('note-math--error')
     const message = document.createElement('small')
@@ -66,6 +70,35 @@ export function drawNoteMath(root: ParentNode): void {
   const katex = ready
   if (!katex) return
   for (const el of root.querySelectorAll<HTMLElement>(`.${PENDING}`)) draw(el, katex)
+}
+
+export const TEX = 'note-math__tex'
+
+/**
+ * Puts MathML, which needs no styles or fonts of its own, after the text of each formula of `root`, and answers it. A
+ * formula that cannot be read or drawn has its text alone. The text stands in the same element each time, so that places
+ * in the text do not depend on KaTeX.
+ */
+export async function mathToMarkup(root: ParentNode): Promise<Element[]> {
+  const waiting = root.querySelectorAll<HTMLElement>(`.${PENDING}`)
+  const katex = waiting.length ? await loadKatex().catch(() => null) : null
+  const drawn: Element[] = []
+  for (const el of waiting) {
+    const text = document.createElement('span')
+    text.textContent = el.textContent
+    let formula: Element | null = null
+    try {
+      if (katex) {
+        renderInto(el, katex, 'mathml')
+        formula = el.querySelector('math')
+      }
+    } catch { /* The text says what was written. */ }
+    el.replaceChildren(text, ...(formula ? [formula] : []))
+    if (!formula) continue
+    text.className = TEX
+    drawn.push(formula)
+  }
+  return drawn
 }
 
 /** From the first formula on, every formula that comes into the page is drawn. */

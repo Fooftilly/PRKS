@@ -1132,7 +1132,9 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   delete or replace removes it. So a stale extraction never leaves a row
   behind.
   The text of an e-book is read by the same job in a restricted child, with
-  one part for each section of its spine.
+  one part for each section of its spine. A Markdown or plain text file is
+  decoded in the job itself (`backend/media/text_file.py`): there is no
+  structure to parse.
   The text of a sound file or a video is the text of its transcripts (`prks.transcripts`),
   in the same table under the hash of the file. Every change of a
   transcript queues `text.extract`, which locks the Asset row

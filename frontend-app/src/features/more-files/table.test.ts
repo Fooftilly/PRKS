@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { columnKinds, decodeText, MOST, parseRows, readTable, sortRows, TableTooLarge } from './table'
+import { decodeText } from '../text-file/decode'
+import { columnKinds, MOST, parseRows, readTable, sortRows, TableTooLarge } from './table'
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 const bytes = (text: string, high: Record<string, number>) => Uint8Array.from([...text].map((sign) => high[sign] ?? sign.charCodeAt(0)))

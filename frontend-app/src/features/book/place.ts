@@ -32,6 +32,13 @@ export function chapterAt(book: Pick<Book, 'contents'>, section: Pick<Section, '
   return found
 }
 
+/** The line of a plain text, counted from 1. */
+export function lineAt({ lines }: Pick<Book, 'lines'>, { number, text }: Pick<Section, 'number' | 'text'>, at: number): number {
+  let line = lines?.[number] ?? 1
+  for (let end = text.indexOf('\n'); end >= 0 && end < at; end = text.indexOf('\n', end + 1)) line += 1
+  return line
+}
+
 /** Letters. A printed page can hold several short sections, but never more text than this. */
 const LONGEST_PAGE = 10_000
 
@@ -60,6 +67,7 @@ export class PrintedPages {
   }
 
   async has(section: Section): Promise<boolean> {
+    if (this.book.format !== 'epub') return false
     if (this.book.pages.length || section.pages.length) return true
     // A book that marks its pages does so all through: the text near this one tells it.
     if (await this.last(section.number + 1)) return true

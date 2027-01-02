@@ -1,6 +1,8 @@
 import { bookType } from '../book/formats'
 import { pictureType } from '../pictures/formats'
 import { M4A_BRAND, soundOfName, soundType } from '../sound/formats'
+import { decodeText } from '../text-file/decode'
+import { textType } from '../text-file/formats'
 import { videoType } from '../video-file/formats'
 
 /** What a file is, read from its first bytes. Its name only tells apart what the bytes cannot. */
@@ -56,6 +58,9 @@ function ending(name: string): string {
   return /\.([a-z\d]+)$/i.exec(name)?.[1].toLowerCase() ?? ''
 }
 
+// Not the marks that start and end UTF-16 or a color of a terminal.
+const CONTROL = /[\0-\x08\x0e-\x1a]/
+
 /** ISO media files name their brand after `ftyp`. */
 function mediaBrand(brand: string, name: string): KnownFile {
   if (/^(hei[cxms]|hev[cx]|mif1|msf1)$/.test(brand)) return known('picture', 'HEIC')
@@ -75,21 +80,30 @@ function soundFrame([sync, next]: Uint8Array): KnownFile | null {
   return (next & 0x18) === 0x08 || !(next & 0x06) ? null : known('audio', 'MP3')
 }
 
+const TEXTS: Readonly<Record<string, KnownFile>> = { md: known('text', 'Markdown'), markdown: known('text', 'Markdown'), txt: known('text', 'Text') }
+
 function textKind(bytes: Uint8Array, name: string): KnownFile | null {
+  const named = TEXTS[ending(name)]
+  if (named && !CONTROL.test(decodeText(bytes, true).text)) return named
   let text: string
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
   } catch {
     return null
   }
-  if (/[\0-\x08\x0e-\x1a]/.test(text)) return null
+  if (CONTROL.test(text)) return null
   if (/^\s*(<\?xml[^>]*>\s*)?(<!--[^]*?-->\s*)?<!doctype html|^\s*<html/i.test(text)) return known('webPage', 'HTML')
   if (/<svg[\s>]/i.test(text)) return known('picture', 'SVG')
-  return known('text', /^(md|markdown)$/.test(ending(name)) ? 'Markdown' : '')
+  return known('text')
 }
 
 function ofBytes(bytes: Uint8Array, name: string): KnownFile {
   const head = String.fromCharCode(...bytes)
+  // A text can start with the letters of a short mark, such as BMW or FORM. Real pictures, sounds and archives hold control signs.
+  if (TEXTS[ending(name)] && !/^(%PDF-|\{\\rtf|PK\x03\x04)/.test(head)) {
+    const text = textKind(bytes, name)
+    if (text?.kind === 'text') return text
+  }
   const start = STARTS.find(([text]) => head.startsWith(text))
   if (start) return start[1]
   const frame = soundFrame(bytes)
@@ -124,6 +138,7 @@ export async function fileKind(file: File): Promise<KnownFile> {
 export function typeOfKind({ kind, format }: KnownFile): string | null {
   if (kind === 'pdf') return 'application/pdf'
   if (kind === 'ebook') return bookType(format)
+  if (kind === 'text') return textType(format)
   return kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : null
 }
 

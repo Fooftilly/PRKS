@@ -518,7 +518,7 @@ class _Rows:
         added = self._scope.execute(_ADDED_ASSETS).fetchall()
         search_words.refresh(self._scope, [str(asset["id"]) for asset in added])
         for asset in added:
-            if asset["kind"] in ("managed_file", "book_file"):
+            if asset["kind"] in ("managed_file", "book_file", "text_file"):
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 if asset["kind"] == "managed_file":
                     marked_text.queue_unread(self._scope, str(asset["id"]))

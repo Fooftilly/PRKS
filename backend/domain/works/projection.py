@@ -17,7 +17,7 @@ same rules:
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
   ``"audio"`` for a sound file, ``"video_file"`` for a stored video, ``"pictures"`` for a source of pictures,
-  ``"ebook"`` for an e-book, else ``None``. Only a PDF has a ``file_path``: the detail's ``recording``,
+  ``"ebook"`` for an e-book, ``"text"`` for a Markdown or text file, else ``None``. Only a PDF has a ``file_path``: the detail's ``recording``,
   ``pictures`` and ``book`` have the others.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two
   annotation revisions: the primary Asset's, or ``None``/``0`` without one.
@@ -278,8 +278,8 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def book(core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
-    """The e-book of :func:`work_core`; None for another file."""
-    if core["source_kind"] != "ebook":
+    """The e-book or text of :func:`work_core`; None for another file."""
+    if core["source_kind"] not in ("ebook", "text"):
         return None
     return {"url": asset_content_url(core["primary_asset_id"], core["content_sha256"]), "format": core["media_format"],
             "byte_size": int(core["byte_size"])}

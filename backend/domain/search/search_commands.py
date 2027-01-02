@@ -144,7 +144,7 @@ def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
 
 
 # What ``matches`` calls the text that ``!pdf`` found in a file that is no PDF.
-_FILE_FIELDS = {"ebook": "book"}
+_FILE_FIELDS = {"ebook": "book", "text": "text"}
 
 
 def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:

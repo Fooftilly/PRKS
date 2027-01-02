@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import StoredObject
-from backend.domain.objects.media_files import BOOKS, PICTURES, VIDEOS
+from backend.domain.objects.media_files import BOOKS, PICTURES, TEXTS, VIDEOS
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.domain.sources.registry import SavedFrom
@@ -45,6 +45,7 @@ NOT_A_PDF = "PROCESSING_NOT_A_PDF"
 NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
 NOT_THE_VIDEO = "PROCESSING_NOT_THE_VIDEO"
 NOT_THE_EBOOK = "PROCESSING_NOT_THE_EBOOK"
+NOT_THE_TEXT = "PROCESSING_NOT_THE_TEXT"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
@@ -120,7 +121,7 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
-_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS), "misc"),
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS, *TEXTS), "misc"),
                                        **dict.fromkeys(BOOKS, "book")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
@@ -146,6 +147,8 @@ def _not_the_kind(media_format: str) -> str:
         return NOT_THE_PICTURE
     if media_format in BOOKS:
         return NOT_THE_EBOOK
+    if media_format in TEXTS:
+        return NOT_THE_TEXT
     return NOT_THE_VIDEO if media_format in VIDEOS else NOT_THE_SOUND
 
 

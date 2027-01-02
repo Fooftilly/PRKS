@@ -207,9 +207,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="headerIcon"', ICON),
         ('v-html="searchIcon"', ICON),
     ),
-    "frontend-app/src/features/more-files/FileMarkdown.vue": (
-        ('v-html="content"', SANITIZED),
-    ),
     "frontend-app/src/features/person-groups/PersonGroupDetailRoute.vue": (
         ('v-html="parentHint"', ICON),
     ),
@@ -243,6 +240,12 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/types/TypesIndexRoute.vue": (
         ('v-html="chevron"', ICON),
+    ),
+    # As for a book, from the sanitized HTML.
+    "frontend-app/src/features/text-file/text-book.ts": (
+        ("const read = new DOMParser().parseFromString(renderNoteMarkdown(whole), 'text/html')", INERT),
+        # Only the characters behind `&…;`: no tag of the file is left, and the text alone is read.
+        ("return new DOMParser().parseFromString(`<p>${text.replace(/</g, '&lt;')}</p>`, 'text/html').body.textContent", INERT),
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),

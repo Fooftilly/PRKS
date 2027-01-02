@@ -25,6 +25,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ go: [place: Target]; hit: [hit: Hit]; search: [words: string]; close: [] }>()
 
+const isText = props.book.format !== 'epub'
+const searchName = computed(() => t(isText ? 'book.searchText' : 'book.search'))
 const root = ref<HTMLElement | null>(null)
 const searchId = newDomId()
 const pageId = newDomId()
@@ -78,13 +80,13 @@ defineExpose({ focus })
 </script>
 
 <template>
-  <section ref="root" class="book-panel" :aria-label="mode === 'search' ? t('book.search') : t('book.contents')" :data-book-panel="mode" @keydown.esc="emit('close')">
+  <section ref="root" class="book-panel" :aria-label="mode === 'search' ? searchName : t('book.contents')" :data-book-panel="mode" @keydown.esc="emit('close')">
     <header class="book-panel__head">
-      <h2 class="book-panel__title">{{ mode === 'search' ? t('book.search') : t('book.contents') }}</h2>
+      <h2 class="book-panel__title">{{ mode === 'search' ? searchName : t('book.contents') }}</h2>
       <PrksButton icon="x" size="sm" :compact-label="t('common.action.close')" @click="emit('close')" />
     </header>
     <template v-if="mode === 'search'">
-      <PrksNameFilter v-model="words" :input-id="searchId" :label="t('book.search')" :placeholder="t('book.search')" @submit="next" />
+      <PrksNameFilter v-model="words" :input-id="searchId" :label="searchName" :placeholder="searchName" @submit="next" />
       <p class="book-panel__status" role="status" data-book-hits>{{ status }}</p>
       <ul class="book-panel__list">
         <li v-for="{ hit, first } in rows" :key="`${hit.section} ${hit.start}`">
@@ -101,7 +103,7 @@ defineExpose({ focus })
         <p v-if="noPage" :id="`${pageId}-no`" class="book-panel__wrong" role="alert">{{ t('book.noPage') }}</p>
         <p class="book-panel__status" role="status">{{ seeking ? t('book.searching') : '' }}</p>
       </form>
-      <p v-else class="book-panel__status" data-no-pages>{{ t('book.noPages') }}</p>
+      <p v-else-if="!isText" class="book-panel__status" data-no-pages>{{ t('book.noPages') }}</p>
       <ul v-if="book.contents.length" class="book-panel__list">
         <li v-for="(entry, index) in book.contents" :key="index">
           <button
@@ -110,7 +112,7 @@ defineExpose({ focus })
           >{{ entry.label }}</button>
         </li>
       </ul>
-      <p v-else class="book-panel__status">{{ t('book.noContents') }}</p>
+      <p v-else class="book-panel__status">{{ t(isText ? 'book.noHeadings' : 'book.noContents') }}</p>
     </template>
   </section>
 </template>

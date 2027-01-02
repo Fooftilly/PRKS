@@ -32,7 +32,7 @@ SCOPE_TYPE = "work-source"
 
 #: ``source_kind`` of each ``prks.assets.kind`` that is a stored file.
 FILE_KINDS = {"managed_file": "pdf", "media_file": "audio", "video_file": "video_file", "picture_file": "pictures",
-              "book_file": "ebook"}
+              "book_file": "ebook", "text_file": "text"}
 
 
 def scope_key(work_id):

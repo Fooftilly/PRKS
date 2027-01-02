@@ -21,7 +21,7 @@ const notePlaces = new ExpectedPlaces<NotePlace>()
 const foundPlaces = {
   pdf: new ExpectedPlaces<FoundPlace>(), transcript: new ExpectedPlaces<FoundPlace>(),
   transcription: new ExpectedPlaces<FoundPlace>(), place: new ExpectedPlaces<FoundPlace>(), region: new ExpectedPlaces<FoundPlace>(),
-  book: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
+  book: new ExpectedPlaces<FoundPlace>(), text: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
 }
 
 const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
@@ -54,8 +54,8 @@ export function takeFoundRegion(workId: string, tabId: string): FoundPlace | nul
   return foundPlaces.place.take(workId, tabId) ?? foundPlaces.region.take(workId, tabId)
 }
 
-/** The same for the transcript of a recording, the transcription of pictures, or the text of an e-book. */
-export function takeFoundInText(field: 'transcript' | 'transcription' | 'book', workId: string, tabId: string): readonly string[] | null {
+/** The same for the transcript of a recording, the transcription of pictures, or the text of an e-book or a text file. */
+export function takeFoundInText(field: 'transcript' | 'transcription' | 'book' | 'text', workId: string, tabId: string): readonly string[] | null {
   return foundPlaces[field].take(workId, tabId)?.texts ?? null
 }
 

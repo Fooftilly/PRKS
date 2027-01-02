@@ -6,9 +6,10 @@ import type { ReaderCapture } from '../projects/add-to-project'
 import { cfiOf } from './cfi'
 import type { BookHandle, BookOwner, ShownDocument } from './handle'
 import type { MarkedText } from './marks'
+import type { Book } from './package'
 import type { Reading } from './reading'
-import { chapterAt } from './place'
-import { readable, trimmed } from './section'
+import { chapterAt, lineAt } from './place'
+import { readable, trimmed, type Section } from './section'
 
 /** How much of the text around the marked words is kept, to find them again. */
 const AROUND = 64
@@ -37,13 +38,19 @@ const short = (text: string) => Array.from(text.replace(/\s+/g, ' ').trim()).sli
 /** The cut can part the two halves of one sign. */
 const around = (text: string) => text.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, '')
 
+function chapterIn(book: Book, section: Section, start: number, end: number): string {
+  if (!book.lines) return short(book.contents[chapterAt(book, section, start)]?.label ?? '')
+  const [first, last] = [lineAt(book, section, start), lineAt(book, section, end)]
+  return first === last ? t('book.line', { line: first }) : t('book.lines', { first, last })
+}
+
 export function placeInText(reading: Reading, from: number, to: number) {
   const { book, section } = { book: reading.book.value, section: reading.section.value }
   const place = section && trimmed(section.text, from, to)
   if (!book || !section || !place) return null
   const { start, end } = place
   return {
-    chapter: short(book.contents[chapterAt(book, section, start)]?.label ?? ''),
+    chapter: chapterIn(book, section, start, end),
     section: section.number, start, end, cfi: cfiOf(book, section, start, end), quote: readable(section, start, end),
     prefix: around(section.text.slice(Math.max(0, start - AROUND), start)), suffix: around(section.text.slice(end, end + AROUND)),
   }

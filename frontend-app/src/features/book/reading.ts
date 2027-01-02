@@ -6,13 +6,15 @@ import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
 import { bookLook } from './look'
 import { openBook, type Book, type Target } from './package'
-import { chapterAt, PrintedPages, startsOf, type BookPlace } from './place'
+import { chapterAt, lineAt, PrintedPages, startsOf, type BookPlace } from './place'
 import { openSection, type Section } from './section'
+import { openText } from '../text-file/text-book'
 import { BookView, type Move } from './view'
 import { BookProblem } from './zip'
 
 export interface BookFile {
   readonly url: string
+  readonly format: Book['format']
   readonly assetId: string
 }
 
@@ -38,7 +40,10 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
   const end = new AbortController()
 
   const chapter = computed(() => (book.value && section.value ? chapterAt(book.value, section.value, now.at) : -1))
-  const chapterName = computed(() => book.value?.contents[chapter.value]?.label ?? '')
+  const chapterName = computed(() => {
+    if (!book.value?.lines) return book.value?.contents[chapter.value]?.label ?? ''
+    return section.value ? t('book.line', { line: lineAt(book.value, section.value, now.at) }) : ''
+  })
 
   async function open(): Promise<void> {
     opening.value = true
@@ -46,7 +51,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     try {
       const { pathname, searchParams } = new URL(file.url, location.origin)
       const { blob } = await prksApiDownload(pathname, { query: Object.fromEntries(searchParams), signal: end.signal })
-      const read = await openBook(blob)
+      const read = await (file.format === 'epub' ? openBook(blob) : openText(blob, file.format))
       if (end.signal.aborted) return
       book.value = read
       printed = new PrintedPages(read)

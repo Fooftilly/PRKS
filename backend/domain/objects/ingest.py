@@ -89,7 +89,7 @@ class PdfBodyRefused(Exception):
 
 def check_pdf_length(content_length: int, max_bytes: int, media_format: Optional[str] = None) -> None:
     """Refuse a declared size before any byte is read."""
-    if content_length < (1 if media_format in media_files.OTHERS else len(PDF_MAGIC)):
+    if content_length < (1 if media_format in (*media_files.TEXTS, *media_files.OTHERS) else len(PDF_MAGIC)):
         raise PdfBodyRefused("not_a_pdf" if content_length >= 0 else "incomplete")
     if content_length > max_bytes:
         raise PdfBodyRefused("too_large")

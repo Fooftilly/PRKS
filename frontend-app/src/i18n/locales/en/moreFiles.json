@@ -11,8 +11,8 @@
     "picture": "Picture",
     "ebook": "E-book",
     "table": "Table",
-    "markdown": "Text",
-    "other": "Download only"
+    "other": "Download only",
+    "text": "Text"
   },
   "highlights_one": "{{count}} highlight",
   "highlights_other": "{{count}} highlights",

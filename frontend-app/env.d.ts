@@ -95,6 +95,7 @@ interface PrksClassicGlobals {
   prksWorkPersonRoleBase?: (
     workId: string, personId: string, roleType: string,
   ) => Promise<{ state: string | null; revision: number } | null>
+  prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
   prksDurableOperationsOrNone?: () => Promise<readonly unknown[]>
   prksAcknowledgedPersonGroupMembership?: (
     groupId: string, personId: string, operations: readonly unknown[],

@@ -149,7 +149,7 @@ SELECT a.kind, a.storage_locator, a.content_sha256,
                WHERE t.library_id = %(library_id)s AND t.asset_id = a.id
                  AND """ + CURRENT_ROW + """) AS done
 FROM prks.assets a
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('managed_file', 'book_file')
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('managed_file', 'book_file', 'text_file')
 """
 _LOCK_ASSET: LiteralString = """
 SELECT content_sha256 FROM prks.assets
@@ -259,6 +259,13 @@ def extract_book(path: str) -> Extracted:
     return Extracted(found.text, found.truncated, found.pages)
 
 
+def extract_text_file(path: str) -> Extracted:
+    from backend.media.text_file import read
+
+    text, truncated = read(path, MAX_CHARS)
+    return Extracted(text, truncated, None)
+
+
 def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
                   extractor: Extractor = extract_pdf) -> Optional[str]:
     """The ``text.extract`` job for one Asset; the status written, or None when nothing was.
@@ -277,7 +284,7 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(asset["storage_locator"]))
     try:
         with readable_path(storage, key) as path:
-            text, truncated, pages = (extract_book if asset["kind"] == "book_file" else extractor)(path)
+            text, truncated, pages = {"book_file": extract_book, "text_file": extract_text_file}.get(asset["kind"], extractor)(path)
         status = "indexed" if text.strip() else "empty"
     except PDFTextExtractionError as exc:
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
@@ -391,7 +398,7 @@ LIMIT %(limit)s
 
 # What ``matches`` calls the text of a file of each kind.
 TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "video_file": "transcript", "picture_file": "transcription",
-               "book_file": "book"}
+               "book_file": "book", "text_file": "text"}
 
 
 def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,

@@ -1,12 +1,14 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MoreFile } from '../../api/more-files'
+import * as processing from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, showFurtherFile } from '../places/open'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { soundOfWork } from '../sound/recordings'
 import WorkMainSurface from '../work/WorkMainSurface.vue'
+import { addFiles } from './add'
 import FileTable from './FileTable.vue'
 import { MOST } from './table'
 import FilePane from './FilePane.vue'
@@ -82,7 +84,7 @@ it('opens what PRKS knows, and gives the rest for download only', async () => {
   expect(wrapper.get(`[data-file="${id(1)}"]`).attributes('aria-current')).toBe('true')
 })
 
-it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', 'markdown'], ['a.txt', null], ['a.svg', null], ['csv', null]])('shows %s as %s', (name, view) => {
+it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', null], ['a.txt', null], ['a.svg', null], ['csv', null]])('shows %s as %s', (name, view) => {
   expect(viewOf({ kind: 'file', name })).toBe(view)
 })
 
@@ -365,6 +367,14 @@ it('says that a table is too large to show, and still lets it be saved', async (
   const wrapper = mount(FileTable, { props: { file: file(1, { name: 'ships.csv', kind: 'file' }) } })
   await vi.waitFor(() => expect(wrapper.text()).toContain('up to 200,000 rows, 1,000 columns and 2,000,000 cells'))
   expect(wrapper.find('[data-file-table]').exists()).toBe(false)
+})
+
+it.each(['text/csv', 'text/plain', ''])('keeps a table that the system calls %j for the table viewer', async (type) => {
+  const up = vi.spyOn(processing, 'uploadProcessingItem').mockRejectedValue(new TypeError('offline'))
+  addFiles(work, [new File(['a,b\n1,2\n'], 'ships.csv', { type })])
+  await vi.waitFor(() => expect(up).toHaveBeenCalled())
+  expect(up.mock.calls[0]![0].type).toBe('application/octet-stream')
+  up.mockRestore()
 })
 
 it('does not offer the place of a main file that cannot leave it', async () => {

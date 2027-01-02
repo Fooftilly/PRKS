@@ -414,7 +414,7 @@ it('goes to a place that was asked for while the book was still coming', async (
   vi.spyOn(http, 'prksApiDownload').mockReturnValue(new Promise((resolve) => { arrive = resolve }) as never)
   const owner = { tabId: 'T', generation: 1, setResource() {}, getResource: () => null }
   const box = mount(WorkBookPane, {
-    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null } }, attachTo: document.body,
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' } }, attachTo: document.body,
     global: { provide: { [detailEditOwnerKey as symbol]: owner } },
   })
   const text = vi.mocked(shownText).mock.lastCall![1]
@@ -443,7 +443,7 @@ it.each([
     return read(book, section)
   })
   const box = mount(WorkBookPane, {
-    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null }, found: ['the'] }, attachTo: document.body,
+    props: { workId: 'W-1', title: 'Letters', file: { assetId: 'AS-1', url: '/api/assets/AS-1/file', left: null, format: 'epub' }, found: ['the'] }, attachTo: document.body,
     global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T', generation: 1, setResource() {}, getResource: () => null } } },
   })
   const hits = () => box.findAll('[data-book-hit]').length
@@ -465,7 +465,7 @@ it('turns pages again after a return to the open section while another one is re
   let reading!: Reading
   const host = shallowRef<HTMLElement | null>(document.createElement('div'))
   const box = mount(defineComponent({ setup: () => {
-    reading = useReading({ url: '/api/assets/AS-1/file', assetId: 'AS-1' }, host, () => null)
+    reading = useReading({ url: '/api/assets/AS-1/file', assetId: 'AS-1', format: 'epub' }, host, () => null)
     return () => h('div')
   } }))
   await reading.open()
@@ -487,8 +487,8 @@ describe('the look of books', () => {
   }
 
   it('is kept, and a broken choice gives the standard one', async () => {
-    expect(await look('{"font":"sans","size":23,"width":48,"flow":"pages"}')).toEqual({ font: 'sans', size: 23, width: 48, flow: 'pages' })
-    const standard = { font: 'serif', size: 18, width: 36, flow: 'scroll' }
+    expect(await look('{"font":"sans","size":23,"width":48,"flow":"pages","lines":false}')).toEqual({ font: 'sans', size: 23, width: 48, flow: 'pages', lines: false })
+    const standard = { font: 'serif', size: 18, width: 36, flow: 'scroll', lines: true }
     expect(await look('{"font":"x","size":900,"width":1,"flow":2}')).toEqual(standard)
     expect(await look('{')).toEqual(standard)
   })

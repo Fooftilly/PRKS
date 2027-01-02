@@ -205,6 +205,8 @@ file from elsewhere, a re-captured snapshot.
 - `video_file`: a video stored the same way (#2369), with its `media_format`.
   A video of a site is an `external_stream`.
 - `book_file`: an e-book (#2374), with the `media_format` `epub`.
+- `text_file`: a Markdown or plain text file (#2375), with the `media_format`
+  `md` or `txt`.
 - `other_file`: a file that PRKS keeps and never reads (#2376). It has only the
   role `attachment`.
 - `picture_file`: one picture of a source of pictures (#2371), with its

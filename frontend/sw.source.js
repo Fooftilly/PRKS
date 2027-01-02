@@ -537,9 +537,9 @@
     }
 
     /** The files that a device keeps whole for work without a connection. */
-    const KEPT_FILE_TYPES = ['application/pdf', 'application/epub+zip'];
+    const KEPT_FILE_TYPES = ['application/pdf', 'application/epub+zip', 'text/markdown', 'text/plain'];
 
-    /** Only a complete (non-Range) 200 answer with a PDF or an e-book may enter the whole-file cache. */
+    /** Only a complete (non-Range) 200 answer with a PDF, an e-book or a text may enter the whole-file cache. */
     function isWholeFilePdfResponse(request, response) {
         if (!isCacheableStaticResponse(response) || KEPT_FILE_TYPES.indexOf(mediaTypeOf(response)) === -1) return false;
         if (hasRangeHeader(request)) return false;

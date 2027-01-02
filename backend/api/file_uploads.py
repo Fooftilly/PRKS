@@ -69,7 +69,7 @@ def _whole(raw: str) -> int:
 
 def _format(media_type: str) -> Optional[str]:
     if media_type != PDF_TYPE and media_type not in FORMATS:
-        raise ValueError("The type is not one of a PDF, sound file, video, picture or e-book.")
+        raise ValueError("The type is not one of a PDF, sound file, video, picture, e-book or text.")
     return FORMATS.get(media_type)
 
 
@@ -179,7 +179,8 @@ ROUTES = (
          413: _refusal("The file is larger than the limit for its kind (PROCESSING_UPLOAD_TOO_LARGE)."),
          415: _refusal("The part has another content type (unsupported_media_type), or the first part does not start as such a "
                        "file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, "
-                       "PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK)."),
+                       "PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK, "
+                       "PROCESSING_NOT_THE_TEXT)."),
          507: _FULL},
         request=body(BINARY, media_type=PART_TYPE),
         params=(Param("offset", schema=_BYTES, required=True, description="How many bytes come before the part; 0 starts again."),

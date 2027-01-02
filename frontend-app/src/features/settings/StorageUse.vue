@@ -31,6 +31,7 @@ const KIND_LABELS: Record<StorageKind, PlainMessageKey> = {
   sound: 'settings.storage.use.sound',
   picture: 'settings.storage.use.picture',
   ebook: 'settings.storage.use.ebook',
+  text: 'settings.storage.use.text',
   file: 'settings.storage.use.file',
   other: 'settings.storage.use.other',
 }

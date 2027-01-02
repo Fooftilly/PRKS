@@ -30,7 +30,14 @@ export interface BookSection {
 }
 
 export interface Book {
-  readonly zip: Zip
+  readonly zip: Pick<Zip, 'bytes' | 'sizeOf'>
+  readonly format: 'epub' | 'md' | 'txt'
+  /** Gives the parsed text of a section that does not stand in the archive. */
+  readonly read?: (number: number) => Document | Promise<Document>
+  /** The whole text of a file that is no e-book. */
+  readonly text?: string
+  /** Of a plain text: the number of the first line of each section. */
+  readonly lines?: readonly number[]
   readonly language: string
   /** The number of the spine among the children of the package, for a CFI. */
   readonly spineStep: number
@@ -127,7 +134,7 @@ export async function openBook(file: Blob): Promise<Book> {
   if (!spine || !sections.length || sections.length > MOST_SECTIONS) throw new BookProblem('damaged')
 
   const book = {
-    zip, sections,
+    zip, sections, format: 'epub' as const,
     language: words(all(root, 'language')[0]),
     spineStep: stepOf(spine),
     fixed: all(root, 'meta').some((one) => one.getAttribute('property') === 'rendition:layout' && words(one) === 'pre-paginated'),

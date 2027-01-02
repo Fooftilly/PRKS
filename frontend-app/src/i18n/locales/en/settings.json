@@ -230,7 +230,8 @@
       "leftOut": "Not in the restored backup",
       "leftOutHint": "These recordings and videos are not on this server, because the backup was made without them. To get them back, restore a backup that holds them.",
       "waits": "waits in Files for Processing",
-      "failed": "The space by kind of file could not be read."
+      "failed": "The space by kind of file could not be read.",
+      "text": "Texts"
     }
   },
   "reading": {

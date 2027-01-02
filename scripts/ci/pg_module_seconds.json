@@ -165,6 +165,7 @@
  "tests.pg.test_tags_sync": 10.1,
  "tests.pg.test_testing_guard": 3.9,
  "tests.pg.test_testing_reset": 20.6,
+ "tests.pg.test_text_files": 3.0,
  "tests.pg.test_text_identity": 0.4,
  "tests.pg.test_transcripts": 8.0,
  "tests.pg.test_video_files": 6.0,

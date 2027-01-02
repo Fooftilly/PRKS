@@ -27,6 +27,8 @@ function textStep({ source }: TextPiece, inside: number): string {
 }
 
 export function cfiOf(book: Pick<Book, 'spineStep' | 'sections'>, section: Section, start: number, end: number): string {
+  // Only an e-book has them.
+  if (!book.spineStep) return ''
   const first = pieceAt(section, start)
   const last = pieceAt(section, end - 1)
   if (!first?.source.parentElement || !last?.source.parentElement) return ''

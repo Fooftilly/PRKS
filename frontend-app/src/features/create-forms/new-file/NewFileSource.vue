@@ -16,6 +16,8 @@ import { refusal } from '../../add-source/refusal'
 import { picturesOf } from '../../pictures/add'
 import { pictureTitle } from '../../pictures/formats'
 import { bookTitle, isBookType } from '../../book/formats'
+import { isTextType, textTitle } from '../../text-file/formats'
+import TextPreview from '../../text-file/TextPreview.vue'
 import { isSoundType, soundTitle } from '../../sound/formats'
 import { isVideoType, videoTitle } from '../../video-file/formats'
 import { browserPlays, type Plays } from '../../video-file/plays'
@@ -249,15 +251,16 @@ function goOn(kind: SourceKind): void {
 }
 
 function takeFile(file: File): void {
-  const kind = isSoundType(file.type) ? 'sound' : isVideoType(file.type) ? 'film' : isBookType(file.type) ? 'ebook' : 'pdf'
+  const kind = isSoundType(file.type) ? 'sound' : isVideoType(file.type) ? 'film' : isBookType(file.type) ? 'ebook' : isTextType(file.type) ? 'text' : 'pdf'
   clearPdf()
   goOn(kind)
   state.pdf.value = file
-  const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : kind === 'ebook' ? bookTitle(file.name) : file.name.replace(/\.pdf$/i, '')
+  const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : kind === 'ebook' ? bookTitle(file.name) : kind === 'text' ? textTitle(file.name) : file.name.replace(/\.pdf$/i, '')
   fillTitle(name.replace(/_/g, ' '))
   if (kind !== 'film') props.onPdf(file)
 }
 
+const text = computed(() => (state.kind.value === 'text' && state.pdf.value instanceof File ? state.pdf.value : null))
 const plays = ref<Plays | null>(null)
 watch(() => state.kind.value === 'film' && state.pdf.value instanceof File ? state.pdf.value : null, async (film) => {
   plays.value = null
@@ -480,6 +483,7 @@ const chosen = computed(() => {
     case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
     case 'film': return { icon: 'film', kind: t('addSource.chosen.film') }
     case 'ebook': return { icon: 'book-open', kind: t('addSource.chosen.ebook') }
+    case 'text': return { icon: 'scroll-text', kind: t(text.value?.type === 'text/markdown' ? 'addSource.chosen.markdown' : 'addSource.chosen.text') }
     case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'source': return { icon: 'landmark', kind: t('addSource.item.from', { site: itemSite.value }) }
@@ -538,6 +542,7 @@ defineExpose({ setKind, keptPart, takeFiles, titleIsOpen, previewVideo, initialC
     <PrksInlineMessage v-if="filmProblem" tone="warning" status data-prks-film-problem>{{ filmProblem }}</PrksInlineMessage>
     <slot name="upload" />
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
+    <TextPreview v-if="text" :source="text" />
     <NewFileItem v-if="state.kind.value === 'source'" @again="askSource" @part="retitle" @file="takeItemFile" />
     <template v-if="state.kind.value === 'pdf' || state.kind.value === 'ebook'">
       <PrksPdfNotice v-if="state.kind.value === 'pdf'" :source="state.pdf.value" />

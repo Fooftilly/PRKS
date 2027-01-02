@@ -33,7 +33,7 @@
             'table', 'thead', 'tbody', 'tr', 'th', 'td',
         ]),
         ALLOWED_ATTR: Object.freeze([
-            'href', 'title', 'src', 'alt', 'target', 'rel', 'align',
+            'href', 'title', 'src', 'alt', 'target', 'rel', 'align', 'start',
             'class', 'data-pdf-ann-id', 'data-passage-id', 'data-prks-place',
         ]),
         ALLOWED_NAMESPACES: Object.freeze(['http://www.w3.org/1999/xhtml']),
