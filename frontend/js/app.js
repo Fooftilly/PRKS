@@ -1911,13 +1911,26 @@ async function prksNameArgumentRows(rows, ops) {
     });
 }
 
-/** Every file of the Library as this device shows it, changes that wait included. */
-async function prksWorksWithStatus() {
+/** Every file of the Library as this device shows it, changes that wait included; null when it has no list. */
+async function prksKnownWorks() {
     await prksHydratePendingWorkMetadata();
     return prksEffectiveBrowseRows(
-        prksResolveOfflineWorksBrowse(await prksOfflineWorksBrowseFetch(undefined, { preferCacheWhenOffline: true })), 'works-browse') || [];
+        prksResolveOfflineWorksBrowse(await prksOfflineWorksBrowseFetch(undefined, { preferCacheWhenOffline: true })), 'works-browse');
+}
+
+/** The same, with an empty list when this device has none. */
+async function prksWorksWithStatus() {
+    return await prksKnownWorks() || [];
 }
 window.prksWorksWithStatus = prksWorksWithStatus;
+
+/** Every person and every file as this device shows them, for the timeline; null when one of the two lists cannot be read. */
+async function prksPeopleAndWorks() {
+    const [people, works] = await Promise.all([
+        prksOfflinePeopleFetch(undefined, { preferCacheWhenOffline: true }), prksKnownWorks()]);
+    return people && Array.isArray(people.value) && works ? { people: people.value, works } : null;
+}
+window.prksPeopleAndWorks = prksPeopleAndWorks;
 
 /** The same for source rows: an unsent citation carries only the ids of its Work and its Passage. */
 async function prksNameArgumentSources(rows, ops) {

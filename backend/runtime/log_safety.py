@@ -60,6 +60,7 @@ KNOWN_CLIENT_SOURCES = frozenset(
         "positions.fetch",
         "arguments.fetch",
         "projects.fetch",
+        "timeline.fetch",
         "research-graph.fetch",
         "works.bulk",
     }

@@ -77,6 +77,7 @@ interface PrksWorkPersonLink {
 
 interface PrksClassicGlobals {
   prksWorksWithStatus?: () => Promise<{ id?: unknown; title?: unknown; status?: unknown }[]>
+  prksPeopleAndWorks?: () => Promise<{ people: Record<string, unknown>[]; works: Record<string, unknown>[] } | null>
   /** Where PRKS serves its copy of a web picture; '' for an address that it does not load. */
   prksRemoteImageSrc?: (url: string) => string
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>

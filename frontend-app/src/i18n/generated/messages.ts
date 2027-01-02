@@ -4991,6 +4991,50 @@ export interface MessageParams {
   'tags.vocabulary.merged': never
   'tags.vocabulary.nameTaken': never
   'tags.vocabulary.pendingElsewhere': never
+  'timeline.absent': { count: number }
+  'timeline.afterDeath': { name: string | number }
+  'timeline.age': { count: number; name: string | number }
+  'timeline.ageAround': { count: number; name: string | number }
+  'timeline.allYears': never
+  'timeline.around': { year: string | number }
+  'timeline.empty': never
+  'timeline.failed': never
+  'timeline.hideTable': never
+  'timeline.legend.death': never
+  'timeline.legend.entry': never
+  'timeline.legend.lifetime': never
+  'timeline.legend.open': never
+  'timeline.legend.stored': never
+  'timeline.loading': never
+  'timeline.missing.born': { date: string | number }
+  'timeline.missing.died': { date: string | number }
+  'timeline.missing.help': never
+  'timeline.missing.noDate': never
+  'timeline.missing.title': never
+  'timeline.noName': never
+  'timeline.noPerson': never
+  'timeline.old': never
+  'timeline.retry': never
+  'timeline.role': { name: string | number; role: string | number }
+  'timeline.showTable': never
+  'timeline.sort.birth': never
+  'timeline.sort.firstFile': never
+  'timeline.sort.label': never
+  'timeline.sort.name': never
+  'timeline.summary.files': { count: number }
+  'timeline.summary.people': { count: number }
+  'timeline.table.born': never
+  'timeline.table.caption': never
+  'timeline.table.died': never
+  'timeline.table.entry': never
+  'timeline.table.files': never
+  'timeline.table.person': never
+  'timeline.untitled': never
+  'timeline.view.label': never
+  'timeline.view.list': never
+  'timeline.view.timeline': never
+  'timeline.zoomIn': never
+  'timeline.zoomOut': never
   'types.bibtexType': { type: string | number }
   'types.docType.archival': never
   'types.docType.article': never

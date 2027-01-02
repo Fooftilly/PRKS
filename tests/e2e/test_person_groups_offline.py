@@ -209,6 +209,57 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         self.assertIn('Group not available offline', o._content_text(page))
         self.assertEqual(page.locator('[data-prks-role="offline-provenance-banner"]').count(), 0)
 
+    def test_the_timeline_of_a_group_shows_people_and_files_also_offline(self):
+        server, page, context = self.start()
+        person = server.ids['person_unvisited']
+        works = page.evaluate("""async (person) => {
+            const send = async (path, body, method = 'POST') => {
+                const answer = await fetch(path, { method, headers: { 'Content-Type': 'application/json',
+                    'PRKS-Request-Key': crypto.randomUUID(), ...await prksLibraryEpochHeaders() }, body: JSON.stringify(body) });
+                if (!answer.ok) throw new Error(path + answer.status);
+                return answer.json();
+            };
+            await send('/api/persons/' + person, { birth_date: '-428', death_date: '-348' }, 'PATCH');
+            const ids = [];
+            for (const year of ['375 BC', 'late period']) {
+                const work = await send('/api/works', { title: 'Dialogue of ' + year, year });
+                await send('/api/roles', { person_id: person, work_id: work.id, role_type: 'Author' });
+                ids.push(work.id);
+            }
+            return ids;
+        }""", person)
+        page.reload(wait_until='domcontentloaded')
+        self.cache(page, server.ids)
+        view = page.locator('[data-prks-role=timeline-switch]')
+
+        view.get_by_role('button', name='Timeline').click()
+        row = page.locator(f"[data-timeline-row='{person}']")
+        mark = row.locator('.timeline__mark')
+        mark.wait_for()
+        self.assertEqual(mark.count(), 1)
+        mark.hover()
+        tip = page.locator('[data-timeline-tip]')
+        self.assertIn('375 BC', tip.inner_text())
+        self.assertIn('about 53 years old', tip.inner_text())
+        self.assertIn('Dialogue of late period', page.locator('.timeline__missing').inner_text())
+
+        page.locator('[data-timeline-in]').click()
+        page.wait_for_function("() => { const box = document.querySelector('.timeline__scroll');"
+                               " return box.scrollWidth > box.clientWidth * 1.5 && box.scrollLeft > 0; }")
+        # The table is the way for the keyboard: nothing in the drawing takes the focus.
+        page.locator('[data-timeline-table]').focus()
+        page.keyboard.press('Enter')
+        page.keyboard.press('Tab')
+        self.assertTrue(page.evaluate("() => !!document.activeElement.closest('.timeline__table a')"))
+
+        self.offline(page, context)
+        view.get_by_role('button', name='List').click()
+        view.get_by_role('button', name='Timeline').click()
+        mark.first.wait_for()
+        page.get_by_role('button', name='All years').wait_for(state='detached')
+        mark.first.click()
+        page.wait_for_function("id => location.hash === '#/works/' + id", arg=works[0])
+
     def test_predicates_protect_all_nested_rows_and_scalar_types(self):
         server, page, context = self.start()
         result = page.evaluate("""() => {

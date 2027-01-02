@@ -1,0 +1,63 @@
+{
+  "view": {
+    "label": "View",
+    "list": "List",
+    "timeline": "Timeline"
+  },
+  "around": "around {{year}}",
+  "sort": {
+    "label": "Order",
+    "birth": "By birth",
+    "firstFile": "By first file",
+    "name": "By name"
+  },
+  "zoomIn": "Show fewer years",
+  "zoomOut": "Show more years",
+  "allYears": "All years",
+  "showTable": "Show as table",
+  "hideTable": "Hide table",
+  "loading": "Loading the timeline…",
+  "failed": "PRKS could not load the timeline.",
+  "old": "PRKS could not read the people and files again. The timeline can be out of date.",
+  "absent_one": "{{count}} person or file is not in the lists on this device yet, so the timeline does not show its dates.",
+  "absent_other": "{{count}} people or files are not in the lists on this device yet, so the timeline does not show their dates.",
+  "retry": "Try again",
+  "empty": "No person or file here has a date. Add dates of birth and death, or the years of files, to see a timeline.",
+  "noPerson": "Files without a linked person",
+  "noName": "Person without a name",
+  "summary": {
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files"
+  },
+  "legend": {
+    "lifetime": "Lifetime",
+    "death": "Death",
+    "open": "Fades out: no date of death, or not certain",
+    "stored": "File in the library",
+    "entry": "Entry without a file"
+  },
+  "age_one": "{{name}}, {{count}} year old",
+  "age_other": "{{name}}, {{count}} years old",
+  "ageAround_one": "{{name}}, about {{count}} year old",
+  "ageAround_other": "{{name}}, about {{count}} years old",
+  "afterDeath": "{{name}}, after death",
+  "role": "{{name}} ({{role}})",
+  "untitled": "Untitled",
+  "missing": {
+    "title": "Not on the line",
+    "help": "PRKS cannot read a year from these dates, or there is no date.",
+    "noDate": "no date",
+    "born": "born: {{date}}",
+    "died": "died: {{date}}"
+  },
+  "table": {
+    "caption": "People and their files by year",
+    "person": "Person",
+    "born": "Born",
+    "died": "Died",
+    "files": "Files",
+    "entry": "entry without a file"
+  }
+}
