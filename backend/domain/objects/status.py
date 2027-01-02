@@ -8,7 +8,8 @@ filename, so names are private data (``log_safety``).
   the owner's, on demand, never scheduled. An absent key is asked again
   *after* its stat: a release and settle between the first read and the
   stat removes the bytes of a key nothing names any more, and that is not
-  a lost file. A key whose references cannot be told stays missing.
+  a lost file. A key whose references cannot be told stays missing. A file
+  that the restored backup left out (``prks.left_out_objects``) is not lost.
 - ``pending_cleanup``: claims a Library recorded when it stopped naming a
   key, waiting for ``objects.cleanup`` (§11.2).
 - ``orphans``: claims the orphan sweep recorded for objects nothing ever
@@ -50,6 +51,19 @@ UNION
 SELECT %(portraits)s::text, portrait_locator FROM prks.persons WHERE portrait_locator IS NOT NULL
 UNION
 SELECT %(remote)s::text, locator FROM prks.remote_images
+"""
+
+# A Library speaks only for its own Assets: another one can name the same key and must have its bytes.
+_LEFT_OUT: LiteralString = """
+SELECT l.name FROM prks.left_out_objects l
+WHERE NOT EXISTS (
+  SELECT 1 FROM (
+    SELECT library_id, storage_locator AS name FROM prks.assets
+    UNION ALL SELECT library_id, source_locator FROM prks.assets
+    UNION ALL SELECT library_id, object_locator FROM prks.processing_items
+  ) named
+  WHERE named.name = l.name AND NOT EXISTS (
+    SELECT 1 FROM prks.left_out_objects own WHERE own.library_id = named.library_id AND own.name = named.name))
 """
 
 _CLAIM_COUNTS: LiteralString = """
@@ -136,4 +150,6 @@ def _still_named(tx: Transaction, keys: list[StorageKey]) -> int:
     # After the stats: a key released and settled since the first read is
     # no longer named, so its absence is cleanup, not loss. Unknown counts.
     with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
-        return sum(1 for key in keys if references(tx, key) is not False)
+        left_out = {row["name"] for row in tx.execute(_LEFT_OUT).fetchall()}
+        return sum(1 for key in keys if not (key.namespace == NAMESPACE_ASSET_OBJECTS and key.name in left_out)
+                   and references(tx, key) is not False)

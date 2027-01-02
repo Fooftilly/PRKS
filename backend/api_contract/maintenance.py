@@ -52,6 +52,25 @@ class BackupRefusal(BaseModel):
     request_id: Optional[str] = None
 
 
+class BackupRequest(BaseModel):
+    """``POST /api/backups/progress``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    without_recordings: bool = Field(False, description="Leaves out the sound files and videos of Works. The archive names them.")
+
+
+class LeftOutFiles(BaseModel):
+    """The files that an archive names and does not hold."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    files: int
+    bytes: int
+    works: int = Field(description="How many Works they belong to.")
+    titles: list[str] = Field(description="The first 50 titles of these Works.")
+
+
 class StagedSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -60,6 +79,7 @@ class StagedSummary(BaseModel):
     pdf_files: int
     persons: Optional[int]
     annotations: Optional[int]
+    left_out: LeftOutFiles
 
 
 class LastBackup(BaseModel):
@@ -68,6 +88,7 @@ class LastBackup(BaseModel):
     created_at: str
     created_by: Optional[str] = Field(
         description="Display name of who asked for it. null: the host operator, or an account that is gone.")
+    left_out_files: int = Field(description="How many recordings it was made without.")
 
 
 class LibraryContents(BaseModel):
@@ -82,6 +103,15 @@ class LibraryContents(BaseModel):
     changed_at: Optional[str] = Field(description="The newest date of a stored record. A deletion does not move it. null: no records.")
 
 
+class BackupRecordings(BaseModel):
+    """What a backup without recordings leaves out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    files: int
+    bytes: int
+
+
 class BackupOverview(BaseModel):
     """``GET /api/backups``: the last backup, and what a restore would replace."""
 
@@ -89,6 +119,7 @@ class BackupOverview(BaseModel):
 
     last_backup: Optional[LastBackup]
     library: LibraryContents
+    recordings: BackupRecordings
 
 
 class BackupStaged(BaseModel):
@@ -117,6 +148,7 @@ class Restored(BaseModel):
     status: Literal["restored"]
     epoch: int
     objects_held: int
+    files_left_out: int = Field(description="How many recordings the Library names and the server does not have.")
     warnings: list[str]
 
 

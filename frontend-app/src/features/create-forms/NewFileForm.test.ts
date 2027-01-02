@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
-import { beginOpening, dialogsClosed, dismissDialogInnerLayer, hideDialogs, resetDialogsForTest, showDialog } from '../../modal/dialogs'
+import { beginOpening, dialogsClosed, dismissDialogInnerLayer, hideDialogs, isDialogDirty, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { saveNewFile } from './new-file/save'
 import { dropUntouchedItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
@@ -17,6 +17,7 @@ import { startNewFileOnPaper, startNewFileWith, startNewFileWithFiles } from '..
 import { lookupMetadata } from '../../api/metadata-lookup'
 import { findAlikeWorks } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
+import { largeUploads } from '../add-source/large-uploads'
 
 vi.mock('./new-file/save', { spy: true })
 vi.mock('../../api/processing-items', { spy: true })
@@ -70,6 +71,69 @@ const press = async (selector: string) => {
 }
 
 describe('New File form', () => {
+  it('creates a video only after the browser told if it plays it', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    URL.revokeObjectURL = () => {}
+    let film: HTMLVideoElement | null = null
+    const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) { film = this as HTMLVideoElement })
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    startNewFileWithFiles([new File([Uint8Array.of(0, 0, 0, 24), 'ftypisom', new Uint8Array(12)], 'walk.mp4', { type: 'video/mp4' })], '')
+    open()
+    await vi.waitFor(() => expect(film).not.toBeNull())
+    await flushPromises()
+    const create = byId<HTMLButtonElement>('save-work-btn')
+    expect([create.disabled, Boolean(document.querySelector('[data-prks-film-tries]'))]).toEqual([true, true])
+    expect(uploadProcessingItem).not.toHaveBeenCalled()
+    film!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect([create.disabled, Boolean(document.querySelector('[data-prks-film-tries]'))]).toEqual([false, false])
+    expect(document.querySelector('[data-prks-film-problem]')?.textContent).toContain('cannot play this video')
+    expect(uploadProcessingItem).toHaveBeenCalledOnce()
+    src.mockRestore()
+    load.mockRestore()
+  })
+
+  it('sends no video when the form was closed while the browser tried it', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    URL.revokeObjectURL = () => {}
+    let film: HTMLVideoElement | null = null
+    const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) { film = this as HTMLVideoElement })
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    startNewFileWithFiles([new File([Uint8Array.of(0, 0, 0, 24), 'ftypisom', new Uint8Array(12)], 'walk.mp4', { type: 'video/mp4' })], '')
+    open()
+    await vi.waitFor(() => expect(film).not.toBeNull())
+    hideDialogs()
+    dialogsClosed()
+    film!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(uploadProcessingItem).not.toHaveBeenCalled()
+    src.mockRestore()
+    load.mockRestore()
+  })
+
+  it('ends the check of a video after a dropped file that PRKS refuses', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    URL.revokeObjectURL = () => {}
+    let film: HTMLVideoElement | null = null
+    const src = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) { film = this as HTMLVideoElement })
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    startNewFileWithFiles([new File([Uint8Array.of(0, 0, 0, 24), 'ftypisom', new Uint8Array(12)], 'walk.mp4', { type: 'video/mp4' })], '')
+    open()
+    await vi.waitFor(() => expect(film).not.toBeNull())
+    const said = vi.fn()
+    vi.stubGlobal('prksAlertMessage', said)
+    const refused = new File(['RIFF', new Uint8Array(4), 'AVI LIST'], 'old.avi', { type: 'video/x-msvideo' })
+    byId('upload-selected-file').dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { files: [refused] } }))
+    await vi.waitFor(() => expect(said).toHaveBeenCalledOnce())
+    film!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(byId('upload-selected-file').textContent).toContain('walk.mp4')
+    expect([byId<HTMLButtonElement>('save-work-btn').disabled, Boolean(document.querySelector('[data-prks-film-tries]'))]).toEqual([false, false])
+    expect(uploadProcessingItem).toHaveBeenCalledOnce()
+    src.mockRestore()
+    load.mockRestore()
+  })
+
   it.each([
     ['work-date', 'work-date-error'],
     ['work-video-published-date', 'work-video-published-date-error'],
@@ -342,6 +406,19 @@ describe('New File reads the chosen PDF', () => {
     byId('upload-pdf-change-btn').click()
     await nextTick()
     expect(said()).toBeUndefined()
+  })
+
+  it('says that the server has no room for this file, and not for the next one', async () => {
+    vi.mocked(uploadProcessingItem).mockRejectedValue(new PrksApiError('STORAGE_FULL', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null }))
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(document.querySelector('[data-new-file-no-room]')?.textContent).toContain('The disk is full.'), { timeout: 3000 })
+    hideDialogs()
+    dialogsClosed()
+    open()
+    await flushPromises()
+    expect(document.querySelector('[data-new-file-no-room]')).toBeNull()
   })
 
   it('still fills the fields after Create was refused', async () => {
@@ -723,8 +800,8 @@ describe('New File sources', () => {
   })
 
   it('names what a file is and keeps the first step', async () => {
-    await pick(new File(['\0\0\0\x18ftypmp42'], 'talk.mp4'))
-    expect(byId('work-file-error').textContent).toContain('This is a video (MP4).')
+    await pick(new File(['RIFF\0\0\0\0AVI LIST'], 'talk.avi'))
+    expect(byId('work-file-error').textContent).toContain('PRKS cannot play this kind of video (AVI). Make an MP4')
     expect(byId('work-source-kind').value).toBe('')
     expect(document.activeElement?.id).toBe('upload-drop-zone')
     await enter('nothing')
@@ -857,6 +934,60 @@ describe('New File sources', () => {
     open()
     await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
     expect([byId('work-title').value, byId('work-folder-id').value]).toEqual(['tide log', 'coast'])
+  })
+
+  it('lets the second large source go on in the background after the first one is made', async () => {
+    const files = [new File(['%PDF-1'], 'one.pdf'), new File(['%PDF-2'], 'two.pdf')]
+    const done: (() => void)[] = []
+    vi.mocked(saveNewFile).mockImplementation(async (form) => {
+      form.setBusy(true)
+      void form.createPdfWork(...[{}, files[0], {}] as unknown as Parameters<typeof form.createPdfWork>).catch(() => {})
+      await new Promise<void>((resolve) => { done.push(resolve) })
+    })
+    for (const file of files) {
+      hideDialogs()
+      largeUploads.push({ file, key: file.name, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
+      startNewFileWithFiles([file], '')
+      open()
+      await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
+      await flushPromises()
+      byId('work-title').value = 'Tides'
+      byId('work-title').dispatchEvent(new Event('input', { bubbles: true }))
+      expect(isDialogDirty('work-modal')).toBe(true)
+      await press('#save-work-btn')
+      expect(isDialogDirty('work-modal')).toBe(false)
+    }
+    done[0]!()
+    await flushPromises()
+    expect([isDialogDirty('work-modal'), !!document.querySelector('.new-file-going-up [role="status"]')]).toEqual([false, true])
+    done[1]!()
+    largeUploads.length = 0
+    vi.mocked(saveNewFile).mockReset()
+  })
+
+  it('shows the upload of a large PDF that the user downloaded from its source', async () => {
+    const url = 'https://archive.org/details/talks'
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      source: 'archive', id: 'talks', url, medium: 'book', fields: { title: 'Talks' }, rights: '', version: '', saving: 'by_hand', why_not: 'not_by_program', playable: false, pages: null,
+      picture_url: '', picture: null, pdfs: [], parts: [],
+    })))
+    let end = () => {}
+    vi.mocked(saveNewFile).mockImplementation(async (form) => {
+      form.setBusy(true)
+      await new Promise<void>((resolve) => { end = resolve })
+    })
+    await enter(url)
+    await press('[value="file"]')
+    const file = new File(['%PDF-1.7 x'], 'mine.pdf', { type: 'application/pdf' })
+    const drop = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { files: [file] } })
+    byId('upload-selected-file').dispatchEvent(drop)
+    await vi.waitFor(() => expect(document.querySelector('[data-source-file]')?.textContent).toContain('mine.pdf'))
+    largeUploads.push({ file, key: 'mine', sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
+    await press('#save-work-btn')
+    expect(document.querySelector('.new-file-going-up progress')?.getAttribute('aria-label')).toBe('Uploading mine.pdf')
+    end()
+    largeUploads.length = 0
+    vi.mocked(saveNewFile).mockReset()
   })
 
   it('does not take the Folder of another pane for a file dropped on a page without one', async () => {

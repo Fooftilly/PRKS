@@ -6,7 +6,7 @@ import PrksIcon from './PrksIcon.vue'
 import PrksDocType from './PrksDocType.vue'
 import PrksStatusBadge from './PrksStatusBadge.vue'
 import PrksIconButton from './PrksIconButton.vue'
-import { t } from '../i18n'
+import { formatters, t } from '../i18n'
 import { folderDrag, useFileDrag } from '../features/folder-drag/folder-drag'
 import { openWorkPreview } from './work-preview'
 import { keepsBrowserMenu, onHold, workMenu, type WorkMenuRequest } from './work-menu'
@@ -53,9 +53,10 @@ const subtitle = computed(() => {
 const id = newDomId()
 /** The visible facts of the card, for the description of its link: the title alone is the name. */
 const facts = computed(() => [
-  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', (subtitle.value || slots.context) && 'context',
+  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', (subtitle.value || slots.context) && 'context', moreFiles.value && 'files',
 ].filter(Boolean).map((part) => `${id}-${part}`).join(' ') || undefined)
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
+const moreFiles = computed(() => Number(props.work.more_file_count) || 0)
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
 const hasFile = computed(() => isVideoKind.value || workCardHasCover(props.work))
 const isSound = computed(() => workCardSourceKind(props.work) === 'audio')
@@ -187,8 +188,11 @@ function onPreviewKey(event: KeyboardEvent): void {
             <PrksStatusBadge v-if="status" :id="`${id}-status`" :status="status" />
             <PrksDocType v-if="!options.hideDocTypeBadge" :id="`${id}-type`" :type="String(work.doc_type ?? '')" />
           </div>
-          <div v-if="fileSizeLabel" class="work-card__badges-right">
-            <span class="work-card__file-size">{{ fileSizeLabel }}</span>
+          <div v-if="fileSizeLabel || moreFiles" class="work-card__badges-right">
+            <span v-if="moreFiles" :id="`${id}-files`" class="work-card__more-files" :title="t('components.workCard.moreFiles', { count: moreFiles })">
+              <PrksIcon name="paperclip" size="sm" /><span aria-hidden="true">{{ formatters().number(moreFiles) }}</span><span class="prks-sr-only">{{ t('components.workCard.moreFiles', { count: moreFiles }) }}</span>
+            </span>
+            <span v-if="fileSizeLabel" class="work-card__file-size">{{ fileSizeLabel }}</span>
           </div>
         </div>
       </div>

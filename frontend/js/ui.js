@@ -5373,6 +5373,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work)}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
+        <div data-prks-role="work-panel-files"></div>
         <div data-prks-role="work-panel-mentions"></div>
         <div data-prks-role="work-panel-arguments"></div>
         <div data-prks-role="work-panel-passages"></div>

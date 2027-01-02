@@ -181,9 +181,10 @@
             const annotationId = op.payload && op.payload.annotation_id;
             if (!annotationId) return;
             /* Highest sequence wins when SENT + successor share a scope. */
-            next.set(scopeKey(op.entity_id, annotationId), {
+            next.set(scopeKey(op.entity_id, annotationId) + ':' + (op.payload.asset_id || ''), {
                 work_id: op.entity_id,
                 annotation_id: annotationId,
+                asset_id: op.payload.asset_id || '',
                 operation: op.operation,
                 present: op.operation !== 'DELETE_PDF_ANNOTATION',
                 annotation: op.operation === 'DELETE_PDF_ANNOTATION'
@@ -214,9 +215,10 @@
 
     /**
      * Acknowledged list + pending intents = effective annotations.
-     * Never mutates the acknowledged array.
+     * Never mutates the acknowledged array. `assetId`: the PDF that shows them;
+     * an intent for another file of the Work is not laid over it.
      */
-    function effectiveWorkAnnotations(list, workId) {
+    function effectiveWorkAnnotations(list, workId, assetId) {
         const base = Array.isArray(list) ? list.slice() : [];
         if (!workId || !pendingByScope.size) return base;
         const byId = new Map();
@@ -225,7 +227,7 @@
             if (id) byId.set(id, item);
         });
         pendingByScope.forEach(function (entry) {
-            if (entry.work_id !== workId) return;
+            if (entry.work_id !== workId || otherFile(entry.asset_id, assetId)) return;
             if (!entry.present) {
                 byId.delete(entry.annotation_id);
                 return;
@@ -278,6 +280,21 @@
     function managedPdfPath(filePath) {
         const raw = String(filePath || '').split('#')[0].trim();
         return /^\/api\/assets\/AS-[0-9A-Za-z-]+\/content(?:\?v=[0-9a-f]{1,64})?$/.test(raw) ? raw : '';
+    }
+
+    /** The Asset whose PDF the reader shows, or ''. */
+    function pdfAssetOf(runtime) {
+        const path = managedPdfPath(runtime && runtime.filePath);
+        return path ? path.split('/')[3] : '';
+    }
+
+    function otherFile(named, shown) {
+        return !!named && !!shown && named !== shown;
+    }
+
+    /** Whether the operation is for another file of the Work than the one that the reader shows. */
+    function ofOtherFile(op, runtime) {
+        return !!(op && op.payload) && otherFile(op.payload.asset_id, pdfAssetOf(runtime));
     }
 
     async function hasCachedManagedPdf(filePath) {
@@ -533,17 +550,20 @@
      * @property {number|null} coherent Set revision the cached list is known to equal.
      * @property {number|null} materialized Set revision the managed PDF holds.
      * @property {number|null} claim Set revision the next PDF export must write.
+     * @property {string} asset The Asset these revisions count the changes of, or ''.
      */
+
+    function startRevisions(runtime, asset, exports) {
+        runtime.annotationRevisions = {
+            snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
+            exports, asset,
+        };
+        return runtime.annotationRevisions;
+    }
 
     /** @returns {PrksPdfAnnotationRevisions} */
     function revisionsOf(runtime) {
-        if (!runtime.annotationRevisions) {
-            runtime.annotationRevisions = {
-                snapshot: null, ack: null, coherent: null, materialized: null, claim: null, missing: [],
-                exports: 0,
-            };
-        }
-        return runtime.annotationRevisions;
+        return runtime.annotationRevisions || startRevisions(runtime, '', 0);
     }
 
     function isSetRevision(value) {
@@ -554,9 +574,13 @@
         return isSetRevision(value) && isSetRevision(floor) && value > floor;
     }
 
-    function snapshotPredatesRuntime(runtime, setRevision) {
+    function snapshotPredatesRuntime(runtime, setRevision, snap, fence) {
         if (!runtime || !isSetRevision(setRevision)) return false;
         const held = revisionsOf(runtime);
+        // Each Asset counts its own changes: only the order of the reads tells which file is the newer one.
+        if (otherFile(pdfAssetOf({ filePath: snap && snap.file_path }), held.asset)) {
+            return isSetRevision(fence) && fence !== held.exports;
+        }
         return above(held.ack, setRevision) || above(held.snapshot, setRevision);
     }
 
@@ -566,7 +590,12 @@
     }
 
     function noteSnapshot(runtime, snap, fence) {
-        const held = revisionsOf(runtime);
+        let held = revisionsOf(runtime);
+        const asset = pdfAssetOf({ filePath: snap && snap.file_path });
+        if (otherFile(asset, held.asset)) {
+            held = startRevisions(runtime, asset, held.exports + 1);
+            fence = held.exports;
+        } else if (asset) held.asset = asset;
         const canonical = snap && snap.canonical_annotation_set_revision;
         const materialized = snap && snap.materialized_pdf_annotation_revision;
         if (isSetRevision(canonical)) {
@@ -803,7 +832,7 @@
      * already holds a later set change than the snapshot was read at. */
     function adoptSnapshot(runtime, snap, docId, workId, fence) {
         if (!isAnnotationsSnapshotShape(snap)) return false;
-        if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision)) return false;
+        if (snapshotPredatesRuntime(runtime, snap.canonical_annotation_set_revision, snap, fence)) return false;
         runtime.annotationCache = { items: snap.items, docId: docId, workId: String(workId) };
         runtime.annotationState = snapshotToState(snap);
         noteSnapshot(runtime, snap, fence);
@@ -849,13 +878,15 @@
                 : null;
             if (!runtime || runtime._destroyed) return;
             if (String(runtime.workId) !== String(data.work_id)) return;
+            if (ofOtherFile(op, runtime) || otherFile(op && op.payload && op.payload.asset_id, revisionsOf(runtime).asset)) return;
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
                 const effective = function () {
                     return effectiveWorkAnnotations(
                         (runtime.annotationCache && runtime.annotationCache.items) || [],
-                        String(data.work_id)
+                        String(data.work_id),
+                        pdfAssetOf(runtime)
                     );
                 };
                 // A viewer that is gone or cannot read its annotations shows nothing.
@@ -971,7 +1002,8 @@
                 }
                 return Promise.resolve(true);
             }
-            if (typeof root.prksOfflineReconcilePdfAnnotation === 'function') {
+            // The cached set is the one of the main file.
+            if (data.main_file !== false && typeof root.prksOfflineReconcilePdfAnnotation === 'function') {
                 return root.prksOfflineReconcilePdfAnnotation(data, op).then(function (ok) {
                     if (!ok) return false;
                     return afterAck();
@@ -996,6 +1028,8 @@
         prksPdfAnnotationsSemanticallyEqual: annotationsSemanticallyEqual,
         prksRoundTripPdfAnnotation: roundTripAnnotation,
         prksEffectiveWorkAnnotations: effectiveWorkAnnotations,
+        prksPdfAssetOf: pdfAssetOf,
+        prksAnnotationOfOtherFile: ofOtherFile,
         prksAcknowledgedPdfAnnotationBase: acknowledgedBase,
         prksPdfAnnotationBaseForWrite: baseForWrite,
         prksPdfAnnotationBaseUnavailable: pdfAnnotationBaseUnavailable,

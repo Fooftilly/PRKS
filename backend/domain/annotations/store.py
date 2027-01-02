@@ -66,6 +66,10 @@ JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
 WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed_file'
 """
+_NAMED_PDF: LiteralString = """
+SELECT id FROM prks.assets
+WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND kind = 'managed_file'
+"""
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
        pdf_missing_annotation_ids AS missing, content_sha256, document_sha256 AS source_sha256
@@ -129,6 +133,13 @@ WHERE library_id = %(library_id)s AND work_id = %(work_id)s
 _DELETE_WORK_ANNOTATIONS: LiteralString = (
     "DELETE FROM prks.annotations WHERE library_id = %(library_id)s AND work_id = %(work_id)s"
 )
+_ASSET_ANNOTATIONS: LiteralString = """
+SELECT asset_id, id FROM prks.annotations
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_DELETE_ASSET_ANNOTATIONS: LiteralString = (
+    "DELETE FROM prks.annotations WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
+)
 _WORK_ASSETS: LiteralString = (
     'SELECT id FROM prks.assets WHERE library_id = %(library_id)s AND work_id = %(work_id)s ORDER BY id COLLATE "C"'
 )
@@ -151,6 +162,14 @@ def _scope_prefix(asset_id: str) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+class Document:
+    """What a viewer shows. Two files of one Work can hold the same bytes, so the hash alone does not name it."""
+
+    asset_id: str
+    source_sha256: str
+
+
+@dataclass(frozen=True)
 class Target:
     """The Asset a Work's annotations live on, its two set revisions and its document.
 
@@ -166,12 +185,16 @@ class Target:
     content_sha256: Optional[str] = None
     source_sha256: Optional[str] = None
 
+    @property
+    def document(self) -> Optional[Document]:
+        return Document(self.asset_id, self.source_sha256) if self.asset_id and self.source_sha256 else None
+
     def params(self, **more: Any) -> dict[str, Any]:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
 
 
-def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
-    row = scope.execute(_PRIMARY_PDF, {"work_id": work_id}).fetchone()
+def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[str] = None) -> Target:
+    row = scope.execute(_PRIMARY_PDF if named is None else _NAMED_PDF, {"work_id": work_id, "asset_id": named}).fetchone()
     if row is None:
         return Target(work_id, None)
     asset_id = str(row["id"])
@@ -183,18 +206,18 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
                   tuple(found["missing"] or ()), found["content_sha256"], found["source_sha256"])
 
 
-def read_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
-    """The Work's annotation target in this snapshot; None when there is no such Work."""
+def read_target(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[Target]:
+    """The Work's annotation target in this snapshot; None when there is no such Work. ``named``: as for :func:`lock_target`."""
     if scope.execute(_WORK_EXISTS, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=False)
+    return _resolve(scope, work_id, lock=False, named=named)
 
 
-def lock_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
-    """Lock the Work, then its Asset, for a write; None when there is no such Work."""
+def lock_target(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[Target]:
+    """Lock the Work, then its Asset, for a write; None when there is no such Work. ``named``: this file of the Work, not the main one."""
     if scope.execute(_LOCK_WORK, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=True)
+    return _resolve(scope, work_id, lock=True, named=named)
 
 
 def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -202,6 +225,11 @@ def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
     if scope.execute(_LOCK_WORK_FOR_REWRITE, {"work_id": work_id}).fetchone() is None:
         return None
     return _resolve(scope, work_id, lock=True)
+
+
+def is_main(scope: LibraryScope, target: Target) -> bool:
+    row = scope.execute(_PRIMARY_PDF, {"work_id": target.work_id}).fetchone()
+    return row is not None and str(row["id"]) == target.asset_id
 
 
 def require_pdf(target: Target) -> str:
@@ -332,10 +360,13 @@ def bump_set(scope: LibraryScope, target: Target) -> int:
     return int(row["canonical"])
 
 
-def snapshot(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
-    """``get_work_annotations_snapshot``: values, revisions and set revisions from one snapshot."""
-    target = read_target(scope, work_id)
-    if target is None:
+def snapshot(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """``get_work_annotations_snapshot``: values, revisions and set revisions from one snapshot.
+
+    ``named``: a PDF of the Work in place of the main one; None when the Work has no such PDF.
+    """
+    target = read_target(scope, work_id, named)
+    if target is None or (named is not None and target.asset_id is None):
         return None
     items: list[dict[str, Any]] = []
     present: list[dict[str, Any]] = []
@@ -367,6 +398,14 @@ def materialization(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any
     return {"work_id": work_id, "canonical_annotation_set_revision": target.canonical,
             "materialized_pdf_annotation_revision": target.materialized, "stale": stale,
             "pdf_missing_annotation_ids": list(target.missing), "code": STALE_CODE if stale else None}
+
+
+def release_asset(scope: LibraryScope, asset_id: str) -> None:
+    """As :func:`release_work`, for one file whose Work stays. The caller holds the Work."""
+    present = scope.execute(_ASSET_ANNOTATIONS, {"asset_id": asset_id}).fetchall()
+    revisions.lock_many(scope, [(SCOPE_TYPE, scope_id(asset_id, str(row["id"]))) for row in present])
+    scope.execute(_DELETE_ASSET_ANNOTATIONS, {"asset_id": asset_id})
+    scope.execute(_ADVANCE_ASSET_SCOPES, _scope_prefix(asset_id))
 
 
 def release_work(scope: LibraryScope, work_id: str) -> None:

@@ -1,0 +1,17 @@
+{
+  "position": "Position in the video",
+  "showSubtitles": "Subtitles in the video",
+  "fullScreen": "Full screen",
+  "leaveFullScreen": "Leave full screen",
+  "insertPicture": "Insert picture",
+  "cover": "Use as cover",
+  "coverKept": "The picture is the cover of this video now.",
+  "coverNotKept": "The cover was not saved. Try again when PRKS is online.",
+  "noPicture": "PRKS cannot take a picture of this place. Play the video for a moment and try again.",
+  "offlineText": "PRKS could not get the video. Check the connection. Your place is kept.",
+  "unplayableText": "This browser cannot play this {{format}} file. Open PRKS in another browser, or download the video and make an MP4 with H.264 of it, for example with the free program HandBrake.",
+  "onlySoundText": "This browser plays only the sound of this video. Open PRKS in another browser, or download the video and make an MP4 with H.264 of it, for example with the free program HandBrake.",
+  "download": "Download the video",
+  "leftOut": "The video is not on this server: the restored backup was made without it. Its marks, subtitles and notes are here. An owner of the Library can restore a backup that holds the video.",
+  "keys": "Video. Space plays and pauses, the arrow keys go 5 seconds, F shows it on the full screen, C turns the subtitles on or off."
+}

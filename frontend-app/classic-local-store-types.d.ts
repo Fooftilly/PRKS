@@ -193,6 +193,8 @@ interface PrksPdfAnnotationObserved {
   readonly present: boolean
   readonly revision: number
   readonly annotation_id?: unknown
+  /** The PDF that the user annotated. */
+  readonly asset_id?: unknown
   readonly annotation?: unknown
   /** The operation whose ACK gave `revision`. */
   readonly acknowledged_op_id?: unknown

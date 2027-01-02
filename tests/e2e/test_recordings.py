@@ -8,6 +8,7 @@ import re
 import struct
 import unittest
 import wave
+from urllib.parse import parse_qs, urlsplit
 
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
@@ -116,6 +117,47 @@ class RecordingTests(unittest.TestCase):
         page.get_by_role("button", name="Delete mark The storm, 2:30").click()
         page.get_by_role("button", name="Undo").click()
         expect(page.get_by_role("button", name="Edit mark The storm, 2:30")).to_be_focused()
+
+    def test_a_large_recording_goes_on_after_a_lost_connection_while_the_form_is_closed(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        file = io.BytesIO()
+        with wave.open(file, "wb") as sound:
+            sound.setparams((1, 2, 16000, 0, "NONE", ""))
+            sound.writeframes(bytes(32000 * 700))
+        offsets: list[str] = []
+        cut = [True]
+
+        def part(route):
+            offset = parse_qs(urlsplit(route.request.url).query)["offset"][0]
+            if cut[0] and offset == "8388608":
+                route.abort()
+                return
+            offsets.append(offset)
+            route.continue_()
+
+        page.route("**/api/file-uploads/*offset=*", part)
+        page.locator("#prks-ribbon-new-file").click()
+        with page.expect_file_chooser() as chooser:
+            page.locator("#work-modal").get_by_role("button", name="choose").click()
+        chooser.value.set_files({"name": "Storm.wav", "mimeType": "audio/x-wav", "buffer": file.getvalue()})
+        form = page.locator("#work-modal")
+        expect(form.locator("[data-large-upload-waiting]")).to_be_visible()
+        expect(form).to_contain_text("8 MB of 21 MB")
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#work-modal-footer")).to_contain_text("You can close this window")
+        page.keyboard.press("Escape")
+        expect(form).to_be_hidden()
+        page.locator("#main-nav a[href='#/processing-files'], nav a[href='#/processing-files']").first.click()
+        going_up = page.locator("[data-processing-uploads] [data-large-upload]")
+        expect(going_up).to_contain_text("Storm.wav")
+        cut[0] = False
+        expect(page.locator(".change-message__text")).to_have_text("File Storm created", timeout=30000)
+        expect(going_up).to_have_count(0)
+        self.assertEqual(offsets, [str(at) for at in range(0, len(file.getvalue()), 4194304)])
+        page.get_by_role("link", name="Open file").click()
+        expect(page.locator("#page-content")).to_contain_text("11:40 · WAV")
 
     def test_an_interview_is_cited_and_says_what_may_be_quoted(self):
         from playwright.sync_api import expect
@@ -273,6 +315,47 @@ class RecordingTests(unittest.TestCase):
         work = library_for(self.server).query("SELECT id FROM prks.works WHERE title = 'Interview'")[0]["id"]
         page.evaluate("id => { prksNavigate('#/works/' + id); }", work)
         expect(self.play).to_be_visible()
+
+    def test_a_library_restored_from_a_backup_without_recordings_names_the_missing_one(self):
+        from playwright.sync_api import expect
+
+        page, work = self.page, self.add()
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-backup").click()
+        without = page.get_by_role("switch", name="Leave out recordings and videos")
+        without.press("Space")
+        expect(without).to_be_checked()
+        with page.expect_download(timeout=120000) as made:
+            page.locator("#prks-backup-download-btn").click()
+        archive = os.path.join(self.server.storage_root, os.pardir, "small.prks-backup")
+        made.value.save_as(archive)
+        self.assertLess(os.path.getsize(archive), len(_sound()))
+        expect(page.locator("#prks-backup-last")).to_contain_text("It was made without 1 recording or video.")
+
+        # Another server never had the recording.
+        sounds = [os.path.join(folder, name) for folder, _, names in os.walk(self.server.storage_root)
+                  for name in names if name.endswith(".wav")]
+        self.assertEqual(len(sounds), 1)
+        os.unlink(sounds[0])
+        page.locator("#prks-backup-file-input").set_input_files(archive)
+        page.locator("#prks-backup-verify-btn").click()
+        page.locator("#prks-backup-restore-btn").click(timeout=60000)
+        note = page.locator("#prks-restore-confirm-modal [data-prks-left-out]")
+        note.get_by_text("Show which entries").click()
+        expect(note.get_by_role("listitem")).to_have_text(["Interview"])
+        page.locator("#prks-restore-confirm-input").fill("RESTORE")
+        with page.expect_navigation(timeout=120000):
+            page.locator("#prks-restore-confirm-submit:not([disabled])").click()
+        done = page.get_by_role("alertdialog", name="Library restored")
+        expect(done).to_contain_text("1 recording or video was not in the backup.")
+        done.get_by_role("button", name="OK").click()
+
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-storage").click()
+        page.locator("#prks-storage-left-out").get_by_role("link", name="Interview").click()
+        page.wait_for_function("(id) => prksGetFocusedTabContext()?.getEntity('work')?.id === id", arg=work)
+        expect(page.locator("[data-sound-left-out]")).to_be_visible()
+        expect(self.play).to_be_disabled()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ export function registerPlaces(target: Window): void {
     if (!place) return null
     return {
       fragment: placeFragment(place), kind: place.kind === 'page' && place.region ? 'region' : place.kind, label: placeLabel(place),
-      ...(place.kind === 'page' ? { page: place.page } : { time: placeLabel(place) }),
+      ...(place.kind === 'page' ? { page: place.page } : place.kind === 'time' ? { time: placeLabel(place) } : {}),
     }
   }
   target.prksFollowPlaceLink = followPlaceLink

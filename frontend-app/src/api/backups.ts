@@ -8,9 +8,9 @@ export type { BackupOverview, LibraryContents }
 const COUNTS = ['works', 'pdf_files', 'persons', 'annotations'] as const
 
 function valid(payload: unknown): payload is BackupOverview {
-  const { last_backup: last, library } = (payload ?? {}) as Partial<BackupOverview>
-  const knownLast = last === null || typeof last?.created_at === 'string'
-  return knownLast && !!library && COUNTS.every((name) => Number.isInteger(library[name]))
+  const { last_backup: last, library, recordings } = (payload ?? {}) as Partial<BackupOverview>
+  const knownLast = last === null || (typeof last?.created_at === 'string' && Number.isInteger(last.left_out_files))
+  return knownLast && Number.isInteger(recordings?.files) && Number.isInteger(recordings?.bytes) && !!library && COUNTS.every((name) => Number.isInteger(library[name]))
 }
 
 export async function getBackupOverview(signal?: AbortSignal): Promise<BackupOverview> {

@@ -12,6 +12,7 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { retryWithFocus } from './retryFocus'
+import StorageUse from './StorageUse.vue'
 import { formatStorageBytes, storageRows } from './storage-labels'
 
 /**
@@ -105,6 +106,7 @@ const errorText = computed(() => (query.error.value ? storageStatusErrorMessage(
       <PrksButton icon="rotate-ccw" :busy="query.isFetching.value" @click="retryWithFocus($event, query.refetch)">{{ t('settings.storage.tryAgain') }}</PrksButton>
     </div>
   </section>
+  <StorageUse v-if="status" :asked="query.dataUpdatedAt.value" />
   <section
     v-if="status && rows"
     class="prks-settings-section"

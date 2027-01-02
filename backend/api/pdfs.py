@@ -28,7 +28,7 @@ from typing import BinaryIO, Optional
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, error, ok, plain
 from backend.api_contract.works import PdfDetails
-from backend.domain.objects.media_files import CONTENT_TYPES, PICTURES
+from backend.domain.objects.media_files import CONTENT_TYPES, OTHERS, PICTURES
 from backend.web.byte_range import parse_byte_range
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -48,16 +48,22 @@ _FILE = (("Content-Type", "application/pdf"), ("Accept-Ranges", "bytes"), attach
 
 
 def _safe_name(name: str, media_format: str) -> str:
-    """A picture is saved under the name it came with, less what no file system or header takes, and its true ending."""
-    stem = re.sub(r"[^\w .()-]+", "_", re.sub(r"\.\w{2,5}$", "", name)).strip(" .")[:120]
+    """A file is saved under the name it came with, less what no file system or header takes, and its true ending.
+    PRKS does not know the format of any other file, so that one keeps the ending it has."""
+    stem, ending = os.path.splitext(name)
+    if not re.fullmatch(r"\.\w{1,10}", ending, re.ASCII):
+        stem, ending = name, ""
+    stem = re.sub(r"[^\w .()-]+", "_", stem).strip(" .")[:120]
+    if media_format in OTHERS:
+        return (stem or "file") + ending
     return f"{stem or 'picture'}.{media_format}"
 
 
 def _file_headers(media_format: Optional[str], name: str) -> tuple[tuple[str, str], ...]:
     if media_format is None:
-        return _FILE
+        return (*_FILE[:2], attachment(_safe_name(name, "pdf"))) if name else _FILE
     return (("Content-Type", CONTENT_TYPES[media_format]), ("Accept-Ranges", "bytes"),
-            attachment(_safe_name(name, media_format) if media_format in PICTURES else f"recording.{media_format}"))
+            attachment(_safe_name(name, media_format) if name or media_format in PICTURES else f"recording.{media_format}"))
 
 
 def _skip_to(stream: BinaryIO, offset: int) -> None:

@@ -196,6 +196,16 @@ async function aRefusedReadThenOfflineEditsTheCachedSet() {
     }
 }
 
+async function theCachedSetOfAnotherMainFileIsNoBase() {
+    const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+    changeElsewhere(world, [highlight('a', 'of the file before')], { path: '/api/assets/AS-0/content' });
+    connect('offline');
+    await settle();
+    assert.ok(!world.runtime.annotationBaseReady);
+    assert.equal(world.viewer.enabled, false);
+    assert.equal(world.viewer.text('a'), 'first');
+}
+
 async function aNewerCachedSetIsShownBeforeItIsEdited() {
     for (const shows of [true, false]) {
         const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
@@ -314,7 +324,7 @@ async function theExportHoldsTheAcknowledgedSet() {
     const post = held(() => ok({ file_path: FILE }));
     const world = await openBehind(post.wait);
     const [request] = world.sent('pdf');
-    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${SOURCE}`);
+    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&asset_id=AS-1&source_sha256=${SOURCE}`);
     assert.equal(world.viewer.enabled, false, 'no edit while the file is written');
     const list = world.runtime.annotationList;
     let gateHeld = null;
@@ -510,8 +520,21 @@ async function aReplacedDocumentOpensBeforeAnyExport() {
     assert.equal(oldViewer.destroyed, true);
     assert.ok(next.options.src.startsWith(NEW_FILE + '?'));
     assert.deepEqual(world.sent('pdf').map((request) => request.url),
-        [`/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${OTHER_SOURCE}`]);
+        [`/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&asset_id=AS-2&source_sha256=${OTHER_SOURCE}`]);
     assert.equal(next.text('a'), 'first');
+    assert.equal(next.enabled, true);
+}
+
+async function anotherMainFileOpensAlsoWithALowerRevision() {
+    const world = await open({ files: { [NEW_FILE]: DOCUMENT_B }, server: { revision: 5, materialized: 5 } });
+    replaceElsewhere(world);
+    Object.assign(world.server, { items: [highlight('b', 'of the new main file')], revision: 0, materialized: 0 });
+    world.notify({});
+    await wait(1000);
+    const [, next] = world.viewers;
+    assert.ok(next, 'the new main file opens');
+    assert.equal(world.runtime.viewer, next);
+    assert.equal(next.text('b'), 'of the new main file');
     assert.equal(next.enabled, true);
 }
 
@@ -683,7 +706,7 @@ async function aRenderRefusedForItsDocumentReadsTheSetAgain() {
 
 async function aNewFileOfTheSameDocumentKeepsTheViewer() {
     const world = await open();
-    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2, path: NEW_FILE });
+    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2, path: FILE + '?v=2' });
     world.notify({});
     await settle();
     assert.equal(world.viewers.length, 1);
@@ -735,6 +758,12 @@ async function markupOfAReplacedDocumentIsNotAdopted() {
     const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE, source: OTHER_SOURCE } });
     assert.deepEqual(adoptedIds(world), ['in-new-file']);
     assert.equal(world.viewers.length, 2);
+}
+
+async function markupOfACopyWithTheSameBytesIsNotAdopted() {
+    const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE } });
+    assert.deepEqual(adoptedIds(world), ['in-new-file']);
+    assert.deepEqual(world.sent('adopt').map((request) => JSON.parse(request.init.body).asset_id), ['AS-2']);
 }
 
 async function markupInADocumentThatOpensLaterIsAdopted() {
@@ -996,6 +1025,7 @@ void run('Work PDF catch-up', [
     aFailedFirstReadIsTriedAgain,
     anAnswerWithoutASetIsNoBase,
     aRefusedReadThenOfflineEditsTheCachedSet,
+    theCachedSetOfAnotherMainFileIsNoBase,
     aNewerCachedSetIsShownBeforeItIsEdited,
     anOfflineAnswerThatComesLateDoesNotEndTheEditingOnline,
     anUnreadableQueueKeepsTheCachedSetReadOnly,
@@ -1014,6 +1044,7 @@ void run('Work PDF catch-up', [
     aViewerMountedDuringACatchUpWaitsForTheSet,
     aRefusedExportStillFollowsTheFile,
     aReplacedDocumentOpensBeforeAnyExport,
+    anotherMainFileOpensAlsoWithALowerRevision,
     aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
     aReplacementOpensWhenTheBrowserCannotCacheIt,
     aReplacementWaitsForAnEditThatIsNotRecorded,
@@ -1024,6 +1055,7 @@ void run('Work PDF catch-up', [
     aCommentStartedLateKeepsTheOldDocument,
     aCachedSetShownLateLeavesTheLockToTheCatchUp,
     markupOfAReplacedDocumentIsNotAdopted,
+    markupOfACopyWithTheSameBytesIsNotAdopted,
     markupInADocumentThatOpensLaterIsAdopted,
     aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens,
     aRefusedAdoptionAtTheFirstOpenKeepsMarkupLocked,

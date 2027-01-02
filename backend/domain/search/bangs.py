@@ -118,7 +118,7 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
     "archival": ("archival", "archive document", "archive"),
-    # Not entry types: a Work whose file is an online video, pictures or a recording.
+    # Not entry types: a Work whose file is a video, pictures or a recording.
     "video": ("video",),
     "pictures": ("pictures", "picture", "photos", "scan"),
     "sound": ("sound", "recording", "audio"),
@@ -211,7 +211,7 @@ JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_m
 LEFT JOIN prks.assets a ON a.library_id = m.library_id AND a.id = m.primary_asset_id
 WHERE w.library_id = %(library_id)s
   AND (coalesce(nullif(m.doc_type, ''), 'misc') = ANY(%(names)s::text[])
-       OR (a.kind = 'external_stream' AND 'video' = ANY(%(names)s::text[]))
+       OR (a.kind IN ('external_stream', 'video_file') AND 'video' = ANY(%(names)s::text[]))
        OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[]))
        OR (a.kind = 'picture_file' AND 'pictures' = ANY(%(names)s::text[])))
 """

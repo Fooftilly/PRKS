@@ -43,6 +43,8 @@ export interface DialogLifecycle {
   opened?: (opening: DialogOpening) => Promise<void> | void
   /** Focuses the form's first field once the opening is prepared. */
   focusInitial?: () => void
+  /** What was filled in is on its way and arrives also when the dialog closes: closing drops nothing. */
+  goesOn?: () => boolean
   /** Runs on every `closeModals` while this dialog is closed: drop the draft. */
   closed?: () => void
   /**
@@ -188,11 +190,11 @@ function dropBaseline(id: string): void {
   pageLeaveGuard().release(leaveKey(id))
 }
 
-/** True when the fields differ from the opening's baseline. False without one. */
+/** True when the fields differ from the opening's baseline and closing would drop them. False without a baseline. */
 export function isDialogDirty(id: string): boolean {
   const baseline = baselines.get(id)
   const root = dialogRoot(id)
-  if (baseline == null || !root) return false
+  if (baseline == null || !root || lifecycles.get(id)?.goesOn?.()) return false
   return snapshotModalFields(root) !== baseline
 }
 

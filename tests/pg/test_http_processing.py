@@ -26,6 +26,7 @@ from urllib.parse import quote
 from backend.runtime.security_events import Event, Outcome
 from backend.api import processing as processing_api
 from backend.domain.objects import lifecycle, malware_scan
+from backend.domain.processing import limits
 from backend.media import pdf_thumbnail
 from backend.web import upload_body
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
@@ -175,7 +176,7 @@ class UploadTests(ProcessingHttpTestCase):
             with self.subTest(code=code):
                 self.refused(res, status, code)
                 self.assert_closes(res)
-        with mock.patch.object(processing_api, "MAX_PDF_BYTES", 10), \
+        with mock.patch.dict(os.environ, {"PRKS_MAX_PDF_BYTES": "10"}), \
                 mock.patch("backend.web.upload_body.security_events.record") as record:
             res = self.raw_upload(data, send_body=False)
         self.refused(res, 413, "PROCESSING_UPLOAD_TOO_LARGE")

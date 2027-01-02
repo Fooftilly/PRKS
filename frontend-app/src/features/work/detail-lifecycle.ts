@@ -10,6 +10,7 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
+import { filesOfWork } from '../more-files/files'
 import { picturesOfWork } from '../pictures/pages'
 import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
@@ -197,16 +198,17 @@ export async function mountWorkDetail(
     showHeader: described.showHeader,
     ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
-    sound: described.kind === 'audio' ? soundOfWork(current) : null,
+    sound: described.kind === 'audio' || described.kind === 'video_file' ? soundOfWork(current) : null,
     pictures: described.kind === 'pictures' ? picturesOfWork(current) : null,
   })
   shells.set(ctx, shell)
+  filesOfWork(current)
 
   const attach = () => {
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind === 'audio' || playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind === 'audio' || described.kind === 'video_file' || playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

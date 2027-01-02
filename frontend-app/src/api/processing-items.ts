@@ -7,7 +7,10 @@
  */
 import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
-import type { SavedFrom } from './sources'
+import { isVideoType } from '../features/video-file/formats'
+import { sendLarge } from '../features/add-source/large-uploads'
+import { LARGE_FILE_BYTES, OTHER_FILE } from './file-uploads'
+import { SOURCE_REFUSALS, type SavedFrom } from './sources'
 import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type { components } from './generated/openapi'
 
@@ -172,15 +175,21 @@ export interface ProcessingItemUploaded {
 }
 
 /**
- * Upload one PDF, or one sound file or picture under its own content type. `key` is the upload's idempotency key: send the same key
- * again to retry, and the queue answers with the item it already holds.
+ * Upload one PDF, or one sound file, video or picture under its own content type. `key` is the upload's idempotency key: send the same key
+ * again to retry, and the queue answers with the item it already holds. A large file goes up in parts,
+ * and `largeUploads` tells how far it is. With `workId` the file goes beside the main file of that source at once.
  */
 export async function uploadProcessingItem(
   file: Blob & { name?: string },
   key: string,
-  options: { folderId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
+  options: { folderId?: string; workId?: string; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
-  const body = file.type === 'application/pdf' || isSoundType(file.type) || isPictureType(file.type) ? file : new Blob([file], { type: 'application/pdf' })
+  const typed = file.type === 'application/pdf' || (file.type === OTHER_FILE && !!options.workId) || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type)
+  if (file.size > LARGE_FILE_BYTES && file instanceof File) {
+    const known = typed ? file : new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified })
+    return uploadedAnswer(record(await sendLarge(file, known, key, options, readRefusal)))
+  }
+  const body = typed ? file : new Blob([file], { type: 'application/pdf' })
   const payload = record(await prksApiRequest(PROCESSING_ITEMS_PATH, {
     method: 'POST',
     body,
@@ -188,8 +197,8 @@ export async function uploadProcessingItem(
       'Idempotency-Key': key,
       'PRKS-Filename': encodeURIComponent(file.name || 'upload.pdf'),
       ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}),
+      ...(options.workId ? { 'PRKS-Work-Id': options.workId } : {}),
     },
-    signal: options.signal,
     readError: readRefusal,
     onUploadProgress: options.onProgress,
   }))
@@ -362,4 +371,10 @@ export function processingItemSoundUrl(id: string): string {
 
 export function processingItemPdfUrl(id: string): string {
   return itemPath(id, '/pdf')
+}
+
+/** Whether the server said no. After anything else the request can have been carried out, and only its answer was lost. */
+export function uploadWasRefused(error: unknown): error is PrksApiError {
+  return error instanceof PrksApiError && !error.local
+    && ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'PROCESSING_PICTURE_NOT_CHECKED', 'STORAGE_FULL', ...SOURCE_REFUSALS].includes(error.code ?? ''))
 }

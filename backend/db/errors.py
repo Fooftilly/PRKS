@@ -52,6 +52,8 @@ _UNAVAILABLE_SQLSTATES = frozenset(
     }
 )
 
+DISK_FULL = "53100"
+
 DEFAULT_RETRY_AFTER_SECONDS = 1
 UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
@@ -107,6 +109,18 @@ class DatabaseUnavailableError(TransientDatabaseError):
             http_status=503,
             retry_after=UNAVAILABLE_RETRY_AFTER_SECONDS,
             sqlstate=sqlstate,
+        )
+
+
+class DatabaseDiskFullError(TransientDatabaseError):
+    """The disk of the database is full. The statement changed nothing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "STORAGE_FULL",
+            "The disk of the server is full. Nothing was saved.",
+            http_status=507,
+            sqlstate=DISK_FULL,
         )
 
 
@@ -298,6 +312,8 @@ def map_database_error(
         return LockTimeoutError()
     if sqlstate == QUERY_CANCELED:
         return StatementTimeoutError()
+    if sqlstate == DISK_FULL:
+        return DatabaseDiskFullError()
     if _is_unavailable(exc, sqlstate):
         return DatabaseUnavailableError(sqlstate=sqlstate)
     if sqlstate in (UNIQUE_VIOLATION, FOREIGN_KEY_VIOLATION):

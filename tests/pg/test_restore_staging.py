@@ -500,6 +500,18 @@ class StagingTests(StagingTestCase):
         self.assertEqual(caught.exception.reason, "object_in_other_library")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.restore_run_objects")[0]["n"], 0)
 
+    def test_the_lease_is_renewed_between_the_checks_of_missing_objects(self) -> None:
+        keys = [StorageKey(NAMESPACE_ASSET_OBJECTS, f"{n}.mp3") for n in range(3)]
+        seen: list[str] = []
+
+        def stat(key: StorageKey) -> None:
+            seen.append("stat")
+
+        left = {key: staging.LeftOut(size=1, sha256="0" * 64) for key in keys}
+        storage: Any = SimpleNamespace(stat=stat)
+        self.assertEqual(staging.with_absent(storage, left, lambda: seen.append("renew"), len), 3)
+        self.assertEqual(seen, ["renew", "stat"] * 3)
+
     def test_an_asset_object_another_library_names_is_never_reused(self) -> None:
         obj = self.put(b"%PDF-shared bytes")
         work_id = self.create(obj)

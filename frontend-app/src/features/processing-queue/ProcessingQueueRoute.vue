@@ -13,8 +13,9 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useLibraryEmpty } from '../../components/use-library-empty'
 import type { ProcessingItem } from '../../api/processing-items'
-import type { ProcessingQueue, ProcessingQueueOption } from './queue'
+import { arrived, type ProcessingQueue, type ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
+import { largeUploads } from '../add-source/large-uploads'
 import { receiveForProcessing } from '../add-source/to-processing'
 import CitationImport from './CitationImport.vue'
 import ProcessingQueueFinder from './ProcessingQueueFinder.vue'
@@ -231,6 +232,8 @@ function selectAll(on: boolean): void {
   for (const item of selectable.value) props.queue.toggle(item.id, on)
 }
 
+watch(arrived, () => void props.queue.load())
+
 let stopReceiving = () => {}
 onMounted(() => {
   void props.queue.load()
@@ -251,7 +254,7 @@ onMounted(() => {
         <template v-if="state.items.length" #count><PrksScopeLine :total="state.items.length" /></template>
         <template #actions>
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
-          <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+          <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0 && !largeUploads.length" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
         </template>
       </PrksListHeader>
       <input

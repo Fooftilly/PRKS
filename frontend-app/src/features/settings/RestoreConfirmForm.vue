@@ -9,6 +9,7 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import { prksQueryKeys } from '../../query/keys'
 import { focusField } from '../create-forms/keyboard'
 import BackupDownload from './BackupDownload.vue'
+import LeftOutFiles from './LeftOutFiles.vue'
 import { forgetBackupOutcome } from './backup-download'
 import { contentsText, fewerText, formatBackupCreated } from './backup-format'
 import { RESTORE_CONFIRM_WORD, confirmReady, requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
@@ -80,6 +81,7 @@ useDialogLifecycle({
       <span v-if="fewer">{{ t('settings.restore.fewer', { list: fewer }) }}</span>
     </PrksInlineMessage>
   </template>
+  <LeftOutFiles :backup="restoreSession.backup" />
   <BackupDownload id-prefix="prks-restore-backup" :label="t('settings.restore.downloadNow')" />
   <label for="prks-restore-confirm-input" class="prks-settings-section__title">{{ t('settings.restore.typeToConfirm', { word: RESTORE_CONFIRM_WORD }) }}</label>
   <input

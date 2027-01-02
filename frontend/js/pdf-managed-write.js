@@ -35,28 +35,36 @@ export function prksViewerBoundToManagedPath(runtime, path) {
         prksManagedPdfApiPath(stored.path) === want);
 }
 
+/** The document an annotation snapshot belongs to. Two files of one Work can hold the same bytes. */
+export function prksSnapshotDocument(snapshot) {
+    const path = prksManagedPdfApiPath(snapshot && snapshot.file_path);
+    const source = snapshot && snapshot.source_sha256;
+    return path && source ? { asset_id: path.split('/')[3], source_sha256: source } : null;
+}
+
 /**
- * The document the mounted viewer shows, as the server's `source_sha256`
- * names it; '' while no snapshot has proved it. A stored export keeps the
- * document, a replacement of the Work's PDF does not.
+ * The document the mounted viewer shows; null while no snapshot has proved
+ * it. A stored export keeps the document, a replacement of the Work's PDF or
+ * another main file does not.
  */
-export function prksViewerSource(runtime) {
-    const proven = runtime && runtime.viewerSource;
-    return proven && proven.viewer && proven.viewer === runtime.viewer ? proven.sha256 : '';
+export function prksViewerDocument(runtime) {
+    const proven = runtime && runtime.viewerDocument;
+    return proven && proven.viewer && proven.viewer === runtime.viewer ? proven.document : null;
 }
 
 /**
  * Whether the mounted viewer shows the document that an annotation snapshot
  * belongs to. A viewer that loaded the very file the snapshot names proves it.
  */
-export function prksViewerShowsSnapshotDocument(runtime, document) {
-    const source = document && document.source_sha256;
-    if (!source || !runtime) return false;
-    if (prksViewerBoundToManagedPath(runtime, document.file_path)) {
-        runtime.viewerSource = { viewer: runtime.viewer, sha256: source };
+export function prksViewerShowsSnapshotDocument(runtime, snapshot) {
+    const document = prksSnapshotDocument(snapshot);
+    if (!document || !runtime) return false;
+    if (prksViewerBoundToManagedPath(runtime, snapshot.file_path)) {
+        runtime.viewerDocument = { viewer: runtime.viewer, document };
         return true;
     }
-    return prksViewerSource(runtime) === source;
+    const shown = prksViewerDocument(runtime);
+    return !!shown && shown.asset_id === document.asset_id && shown.source_sha256 === document.source_sha256;
 }
 
 export async function prksSha256Hex(buffer) {
@@ -367,8 +375,8 @@ export function createPdfExportCoordinator(deps) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
         if (!activeViewer || typeof activeViewer.saveCopy !== 'function') return;
-        const source = prksViewerSource(runtime);
-        if (!source) throw staleClaim(materializeRevision);
+        const shown = prksViewerDocument(runtime);
+        if (!shown) throw staleClaim(materializeRevision);
         const buffer = await activeViewer.saveCopy();
         if (!stillLive()) return;
         if (!buffer || !buffer.byteLength) return;
@@ -379,7 +387,7 @@ export function createPdfExportCoordinator(deps) {
             if (window.prksPdfAnnotationClaimSuperseded(runtime, materializeRevision)) {
                 throw staleClaim(materializeRevision);
             }
-            url += `?materialized_annotation_set_revision=${materializeRevision}&source_sha256=${source}`;
+            url += `?materialized_annotation_set_revision=${materializeRevision}&asset_id=${shown.asset_id}&source_sha256=${shown.source_sha256}`;
         }
         const pdfRes = await prksRequest(url, {
             method: 'POST',

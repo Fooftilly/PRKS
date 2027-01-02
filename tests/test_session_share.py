@@ -140,6 +140,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"): Cost.RENDER,
             ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
             ("POST", "/api/processing-items"): Cost.RENDER,
+            ("POST", "/api/file-uploads/{upload_id}/finish"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
             ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
@@ -185,7 +186,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
-    ("backend/domain/processing/commands.py", "upload"): "request",
+    ("backend/domain/processing/commands.py", "_keep"): "request",
     ("backend/domain/works/pdf_copy.py", "write_copy"): "request",
     # Label reads go through materialize._read, which remembers a failure, and
     # a success is stored with the Asset, so these start a child once per file.
@@ -220,6 +221,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/assets/{asset_id}/picture/copy"),
     ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"),
     ("POST", "/api/processing-items"),
+    ("POST", "/api/file-uploads/{upload_id}/finish"),
 )
 
 

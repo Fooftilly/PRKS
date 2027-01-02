@@ -46,6 +46,7 @@ export interface MessageParams {
   'addSource.change': never
   'addSource.changeTitle': never
   'addSource.choose': never
+  'addSource.chosen.film': never
   'addSource.chosen.paper': never
   'addSource.chosen.pictures': { count: number }
   'addSource.chosen.reference': never
@@ -65,6 +66,11 @@ export interface MessageParams {
   'addSource.dropHint': never
   'addSource.entry': never
   'addSource.entryWithLink': never
+  'addSource.film.notEverywhere': never
+  'addSource.film.onlySound': never
+  'addSource.film.tries': never
+  'addSource.film.unknown': never
+  'addSource.film.unplayable': never
   'addSource.folderNotSet': never
   'addSource.item.again': never
   'addSource.item.all': { count: number }
@@ -117,6 +123,27 @@ export interface MessageParams {
   'addSource.kind.pictures': never
   'addSource.kind.sound': never
   'addSource.kind.video': never
+  'addSource.large.closeForm': never
+  'addSource.large.created': { target: string | number }
+  'addSource.large.finishing': never
+  'addSource.large.freeAfter': { free: string | number }
+  'addSource.large.left': { time: string | number }
+  'addSource.large.low': { free: string | number }
+  'addSource.large.noRoom': { free: string | number; size: string | number }
+  'addSource.large.notAdded': { file: string | number; reason: string | number }
+  'addSource.large.notCreated': { file: string | number; reason: string | number }
+  'addSource.large.open': never
+  'addSource.large.otherDetails': { file: string | number }
+  'addSource.large.sent': { sent: string | number; size: string | number }
+  'addSource.large.soon': never
+  'addSource.large.stop': never
+  'addSource.large.stopFile': { file: string | number }
+  'addSource.large.stopped': never
+  'addSource.large.stoppedFile': { file: string | number }
+  'addSource.large.stoppedPages': { file: string | number }
+  'addSource.large.tooLarge': { limit: string | number; size: string | number }
+  'addSource.large.unknown': { file: string | number }
+  'addSource.large.waiting': never
   'addSource.leave.confirm': never
   'addSource.leave.message': never
   'addSource.leave.title': never
@@ -518,6 +545,7 @@ export interface MessageParams {
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
+  'components.workCard.moreFiles': { count: number }
   'components.workCard.noPdf': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
@@ -1698,6 +1726,60 @@ export interface MessageParams {
   'looks.symbols.pen': never
   'looks.symbols.scale': never
   'looks.title': never
+  'moreFiles.add': never
+  'moreFiles.addTitle': never
+  'moreFiles.addedNotRead': never
+  'moreFiles.changed': never
+  'moreFiles.delete': never
+  'moreFiles.deleteMessage': never
+  'moreFiles.deleteTitle': { name: string | number }
+  'moreFiles.deleteWith': { what: string | number }
+  'moreFiles.download': never
+  'moreFiles.highlights': { count: number }
+  'moreFiles.kind.markdown': never
+  'moreFiles.kind.other': never
+  'moreFiles.kind.pdf': never
+  'moreFiles.kind.picture': never
+  'moreFiles.kind.sound': never
+  'moreFiles.kind.table': never
+  'moreFiles.kind.video': never
+  'moreFiles.leaveOut': never
+  'moreFiles.mainMessage': never
+  'moreFiles.mainMessageNone': never
+  'moreFiles.mainTitle': { name: string | number }
+  'moreFiles.menu': { name: string | number }
+  'moreFiles.menuTitle': never
+  'moreFiles.name': never
+  'moreFiles.none': never
+  'moreFiles.notAdded': never
+  'moreFiles.notDeleted': never
+  'moreFiles.notRead': never
+  'moreFiles.notSaved': never
+  'moreFiles.offline': never
+  'moreFiles.oldHighlights': never
+  'moreFiles.onlyDownload': never
+  'moreFiles.opening': never
+  'moreFiles.passages': { count: number }
+  'moreFiles.pictureKeys': never
+  'moreFiles.rename': never
+  'moreFiles.renamed': { name: string | number }
+  'moreFiles.stay': { what: string | number }
+  'moreFiles.table.bar': never
+  'moreFiles.table.column': { number: string | number }
+  'moreFiles.table.columns': { count: number }
+  'moreFiles.table.comma': never
+  'moreFiles.table.empty': never
+  'moreFiles.table.emptyCell': never
+  'moreFiles.table.filter': never
+  'moreFiles.table.found': { count: number; total: string | number }
+  'moreFiles.table.none': never
+  'moreFiles.table.rows': { count: number }
+  'moreFiles.table.semicolon': never
+  'moreFiles.table.tab': never
+  'moreFiles.table.tooLarge': { cells: string | number; columns: string | number; rows: string | number }
+  'moreFiles.title': never
+  'moreFiles.tooLarge': { size: string | number }
+  'moreFiles.useAsMain': never
   'notes.deleteConfirm.mentions': { count: number }
   'notes.deleteConfirm.message': never
   'notes.deleteConfirm.title': never
@@ -2510,9 +2592,11 @@ export interface MessageParams {
   'pins.section': never
   'pins.unpin': never
   'pins.untitled': never
+  'places.file': never
   'places.gone': { place: string | number }
   'places.insert': { keys: string | number }
   'places.menu': never
+  'places.noFile': never
   'places.noPdf': never
   'places.noTime': never
   'places.noVideo': never
@@ -2526,6 +2610,7 @@ export interface MessageParams {
   'places.siteTime': { site: string | number }
   'places.someRegion': { page: string | number }
   'places.thisFile': never
+  'places.titleFile': { title: string | number }
   'places.titlePage': { title: string | number }
   'places.titleRegion': { title: string | number }
   'places.titleTime': { title: string | number }
@@ -2661,6 +2746,7 @@ export interface MessageParams {
   'processing.card.uploaded': { date: string | number }
   'processing.card.useAsAuthor': never
   'processing.card.useAsTitle': never
+  'processing.card.videoTab': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
   'processing.citation.addTo': never
@@ -3299,6 +3385,11 @@ export interface MessageParams {
   'settings.backup.last': { time: string | number }
   'settings.backup.lastBy': { name: string | number; time: string | number }
   'settings.backup.lastNone': never
+  'settings.backup.lastWithout': { count: number }
+  'settings.backup.leftOut': { count: number; size: string | number }
+  'settings.backup.leftOutEffect': { count: number }
+  'settings.backup.leftOutMore': { count: number }
+  'settings.backup.leftOutNames': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
   'settings.backup.overviewFailed': never
@@ -3330,6 +3421,8 @@ export interface MessageParams {
   'settings.backup.verifiedWithWarnings': { warnings: string | number }
   'settings.backup.verify': never
   'settings.backup.verifying': never
+  'settings.backup.withoutRecordings': never
+  'settings.backup.withoutRecordingsHint': { count: number; size: string | number }
   'settings.bringBack.busy': never
   'settings.bringBack.changed': { kind: string | number; time: string | number }
   'settings.bringBack.clear': never
@@ -3724,6 +3817,7 @@ export interface MessageParams {
   'settings.restore.downloadNow': never
   'settings.restore.fewer': { list: string | number }
   'settings.restore.indexing': never
+  'settings.restore.missingRecordings': { count: number }
   'settings.restore.now': never
   'settings.restore.older': { time: string | number }
   'settings.restore.replaces': never
@@ -3811,6 +3905,20 @@ export interface MessageParams {
   'settings.storage.source.host': never
   'settings.storage.title': never
   'settings.storage.tryAgain': never
+  'settings.storage.use.failed': never
+  'settings.storage.use.file': never
+  'settings.storage.use.files': { count: number }
+  'settings.storage.use.heading': never
+  'settings.storage.use.largest': never
+  'settings.storage.use.leftOut': never
+  'settings.storage.use.leftOutHint': never
+  'settings.storage.use.other': never
+  'settings.storage.use.pdf': never
+  'settings.storage.use.picture': never
+  'settings.storage.use.sound': never
+  'settings.storage.use.total': never
+  'settings.storage.use.video': never
+  'settings.storage.use.waits': never
   'setup.accountLead': never
   'setup.accountTitle': never
   'setup.backupNote': never
@@ -4219,6 +4327,7 @@ export interface MessageParams {
   'sound.forward': never
   'sound.forwardShort': never
   'sound.insertTime': { time: string | number }
+  'sound.leftOut': never
   'sound.loudest': { span: string | number }
   'sound.markChanged': never
   'sound.markDeleted': { name: string | number; time: string | number }
@@ -4245,6 +4354,24 @@ export interface MessageParams {
   'sound.span': { from: string | number; to: string | number }
   'sound.speed': never
   'sound.stop': never
+  'sound.subtitles.add': never
+  'sound.subtitles.addApart': never
+  'sound.subtitles.changed': never
+  'sound.subtitles.choose': never
+  'sound.subtitles.discard': never
+  'sound.subtitles.empty': never
+  'sound.subtitles.find': never
+  'sound.subtitles.gone': never
+  'sound.subtitles.loading': never
+  'sound.subtitles.noHit': never
+  'sound.subtitles.none': never
+  'sound.subtitles.notAllRead': never
+  'sound.subtitles.notDeleted': never
+  'sound.subtitles.notRead': never
+  'sound.subtitles.notSaved': never
+  'sound.subtitles.saving': never
+  'sound.subtitles.title': never
+  'sound.subtitles.tooLong': never
   'sound.time': never
   'sound.transcript.add': never
   'sound.transcript.addAnother': never
@@ -4675,6 +4802,21 @@ export interface MessageParams {
   'undo.kept': { count: number }
   'undo.unavailable': never
   'undo.working': never
+  'video.cover': never
+  'video.coverKept': never
+  'video.coverNotKept': never
+  'video.download': never
+  'video.fullScreen': never
+  'video.insertPicture': never
+  'video.keys': never
+  'video.leaveFullScreen': never
+  'video.leftOut': never
+  'video.noPicture': never
+  'video.offlineText': never
+  'video.onlySoundText': never
+  'video.position': never
+  'video.showSubtitles': never
+  'video.unplayableText': { format: string | number }
   'work.annotations.applyMine': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never
@@ -4746,7 +4888,10 @@ export interface MessageParams {
   'work.delete.final': never
   'work.delete.mentions': { count: number }
   'work.delete.mentionsUnknown': never
+  'work.delete.moreFiles': { count: number }
+  'work.delete.moreFilesNamed': { names: string | number }
   'work.delete.other': never
+  'work.delete.otherFiles': { count: number }
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }
   'work.delete.pdfPassagesUnknown': never
@@ -5154,6 +5299,7 @@ export interface MessageParams {
   'work.saveCopy.saveSize': { size: string | number }
   'work.saveCopy.saving': never
   'work.saveCopy.silent': { site: string | number }
+  'work.saveCopy.stopped': never
   'work.surface.aboutReminders': never
   'work.surface.alwaysOpen': { site: string | number }
   'work.surface.alwaysPlay': { site: string | number }
@@ -5273,6 +5419,7 @@ export interface MessageParams {
   'workMerge.targetSide': never
   'workMerge.thisFile': never
   'workMerge.title': never
+  'workMerge.tooManyFiles': never
   'workMerge.version': { id: string | number }
   'workMerge.versionCount': { count: number }
   'workspaces.allArchived': never

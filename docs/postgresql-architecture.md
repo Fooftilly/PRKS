@@ -669,7 +669,8 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
 | Pictures | `picture_pages` L, `picture_regions` L, `place_links` L, `picture_texts` L | One page row per picture of a Work (#2371): its place in the order, how it is turned, and its file name. A region is a marked part of one picture, with places in parts of its size, a number, a color and a comment. A region with a name is a place on a map (#2372); it can also be one point. A place link leads from it to one Work, Person, Concept or Research Project. Regions with one `place_id` are the same place on several maps, and each of them holds all links of the place. A text is what a user typed from one picture. The tiles of the viewer are a cache of the server, made again when they are missing. All rows follow the Asset through a merge and are in a backup |
 | Pinned places | `pin_lists` L | One row per member (#2388): the records at the top of the sidebar, in their order. A change names one record and has a key, so one that comes twice counts once. A record that is gone is left out, a merge moves the pin to the record that stays, and it is in a backup |
-| Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
+| Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file or a video (#2370, #2369) besides its bytes: its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
+| More files | `more_files` L | The names of the further files of a Work (#2376), each an Asset of the primary Manifestation with the role `attachment`. Use as main file changes the two roles and `manifestations.primary_asset_id`, so highlights, Passages and reading places stay with their Asset. `works.files_changed_at` moves with every change, so a browser tells an older answer, and a delete is refused when the files changed after the user saw them |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
@@ -681,7 +682,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Outside sources | `outbound_limits`, `outbound_places` | What each site permits to the whole server (`docs/sources.md`): instance state, in no backup. Where a PDF was saved from stands in `assets` (`origin_source`, `origin_ref`, `origin_url`, `origin_version`, `origin_rights`) |
 | Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
-| Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
+| Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `left_out_objects` L, `schema_migrations` | §11.3, §11.4, §12.1 |
 | Derived (schema `derived`) | `work_search`, `asset_text`, `annotation_search`, `passage_search`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
@@ -1130,8 +1131,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   nothing, and an extraction that locks first commits its row before the
   delete or replace removes it. So a stale extraction never leaves a row
   behind.
-  The text of a sound file is the text of its transcripts (`prks.transcripts`),
-  in the same table under the hash of the sound file. Every change of a
+  The text of a sound file or a video is the text of its transcripts (`prks.transcripts`),
+  in the same table under the hash of the file. Every change of a
   transcript queues `text.extract`, which locks the Asset row
   `FOR NO KEY UPDATE` and reads the transcripts again, so the last job writes
   what the last change kept. `matches` names it `transcript`, not `pdf`.
@@ -2173,7 +2174,8 @@ manifest.json        format, format_version, created_at, prks_version,
                      source instance_id,
                      interchange: {table: [{column, type}]},
                      identities: {users|devices: {rows, sha256}},
-                     tables: {name: {rows, sha256}}, objects: {key: {size, sha256}}
+                     tables: {name: {rows, sha256}}, objects: {key: {size, sha256}},
+                     left_out: {key: {size, sha256}}
 identities/users.csv    archive_user_id, display_name   (no login, no credentials)
 identities/devices.csv  device_id, archive_user_id, label, first_seen
 db/<table>.csv       the Library's rows of one canonical table, its stored
@@ -2185,6 +2187,17 @@ objects/<key>        every object referenced by the snapshot (stored, not deflat
 they reference are in `objects` like Asset keys. Restore needs no special
 step for them: no inbox payload, path rewrite, collision handling or held
 rows.
+
+**Files left out.** A backup can be made without the sound files and videos of Works
+(`without_recordings`). The rows stay complete, and `left_out` names each
+such object with its size and hash, so an archive without a file always says
+which one. Files that wait in Files for Processing are never left out. Only
+the kinds that `media_files.may_be_left_out` names can stand there; R0
+refuses any other key, and a key that is also in `objects`. An object that a
+row references and that is in neither list refuses the backup
+(`object_missing`), with one exception: `left_out_objects` records the
+objects that a restore did not bring, and a later backup, also a full one,
+names those in `left_out` again while they are absent from the store.
 
 **Archive member and path checks.** R0 checks:
 
@@ -2262,7 +2275,8 @@ the older version.
 - **Not exported, and never touched by restore** (the excluded list):
   `library_memberships` (who may access a Library belongs to the target
   instance, not to the backup), `sessions`, `jobs`, `backup_runs`,
-  `restore_runs`, `restore_run_objects`, the `derived` schema (deleted and
+  `restore_runs`, `restore_run_objects`, `left_out_objects` (written by R4
+  from the archive's `left_out`), the `derived` schema (deleted and
   rebuilt by R4 instead), instance settings and secrets, the root marker and
   lease, deployment configuration.
 
@@ -2377,10 +2391,10 @@ Restore runs these phases, recorded in a `restore_runs` row with a lease
 | Phase | What happens | Visible to others |
 | --- | --- | --- |
 | R0 Validate | Hashes, manifest, schema and format version (newer refused; after 1.0 older accepted); before 1.0, `schema_fingerprint` and the `interchange` column lists must match the live database (see "Staging schema"); archive members pass the containment checks of "Archive member and path checks" | Nothing |
-| R1 Stage | Create `restore_<id>` without the migration runner: for each table in `BACKUP_CONTENT_TABLES`, `CREATE TABLE restore_<id>.<t> (LIKE prks.<t> INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES INCLUDING GENERATED)`, plus the mapping tables; `COPY … FROM` with interchange casts, map identities, then check every foreign key of the live tables with generated anti-joins whose parent side is redirected (staged content tables, live plus newly mapped devices, live Libraries and users; see "Staging schema"); for each archive object, under the per-object lock `pg_advisory_xact_lock(hashtextextended('obj:'||key, 0))` that cleanup's settle also takes (§7.4), insert `restore_run_objects(run, key)` and commit; only then look at the file: missing → write it from the archive with exclusive create; present with the archive's hash → reuse; present with another hash → abort (a live object is never overwritten) | Nothing; reads and writes continue normally |
+| R1 Stage | Create `restore_<id>` without the migration runner: for each table in `BACKUP_CONTENT_TABLES`, `CREATE TABLE restore_<id>.<t> (LIKE prks.<t> INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES INCLUDING GENERATED)`, plus the mapping tables; `COPY … FROM` with interchange casts, map identities, then check every foreign key of the live tables with generated anti-joins whose parent side is redirected (staged content tables, live plus newly mapped devices, live Libraries and users; see "Staging schema"); for each archive object, under the per-object lock `pg_advisory_xact_lock(hashtextextended('obj:'||key, 0))` that cleanup's settle also takes (§7.4), insert `restore_run_objects(run, key)` and commit; only then look at the file: missing → write it from the archive with exclusive create; present with the archive's hash → reuse; present with another hash → abort (a live object is never overwritten). A `left_out` key is claimed and looked at the same way: present with its hash → reuse; missing → absent, with nothing to write | Nothing; reads and writes continue normally |
 | R2 Enter | One committed transaction: `UPDATE libraries SET maintenance = 'restore', maintenance_run = <run> WHERE id = L AND maintenance IS NULL` (refused if another maintenance is active, or if a backup run is active) | From here every new command refuses with `MAINTENANCE` |
 | R3 Drain | On the restore connection, in one explicit short transaction (`BEGIN; SET LOCAL lock_timeout = <drain timeout>`, then the two locks in this order, then `COMMIT` before R4's SERIALIZABLE transaction begins; §4.3), take `pg_advisory_lock(lib_key(L))` **exclusive** (waits for every in-flight command, which holds the shared lock, to commit or roll back) and `pg_advisory_lock((L,'objects'))` exclusive (waits for a running backup copy, bounded by a timeout that aborts the restore). Then re-check ownership: `libraries.maintenance_run` must still be this run; otherwise the run lost its lease, so release and abort. With cleanup now excluded by the objects lock, re-verify that every key in `restore_run_objects` exists with the archive's size; rewrite a missing one from the archive, abort on a mismatch. The recheck covers the one race PRKS can cause, cleanup unlinking a reused key, so it checks existence and size and does not rehash: same-size bytes changed outside PRKS or by bit rot could equally change a minute after R4, and detecting that is a data-root integrity check, not part of restore (maintainer decision). | Commands that slipped in before R2 finish first |
-| R4 Commit | One SERIALIZABLE transaction that first locks the `libraries` row `FOR UPDATE` and aborts unless `maintenance = 'restore' AND maintenance_run = <run>` and the `restore_runs` row is still this run's live lease; then: delete the Library's rows of the content tables (the allowlist, never memberships, sessions or operational rows) and its `derived` rows, and set `search_folding = NULL` (§8.6); insert the devices the identity mapping marked as new, then the staged, mapped rows; record a `hold` cleanup claim for every object the old catalogue referenced and the new one does not, keeping every existing `hold` claim (the archive's claims are merged by key, `hold` wins), so a second restore of an older archive never frees what an earlier restore set aside; cancel the Library's queued and running jobs (`state = 'cancelled'`, the lease cleared, `finished_at` set, `last_error = 'restore_superseded'`); set `epoch = epoch + 1` and `maintenance = NULL`; **enqueue** `derived.rebuild`, a cleanup retry, and the orphan sweep at the new epoch; mark the run committed | Atomically: the old Library before COMMIT, the restored one (with its follow-up jobs already queued) after |
+| R4 Commit | One SERIALIZABLE transaction that first locks the `libraries` row `FOR UPDATE` and aborts unless `maintenance = 'restore' AND maintenance_run = <run>` and the `restore_runs` row is still this run's live lease; then: delete the Library's rows of the content tables (the allowlist, never memberships, sessions or operational rows) and its `derived` rows, and set `search_folding = NULL` (§8.6); insert the devices the identity mapping marked as new, then the staged, mapped rows; replace the Library's `left_out_objects` rows by the `left_out` keys that are absent from the store; record a `hold` cleanup claim for every object the old catalogue referenced and the new one does not, keeping every existing `hold` claim (the archive's claims are merged by key, `hold` wins), so a second restore of an older archive never frees what an earlier restore set aside; cancel the Library's queued and running jobs (`state = 'cancelled'`, the lease cleared, `finished_at` set, `last_error = 'restore_superseded'`); set `epoch = epoch + 1` and `maintenance = NULL`; **enqueue** `derived.rebuild`, a cleanup retry, and the orphan sweep at the new epoch; mark the run committed | Atomically: the old Library before COMMIT, the restored one (with its follow-up jobs already queued) after |
 | R5 Release | On an abort after R2, finalize the failure (see "Abort finalization"): clear the flag in one owner-fenced transaction. Then, on success and on every abort, release both locks (`pg_advisory_unlock_all()`) and only then drop the staging schema, because R4's commit already woke the job worker and a job is refused while the restore holds the Library lock. The dedicated restore connection is closed, never returned to a pool | Normal operation, immediately after an abort as after a commit |
 
 **Abort finalization.** A restore that fails after R2 but whose process is
@@ -2660,6 +2674,36 @@ the `processing-items` operations of `docs/api/openapi.json`.
    the same `sha256`, at most ten of each with a flag when there are more,
    so the warning stays bounded however often the bytes repeat. A duplicate
    is never merged, refused or discarded, and filenames may repeat freely.
+
+**Upload in parts** (`/api/file-uploads/{upload_id}`, `backend/api/file_uploads.py`):
+a client sends a file over 16 MiB in parts of at most 4 MiB, so a lost
+connection costs one part.
+
+- `GET /api/storage-space` names the free space without the server's reserve
+  (1 GiB, or 1% of a smaller disk), the part size and the limit for each kind.
+- The client names the upload. The server keeps the parts in one partial write
+  in the `asset-objects` namespace, whose name is a digest of the Library, the
+  account and that name. So an account reaches only its own uploads. There is
+  no row: `GET` answers how many of its bytes are durable.
+- The name comes from the size, the name, the date and the ends of the file, so
+  two files can have one. Each client chooses a random `generation`, and the
+  stored bytes keep that of the client that sent them. `PUT` and `finish` name
+  it. Bytes of another generation are used only when the client has compared
+  their CRC-32 (`GET` with `check`) with its file; `takes` then makes them its own.
+- `PUT` with `offset` adds one part. It checks the size and the room before it
+  reads the body, and the first bytes with the first part. Another offset than
+  the stored size, another generation, or a partial write that another request
+  holds, is `409 UPLOAD_NOT_THERE`, and the client asks for the state again.
+- `POST …/finish` runs steps 2 to 5 above with the partial write in place of the
+  body. A used `Idempotency-Key` answers first, so a lost answer does not send
+  the file again.
+- A finish that the disk has no room for leaves the parts. So does one that
+  ends before the object has its name.
+- `DELETE` removes the parts of its generation. The sweep of write temporaries removes those
+  that nobody touched for 24 hours.
+
+A full disk is `507 STORAGE_FULL`, from the check, from a write (`ENOSPC`,
+`EDQUOT`) or from PostgreSQL (`53100`). No item exists then.
 
 A response sent before the whole body was read (an idempotent hit, an
 authentication, maintenance, size or type refusal) carries

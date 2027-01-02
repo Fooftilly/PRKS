@@ -1,6 +1,8 @@
-"""The sound files and pictures a Library takes: their formats, first bytes and content types (#2370, #2371).
+"""The sound files, videos and pictures a Library takes: their formats, first bytes and content types.
 
-The sound formats are those that every current browser plays. A picture can be
+The sound formats are those that every current browser plays. Of a video, the
+browser decides: MOV and MKV play in some, and a format says nothing of the
+codecs in it. A picture can be
 of any format that :mod:`backend.media.picture_tiles` decodes. PRKS reads the
 format from the bytes and serves the file under the type named here, never
 under one that a client sent.
@@ -18,6 +20,12 @@ SOUNDS: Final[dict[str, str]] = {
     "flac": "audio/flac",
     "wav": "audio/wav",
 }
+VIDEOS: Final[dict[str, str]] = {
+    "mp4": "video/mp4",
+    "webm": "video/webm",
+    "mov": "video/quicktime",
+    "mkv": "video/x-matroska",
+}
 PICTURES: Final[dict[str, str]] = {
     "jpg": "image/jpeg",
     "png": "image/png",
@@ -28,15 +36,19 @@ PICTURES: Final[dict[str, str]] = {
     "avif": "image/avif",
     "heic": "image/heic",
 }
+OTHERS: Final[dict[str, str]] = {"bin": "application/octet-stream"}
 #: Format (``prks.assets.media_format``, and the ending of the stored name) -> content type.
-CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **PICTURES}
+CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **OTHERS}
 #: ``prks.assets.kind`` of each.
 SOUND_KIND: Final = "media_file"
+VIDEO_KIND: Final = "video_file"
 PICTURE_KIND: Final = "picture_file"
+#: Any other file, only beside the main file of a Work: PRKS keeps it and never reads it.
+OTHER_KIND: Final = "other_file"
 FORMATS: Final[dict[str, str]] = {content_type: name for name, content_type in CONTENT_TYPES.items()}
 
 #: As many first bytes as :func:`holds` needs.
-HEAD_BYTES: Final = 12
+HEAD_BYTES: Final = 128
 
 # The brands of an MP4 file; a picture (HEIC, AVIF) and QuickTime name others.
 _PICTURE_BRANDS: Final = {
@@ -50,11 +62,17 @@ _PICTURE_STARTS: Final = {
     "bmp": (b"BM",),
     "tif": (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"),
 }
-_MP4_BRAND = re.compile(rb"M4[ABV] |mp4[12]|iso[m2-9]|MSNV|dash|3g[p2].")
+_MP4_BRAND = re.compile(rb"M4[ABV] |M4V[HP]|mp4[12]|iso[a-z2-9]|avc1|hvc1|av01|f4v |mmp4|MSNV|XAVC|dash|cmfc|3g[p2].")
+#: Pictures, QuickTime and raw photos can name an MP4 brand as one that fits too.
+_NOT_MP4 = re.compile(rb"hei.|hev[cmsx]|mi[af].|msf1|avi[fos]|jp.{2}|jxl |qt  |crx ")
 
 
 def kind_of(media_format: str) -> str:
-    return PICTURE_KIND if media_format in PICTURES else SOUND_KIND
+    if media_format in PICTURES:
+        return PICTURE_KIND
+    if media_format in OTHERS:
+        return OTHER_KIND
+    return VIDEO_KIND if media_format in VIDEOS else SOUND_KIND
 
 
 def _mp3(head: bytes) -> bool:
@@ -65,8 +83,19 @@ def _mp3(head: bytes) -> bool:
             and head[1] & 0x18 != 0x08 and head[1] & 0x06 != 0)
 
 
+def _mp4(head: bytes) -> bool:
+    """Whether the file type box names MP4, as the main brand or as one of those that fit."""
+    if head[4:8] != b"ftyp" or _NOT_MP4.fullmatch(head[8:12]):
+        return False
+    others = head[16:min(int.from_bytes(head[:4]), HEAD_BYTES)]
+    return any(_MP4_BRAND.fullmatch(brand) for brand in
+               (head[8:12], *(others[at:at + 4] for at in range(0, len(others), 4))))
+
+
 def holds(media_format: str, head: bytes) -> bool:
     """Whether ``head``, the first :data:`HEAD_BYTES` bytes, starts a file of this format."""
+    if media_format in OTHERS:
+        return True
     if media_format in _PICTURE_STARTS:
         return head.startswith(_PICTURE_STARTS[media_format])
     if media_format in _PICTURE_BRANDS:
@@ -75,8 +104,14 @@ def holds(media_format: str, head: bytes) -> bool:
         return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
     if media_format == "mp3":
         return _mp3(head)
-    if media_format == "m4a":
-        return head[4:8] == b"ftyp" and _MP4_BRAND.fullmatch(head[8:12]) is not None
+    if media_format == "mov":
+        return head[4:12] == b"ftypqt  "
+    if media_format in ("webm", "mkv"):
+        # Both are Matroska, and the header that tells them apart has no fixed length: the client says which.
+        return head.startswith(b"\x1a\x45\xdf\xa3")
+    # An MP4 file with sound only has the brands of one with a picture: the client says which.
+    if media_format in ("m4a", "mp4"):
+        return _mp4(head)
     if media_format == "wav":
         return head[:4] == b"RIFF" and head[8:12] == b"WAVE"
     return (media_format == "ogg" and head.startswith(b"OggS")) or (media_format == "flac" and head.startswith(b"fLaC"))
@@ -86,3 +121,8 @@ def format_of_name(name: str) -> Optional[str]:
     """The format that the ending of a stored name declares, or None."""
     stem, _, ending = name.rpartition(".")
     return ending if stem and ending in CONTENT_TYPES else None
+
+
+def may_be_left_out(name: str) -> bool:
+    """Whether a backup without recordings leaves out the asset object of this stored name."""
+    return format_of_name(name) in {**SOUNDS, **VIDEOS}

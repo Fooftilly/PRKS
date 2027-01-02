@@ -2,7 +2,7 @@
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
-import { PrksApiError } from '../../api/http'
+import { isAbortError, PrksApiError } from '../../api/http'
 import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
@@ -359,7 +359,7 @@ async function askAgain(): Promise<void> {
 watch(connected, (now) => { if (now && (unread.value || unsure.value)) void askAgain() })
 
 const notAdded = (name?: () => string | undefined) => (error: unknown): LiveText => {
-  const reason = processingErrorMessage(error, t('pictures.notAdded'))
+  const reason = isAbortError(error) ? t('pictures.notAdded') : processingErrorMessage(error, t('pictures.notAdded'))
   const wrong = pictureRefused(error) ? name?.() : null
   return () => wrong ? t('pictures.refused', { name: wrong, reason }) : reason
 }

@@ -15,7 +15,7 @@ need and the style chooses what it prints.
 Field mapping, from the record's names to CSL 1.0.2 variables:
 
 - ``doc_type`` (the BibLaTeX entry type) gives ``type`` (:data:`CSL_TYPES`);
-  a stream's citation Manifestation is a ``motion_picture``.
+  a stream's citation Manifestation is a ``motion_picture``, and so is a video file of type Miscellaneous.
 - An archive document is a ``manuscript``, and with a Recipient a
   ``personal_communication``: a letter.
 - Author, Editor, Translator, Interviewer and Recipient credits become ``author``,
@@ -187,6 +187,8 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     """
     doc_type = normalize_doc_type(work.get("doc_type"))
     item: dict[str, Any] = {"id": work_id, "type": "motion_picture" if video else CSL_TYPES[doc_type]}
+    if work.get("source_kind") == "video_file" and doc_type == "misc":
+        item["type"] = "motion_picture"
     title = _text(work.get("title"))
     if title:
         item["title"] = title

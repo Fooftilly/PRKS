@@ -23,8 +23,10 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Optional
 
+from backend.domain.maintenance import missing
 from backend.domain.maintenance.archive import Archive, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.upload import RestoreError
@@ -35,6 +37,8 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS
 
 STAGED_DIRNAME = os.path.join(".prks-maintenance", "restore-staged")
 STAGED_TTL_SECONDS = 60 * 60
+#: How many titles a summary names of the Works whose file the archive left out.
+LEFT_OUT_TITLES = 50
 _STAGED_SUFFIX = ".staged"
 _RECEIVING_SUFFIX = ".receiving"
 TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -223,6 +227,18 @@ def summarize(archive: Archive) -> dict[str, Any]:
     # Optional manifest metadata that R0 does not check: anything but a string is unknown.
     return {"created_at": created_at if isinstance(created_at, str) else None, "works": rows("works"),
             # Only Asset bytes count as files; portraits and other objects do not.
-            "pdf_files": sum(1 for key in archive.objects if key.namespace == NAMESPACE_ASSET_OBJECTS),
+            "pdf_files": sum(1 for key in chain(archive.objects, archive.left_out) if key.namespace == NAMESPACE_ASSET_OBJECTS),
             "persons": rows("persons"),
-            "annotations": rows("annotations")}
+            "annotations": rows("annotations"),
+            "left_out": _left_out(archive)}
+
+
+def _left_out(archive: Archive) -> dict[str, Any]:
+    """The files that the archive names and does not hold, and the first titles of their Works."""
+    names = {key.name for key in archive.left_out}
+    works: set[Any] = {work_id for work_id, name in missing.rows(archive, "prks.assets", ("work_id", "storage_locator"))
+                       if name in names} if names else set()
+    titles = sorted((title for work_id, title in missing.rows(archive, "prks.works", ("id", "title"))
+                     if work_id in works), key=str.casefold) if works else []
+    return {"files": len(names), "bytes": sum(file.size for file in archive.left_out.values()),
+            "titles": titles[:LEFT_OUT_TITLES], "works": len(titles)}

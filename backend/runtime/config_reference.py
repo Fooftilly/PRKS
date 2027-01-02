@@ -206,6 +206,12 @@ SETTINGS: tuple[Setting, ...] = (
     # --- files and processing ---------------------------------------------------------
     Setting("PRKS_BACKUP_MAX_UPLOAD_BYTES", _D, "Largest uploaded .prks-backup restore archive, in bytes.",
             "68719476736 (64 GiB)", ("serve",), check=integer(1), owner="backend.domain.maintenance.upload"),
+    *(Setting(name, _D, f"Largest {kind} that one upload may bring, in bytes.", "2147483648 (2 GiB)", ("serve",),
+              check=integer(1), owner="backend.domain.processing.limits")
+      for name, kind in (("PRKS_MAX_PDF_BYTES", "PDF"), ("PRKS_MAX_SOUND_BYTES", "sound file"),
+                         ("PRKS_MAX_VIDEO_BYTES", "video"),
+                         ("PRKS_MAX_PICTURE_BYTES", "picture"),
+                         ("PRKS_MAX_OTHER_FILE_BYTES", "other file of a source"))),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
     Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "

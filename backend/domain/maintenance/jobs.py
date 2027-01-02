@@ -39,7 +39,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, LiteralString, Optional
@@ -90,7 +90,7 @@ _ACTIVE_BACKUP_SQL: LiteralString = (
     " AND state IN ('queued', 'running') LIMIT 1"
 )
 _ACTIVE_BACKUP_JOB_SQL: LiteralString = (
-    "SELECT id FROM prks.jobs WHERE library_id = %(library_id)s AND kind = %(kind)s"
+    "SELECT id, payload FROM prks.jobs WHERE library_id = %(library_id)s AND kind = %(kind)s"
     " AND state IN ('queued', 'running') ORDER BY created_at LIMIT 1"
 )
 _JOB_STATUS_SQL: LiteralString = (
@@ -267,7 +267,7 @@ def prune_restore_copies(root: str) -> int:
     return removed
 
 
-def request_backup(db: Database, ctx: RequestContext) -> Optional[uuid.UUID]:
+def request_backup(db: Database, ctx: RequestContext, *, without_recordings: bool = False) -> Optional[uuid.UUID]:
     """Queue a backup of the actor's Library; None when one is already queued or running.
 
     The dedupe key only matches a queued job, so the check for a queued or
@@ -282,7 +282,7 @@ def request_backup(db: Database, ctx: RequestContext) -> Optional[uuid.UUID]:
         if scope.execute(_ACTIVE_BACKUP_SQL, {"kind": BACKUP_KIND}).fetchone() is not None:
             return None
         key = f"backup:{scope.library_id}"
-        return queue.enqueue_library_job(scope, BACKUP_KIND, dedupe_key=key, singleton_key=key, max_attempts=1)
+        return queue.enqueue_library_job(scope, BACKUP_KIND, {"without_recordings": without_recordings}, dedupe_key=key, singleton_key=key, max_attempts=1)
 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, enqueue)
 
@@ -292,11 +292,15 @@ def authorize_admin(db: Database, ctx: RequestContext) -> None:
     library_query(db, ctx, lambda scope: None, capability=Capability.ADMIN_LIBRARY)
 
 
-def active_backup_job(db: Database, ctx: RequestContext) -> Optional[uuid.UUID]:
-    """The actor's Library's queued or running ``backup.create`` job, or None."""
+def active_backup_job(db: Database, ctx: RequestContext) -> Optional[tuple[uuid.UUID, bool]]:
+    """The actor's Library's queued or running ``backup.create`` job and whether it leaves out recordings, or None."""
     row = library_query(db, ctx, lambda scope: scope.execute(
         _ACTIVE_BACKUP_JOB_SQL, {"kind": BACKUP_KIND}).fetchone(), capability=Capability.ADMIN_LIBRARY)
-    return row["id"] if row is not None else None
+    return (row["id"], _without_recordings(row["payload"])) if row is not None else None
+
+
+def _without_recordings(payload: Mapping[str, Any]) -> bool:
+    return payload.get("without_recordings") is True
 
 
 def backup_job_status(db: Database, ctx: RequestContext,
@@ -353,10 +357,10 @@ def prune_archives(conninfo: str, directory: str) -> int:
     return removed
 
 
-def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
+def recover_now(conninfo: str, root: Optional[str] = None, storage: Optional[StorageBackend] = None) -> restore.Recovered:
     """One recovery pass (startup and the idle task)."""
     with maintenance_connection(conninfo) as conn:
-        recovered = restore.recover(conn)
+        recovered = restore.recover(conn, storage)
     if root is not None:
         _sweep("restore_copies", lambda: prune_restore_copies(root))
         _sweep("staged", lambda: staged.prune_staged(root))
@@ -407,7 +411,8 @@ class BackupMaintenance:
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
         try:
             result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
-                                         prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+                                         prks_version=PRKS_VERSION, originator=originator, hooks=hooks,
+                                         without_recordings=_without_recordings(run.payload))
         except backup.BackupFailed as exc:
             outcome = Outcome.REFUSED if exc.reason == "originator_refused" else Outcome.FAILURE
             security_events.record(Event.BACKUP_CREATE, outcome, reason=exc.reason, actor=originator,
@@ -418,7 +423,8 @@ class BackupMaintenance:
                                    library=library_id)
             raise
         security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
-        run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
+        run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size,
+                       "left_out_files": len(result.manifest["left_out"])})
 
     def tick(self, db: Database) -> None:
         """The idle task: one recovery pass at most once per interval."""
@@ -428,7 +434,7 @@ class BackupMaintenance:
                 return
             self._last_recover = now
         try:
-            recovered = recover_now(db.config.conninfo, self.root)
+            recovered = recover_now(db.config.conninfo, self.root, self.storage)
         except psycopg.Error as exc:
             # The worker reports a DatabaseError and keeps running; the next
             # interval retries. A raw driver error would end its loop.

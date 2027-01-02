@@ -1,4 +1,4 @@
-import { inject, onBeforeUnmount, type InjectionKey } from 'vue'
+import { inject, onBeforeUnmount, provide, type InjectionKey } from 'vue'
 import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../lifecycle/tab-leave'
 
@@ -26,6 +26,22 @@ export interface DetailEditLeave {
 
 type Editor = { dirty: () => boolean; message: () => string }
 
+const editorsBelowKey: InjectionKey<Set<Editor>> = Symbol('detail-editors-below')
+
+/** The editors inside of this component, for one that can end while the page around it stays. */
+export function useEditsBelow(): Pick<DetailEditLeave, 'dirty' | 'confirmDiscard'> {
+  const owner = inject(detailEditOwnerKey, null)
+  const below = new Set<Editor>()
+  provide(editorsBelowKey, below)
+  return {
+    dirty: () => [...below].some((one) => one.dirty()),
+    confirmDiscard: async () => {
+      for (const editor of [...below]) if (owner && !await discardConfirmed(owner, editor)) return false
+      return true
+    },
+  }
+}
+
 async function discardConfirmed(owner: object, editor: Editor): Promise<boolean> {
   if (!editor.dirty()) return true
   const discard = await window.prksConfirmUnsavedRouteLeave?.({ message: editor.message() })
@@ -47,9 +63,12 @@ export function useDetailEditLeave(
   const editor = { dirty, message }
   const all = editors.get(owner) ?? new Set<Editor>()
   editors.set(owner, all.add(editor))
+  const around = inject(editorsBelowKey, null)
+  around?.add(editor)
   const anyDirty = (): boolean => [...all].some((one) => one.dirty())
   onBeforeUnmount(() => {
     all.delete(editor)
+    around?.delete(editor)
     if (all.size) pageLeaveGuard().sync(key, anyDirty(), anyDirty)
     else pageLeaveGuard().release(key)
   })

@@ -472,6 +472,8 @@
         for (const other of byId.values()) {
             if (other.entity_type !== 'work' || other.entity_id !== workId || !other.payload ||
                 other.payload.annotation_id !== annotation || !waits(other)) continue;
+            // Another file of the Work can hold an annotation with the same id.
+            if (other.payload.asset_id && other.payload.asset_id !== capture.payload.asset_id) continue;
             if (other.operation === 'DELETE_PDF_ANNOTATION' && (other.sequence || 0) > (capture.sequence || 0)) continue;
             return false;
         }

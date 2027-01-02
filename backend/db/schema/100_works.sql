@@ -63,6 +63,8 @@ CREATE TABLE prks.works (
   last_opened_at timestamptz,              -- a max-register (MARK_WORK_OPENED)
   primary_manifestation_id  text NOT NULL, -- deferred FK below
   citation_manifestation_id text,          -- NULL = cite the primary; deferred FK below
+  -- when a further file was added, renamed or removed: a client tells an older answer by it
+  files_changed_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT works_library_id_id_key UNIQUE (library_id, id)
@@ -120,14 +122,14 @@ CREATE INDEX manifestations_work ON prks.manifestations (library_id, work_id);
 -- Catalogue only in L-W-1: bytes, cleanup claims and materialization belong
 -- to the objects lane (L-A-1, §11.2). A managed file names its immutable
 -- storage key and that key's hash: a PDF is a `managed_file`, a sound file a
--- `media_file` and a picture a `picture_file`, both with the format that their bytes have. A stream names its provider's video and no
--- stored bytes.
+-- `media_file`, a video a `video_file` and a picture a `picture_file`, all three with the format that their bytes have.
+-- A stream names its provider's video and no stored bytes.
 CREATE TABLE prks.assets (
   library_id       text NOT NULL,
   id               text PRIMARY KEY CHECK (id ~ '^AS-[0-9A-F]{32}$'),
   manifestation_id text NOT NULL,
   work_id          text NOT NULL,          -- copy of the Manifestation's Work, kept by cascade
-  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'picture_file', 'external_stream')),
+  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'other_file', 'external_stream')),
   role             text NOT NULL DEFAULT 'document'
                    CHECK (role IN ('document', 'snapshot', 'readable_text', 'attachment', 'other')),
   storage_locator  text CHECK (length(storage_locator) > 0),  -- working bytes; a key, never a path
@@ -137,6 +139,8 @@ CREATE TABLE prks.assets (
   url              text,
   media_type       text,
   media_format     text CHECK (CASE kind WHEN 'media_file' THEN media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav')
+                                        WHEN 'video_file' THEN media_format IN ('mp4', 'webm', 'mov', 'mkv')
+                                        WHEN 'other_file' THEN media_format = 'bin'
                                         ELSE media_format IN ('jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic') END),
   byte_size        bigint CHECK (byte_size >= 0),
   ingest_sha256    text CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'),
@@ -186,7 +190,9 @@ CREATE TABLE prks.assets (
            AND origin IS NOT NULL AND source_locator IS NULL
            AND provider IS NULL AND provider_id IS NULL AND url IS NULL
     END),
-  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'picture_file')) = (media_format IS NOT NULL)),
+  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'video_file', 'picture_file', 'other_file')) = (media_format IS NOT NULL)),
+  -- PRKS cannot show such a file, so a Work never opens at it
+  CONSTRAINT assets_other_file_check CHECK (kind <> 'other_file' OR role = 'attachment'),
   CONSTRAINT assets_origin_source_check CHECK (
     CASE WHEN origin_source IS NULL THEN origin_version IS NULL AND origin_rights IS NULL
          ELSE origin_url IS NOT NULL AND origin_ref IS NOT NULL AND captured_at IS NOT NULL END),

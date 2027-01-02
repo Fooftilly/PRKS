@@ -9,7 +9,8 @@ vi.mock('../../api/http', async (importOriginal) => ({
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItem } from '../../api/processing-items'
 import { alikeOfAdded, forgetAlike } from '../alike/added'
-import { PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
+import { message } from '../undo/undo'
+import { arrived, PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
 
 const NO_DUPLICATES = { items: [], works: [], more_items: false, more_works: false }
 
@@ -96,6 +97,147 @@ describe('Processing queue', () => {
     await waiting
     expect(list).toHaveBeenCalledTimes(3)
     expect(queue.state.items.map((one) => one.id)).toEqual(['b'])
+  })
+
+  it('can be read while a large file goes up, and tells an open page when its own is closed', async () => {
+    let finish!: () => void
+    const large = new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })
+    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const upload = vi.fn(() => new Promise<never>((resolve) => {
+      finish = () => resolve({ item: item('new'), created: true, duplicates: { items: [], works: [], more_items: false, more_works: false } } as never)
+    }))
+    const queue = new ProcessingQueue(fakeApi({ upload, list: vi.fn(async () => ({ items: [item('a')], nextCursor: null })) }))
+    const sent = queue.upload([large])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    await queue.load()
+    expect(queue.state.items.map((one) => one.id)).toEqual(['a'])
+    const before = arrived.value
+    queue.close()
+    finish()
+    await sent
+    expect(arrived.value).toBe(before + 1)
+  })
+
+  it('keeps what became of a large file when the answer of its upload comes late', async () => {
+    const finish: (() => void)[] = []
+    const upload = vi.fn(() => new Promise<never>((resolve) => {
+      const id = `new${finish.length}`
+      finish.push(() => resolve({ item: item(id), created: true, duplicates: NO_DUPLICATES } as never))
+    }))
+    const queue = new ProcessingQueue(fakeApi({
+      upload,
+      list: vi.fn(async () => ({ items: [item('new0'), item('new1')], nextCursor: null })),
+      update: vi.fn(async () => item('new0', { revision: 2, draft: { ...item('new0').draft, title: 'Atlas' } as never })),
+      remove: vi.fn(async () => item('new1', { status: 'deleted' })),
+    }))
+    const files = ['atlas', 'map'].map((name) => {
+      const large = new File(['%PDF-'], `${name}.pdf`, { type: 'application/pdf' })
+      Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+      return queue.upload([large])
+    })
+    await vi.waitFor(() => expect(finish).toHaveLength(2))
+    await queue.load()
+    await queue.save('new0', { title: 'Atlas' } as never)
+    await queue.remove('new1')
+    finish.forEach((one) => one())
+    await Promise.all(files)
+    expect(queue.state.items.map(({ id, revision, draft }) => [id, revision, draft?.title])).toEqual([['new0', 2, 'Atlas']])
+  })
+
+  it.each([
+    ['imported it', async () => item('new', { status: 'imported', draft: null }), []],
+    ['deleted it', async () => { throw new PrksApiError('Gone.', 404) }, []],
+    ['left it on a later page', async () => item('new', { revision: 3 }), [['new', 3]]],
+  ])('asks for an item that left the list before the answer of its upload came: another tab %s', async (_name, ask, left) => {
+    let finish!: () => void
+    const upload = vi.fn(() => new Promise<never>((resolve) => { finish = () => resolve({ item: item('new'), created: true, duplicates: NO_DUPLICATES } as never) }))
+    const list = vi.fn(async () => ({ items: [item('new')], nextCursor: null as string | null }))
+    const queue = new ProcessingQueue(fakeApi({ upload, list, item: vi.fn(ask) }))
+    const large = new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })
+    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const sent = queue.upload([large])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    await queue.load()
+    list.mockResolvedValue({ items: [], nextCursor: null })
+    await queue.load()
+    finish()
+    await sent
+    expect(queue.state.items.map(({ id, revision }) => [id, revision])).toEqual(left)
+    expect(queue.state.uploads.map(({ state }) => state)).toEqual(['done'])
+  })
+
+  it('tells why a file was not added after its page was closed', async () => {
+    let refuse!: () => void
+    const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = () => reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null })) }))
+    const queue = new ProcessingQueue(fakeApi({ upload }))
+    const sent = queue.upload([new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    queue.close()
+    refuse()
+    await sent
+    expect(message.text).toBe('atlas.pdf was not added to Files for Processing: The disk is full.')
+  })
+
+  it('does not say that a file was not added when the answer was lost', async () => {
+    let lose!: () => void
+    const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { lose = () => reject(new TypeError('Failed to fetch')) }))
+    const queue = new ProcessingQueue(fakeApi({ upload }))
+    const sent = queue.upload([new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    queue.close()
+    lose()
+    await sent
+    expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
+  })
+
+  it('reads the queue again when uploads kept arriving while it was read', async () => {
+    let arriving = 5
+    const list = vi.fn(async () => {
+      if (arriving) {
+        arriving -= 1
+        arrived.value += 1
+      }
+      return { items: [item(`left${arriving}`)], nextCursor: null }
+    })
+    const queue = new ProcessingQueue(fakeApi({ list }))
+    await queue.load()
+    await vi.waitFor(() => expect(queue.state.loaded).toBe(true))
+    expect(queue.state.items.map((one) => one.id)).toEqual(['left0'])
+  })
+
+  it('shows what was in the queue when its own uploads overtake every attempt of the first read', async () => {
+    let uploads = 3
+    const list = vi.fn(async () => {
+      if (uploads) await queue.upload([new File(['%PDF-'], `${uploads--}.pdf`, { type: 'application/pdf' })])
+      return { items: [item('old')], nextCursor: null }
+    })
+    const upload = vi.fn(async (file: File) => ({ item: item(file.name), created: true, duplicates: NO_DUPLICATES }))
+    const queue: ProcessingQueue = new ProcessingQueue(fakeApi({ list, upload }))
+    await queue.load()
+    await vi.waitFor(() => expect(queue.state.loaded).toBe(true))
+    expect(queue.state.items.map(({ id }) => id)).toEqual(['old'])
+  })
+
+  it.each([false, true])('shows an upload that arrived while the queue was being read (next page: %s)', async (more) => {
+    let answer!: () => void
+    const list = vi.fn(async () => ({ items: [item('a')], nextCursor: 'next' as string | null }))
+    const queue = new ProcessingQueue(fakeApi({ list }))
+    await queue.load()
+    list.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve({ items: [item('a')], nextCursor: null }) }))
+    const read = queue.load(more)
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    list.mockResolvedValue({ items: [item('new'), item('a')], nextCursor: null })
+    arrived.value += 1
+    answer()
+    await read
+    await vi.waitFor(() => expect(queue.state.items.map((one) => one.id)).toContain('new'))
+  })
+
+  it('forgets an upload that somebody stopped', async () => {
+    const queue = new ProcessingQueue(fakeApi({ upload: vi.fn(() => Promise.reject(new DOMException('stopped', 'AbortError'))) }))
+    await queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])
+    expect(queue.state.uploads).toEqual([])
+    expect(queue.state.uploading).toBe(0)
   })
 
   it('splits a large selection into requests within the server batch limit', async () => {

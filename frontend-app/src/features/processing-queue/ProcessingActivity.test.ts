@@ -5,6 +5,7 @@ import { ProcessingQueue, type ProcessingQueueApi, type ProcessingUploadNote } f
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { findAlikeWorks, type AlikeWork } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
+import { largeUploads } from '../add-source/large-uploads'
 
 vi.mock('../../api/works-alike', () => ({ findAlikeWorks: vi.fn(async () => []) }))
 
@@ -14,7 +15,7 @@ afterEach(() => {
 })
 
 function note(id: string): ProcessingUploadNote {
-  return { batch: 0, filename: id + '.pdf', itemId: id, state: 'done', percent: 100, message: () => 'Queued', duplicates: null }
+  return { batch: 0, key: 'key ' + id, filename: id + '.pdf', itemId: id, state: 'done', percent: 100, message: () => 'Queued', duplicates: null }
 }
 
 async function activity() {
@@ -47,6 +48,19 @@ describe('Processing activity', () => {
     await flushPromises()
     expect(document.activeElement?.textContent).toBe('b.pdf')
     expect([...state.selected]).toEqual(['c'])
+  })
+
+  it('leaves the progress of a large file to its own row, and keeps another file of the same name', async () => {
+    const { view, state } = await activity()
+    const large = { ...note('d'), state: 'sending' as const, itemId: null, percent: 10 }
+    state.uploads.push(large, { ...large, key: 'small', percent: 32 })
+    largeUploads.push({ file: new File(['x'], large.filename), key: large.key, sent: 0, waiting: false, finishing: false, after: null, from: null, stop: () => {} })
+    try {
+      await flushPromises()
+      expect(view.findAll('[data-processing-upload-progress]').map((one) => one.attributes('value'))).toEqual(['32'])
+    } finally {
+      largeUploads.length = 0
+    }
   })
 
   it('checks only the open file, and offers the merge once it is imported', async () => {

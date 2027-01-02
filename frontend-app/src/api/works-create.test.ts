@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import { SourcePdf } from './sources'
 import { processingItemRow } from './processing-items.fixtures'
 import type { ProcessingDraftFill } from './processing-items'
@@ -32,11 +33,14 @@ function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: num
   return asked
 }
 
-it('makes one Work of several pictures, in their order', async () => {
+it('makes one Work of several pictures, in their order, and holds the page until it is there', async () => {
   const bodies: Record<string, unknown>[] = []
+  const held = () => pageLeaveGuard().held().includes('create-work')
+  const holds: boolean[] = []
   let sent = 0
   vi.stubGlobal('prksRequest', undefined)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    holds.push(held())
     if (init.method === 'POST' && url === '/api/processing-items') return json({ item: processingItemRow({ id: `I-${++sent}`, revision: 0 }), created: true, duplicates: NONE }, 201)
     if (url.endsWith('/import')) {
       bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
@@ -50,6 +54,7 @@ it('makes one Work of several pictures, in their order', async () => {
   await expect(createWorkFromPdf(files[0]!, keys(files[0]!), DRAFT, [], null, files.slice(1).map((file) => ({ file, keys: keys(file) })), (number) => { numbers.push(number) }))
     .resolves.toBe('W')
   expect([bodies[0]!.page_items, numbers]).toEqual([[{ id: 'I-2', revision: 0 }, { id: 'I-3', revision: 0 }], [1, 2, 3]])
+  expect([new Set(holds), held()]).toEqual([new Set([true]), false])
 })
 
 describe('an upload that begins when the PDF is chosen', () => {
@@ -89,8 +94,25 @@ describe('an upload that begins when the PDF is chosen', () => {
     expect(asked.filter(one => one === 'POST /api/processing-items')).toHaveLength(3)
 
     const failed = keysFor()
-    failed.setEarly({ item: Promise.resolve(null), used: false })
+    failed.setEarly({ item: Promise.resolve(null), used: false, stopped: false })
     await expect(createWorkFromPdf(FILE, failed, DRAFT)).resolves.toBe('W')
+  })
+
+  it('ends a Create that waits when somebody stops it, and goes up again with the next one', async () => {
+    const asked = server()
+    const keys = keysFor()
+    let stop: () => void = () => {}
+    const answering = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      stop = () => { reject(new DOMException('stopped', 'AbortError')) }
+    })).mockImplementation(answering)
+    void startPdfUpload(FILE, keys)
+    const create = expect(createWorkFromPdf(FILE, keys, DRAFT)).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => { expect(fetch).toHaveBeenCalled() })
+    stop()
+    await create
+    expect(asked).toEqual([])
+    await expect(createWorkFromPdf(FILE, keys, DRAFT)).resolves.toBe('W')
   })
 
   it('waits for the answer before it leaves the queue', async () => {

@@ -234,9 +234,31 @@ PRKS takes sound files as sources: MP3, M4A, Ogg, FLAC and WAV. Drop one on **Ne
 
 **May I quote this?** takes a short answer in your own words, such as "Only without the name". It stands above the player and in Details. PRKS does not write it into a citation or a BibTeX entry.
 
+**No sound after a restore.** A backup can be made without recordings and videos. When you restore one, the page of a recording or a video says that its file was left out. The marks, the transcripts and the notes are still there. See [Backup and restore](Storage-Backup-and-Restore.md#backup-and-restore).
+
+## Video files
+
+PRKS takes your own videos as sources: MP4, WebM, MOV and MKV. Drop one on **New File**, on a folder or on **Files for Processing**. PRKS keeps the file as it is and does not convert it. An MP4 with H.264 plays in every browser. Some browsers, such as Safari, do not play a MOV or MKV, and PRKS warns you when you add one. For AVI, WMV and other formats, make an MP4 first, for example with the free program [HandBrake](https://handbrake.fr).
+
+The page of a video remembers where you stopped. Space plays and pauses, the arrow keys go 5 seconds, F shows the video on the full screen, and C turns the subtitles on or off. These keys work when the video or one of its controls has the focus. **Insert time** puts a link to the moment into the notes. **Insert picture** puts the picture that you see there too, with its time. **Use as cover** makes that picture the cover on the cards; before that, the cover is a picture from the first seconds.
+
+**Subtitles.** **Add subtitles** takes an SRT or VTT file. The words show in the video and in a list under it. Click a line to play from there, or use **Find in subtitles**. **Search** finds the words too. A text file with times also works. Subtitles inside the video file are not read.
+
+## More files
+
+A source often comes with more than one file: a supplement, slides, a data table, a better scan. Add them in **Details → More files**, or drop them on that card. They belong to the source. They are not entries of their own, and PRKS does not cite them. A small number with a paperclip on the card of the source says how many there are.
+
+Click a file to open it beside your notes. PDFs, sound files, videos, pictures, CSV and TSV tables and Markdown files open in PRKS. A table can be sorted by a click on a column name and filtered with **Filter rows**, and it is read only. Any other file is only for download. The button with the title of the source goes back to its main file.
+
+**Use as main file**, in the "…" menu of a file, puts for example a better scan in the place of the present PDF. The old file stays under More files. Highlights and Passages stay with the file on which you made them, and PRKS does not move them to the new one. You can change the two back at any time. A source of pictures and a video of a site cannot change places.
+
+**Insert place** in the notes links to the file that is open. When you delete the source, its further files are deleted too.
+
 ## Processing queue
 
-Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
+Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files, videos and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
+
+A large file, such as a long recording, shows how much of it is on the server, about how long the rest takes, and how much space the server has after it. You can open other pages meanwhile, but keep PRKS open in the browser. After a lost connection the upload goes on by itself. If you closed the browser, choose the same file again within a day: PRKS sends only the rest. **Stop** ends the upload, and PRKS removes what is on the server; what it cannot remove at once goes by itself after a day. When all of the file is there, **Stop** goes, because PRKS then saves the file. PRKS refuses a file that does not fit on the server before it sends anything.
 
 The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. An entry with the same title, year and first author as a Work, or as an earlier entry, is marked as probably known and starts unticked; tick it to import it anyway. LaTeX letters, accents, dashes and quotation marks become normal text, and an entry with LaTeX code PRKS does not know names that code. You choose the entries, and **Import** creates them as Works without a PDF. **Add to** puts them all in one folder, an existing or a new one; without a choice they go to Uncategorized. **Keywords become tags** adds the keywords of each entry as tags and reuses the tags you have. **Link known authors** links authors who are already in People; it never creates a person, and an author PRKS is not sure about stays text. Each entry says what it gets. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
