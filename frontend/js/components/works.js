@@ -2228,7 +2228,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             if (!prksIsNoteBodyOperation(ack.op) || ack.op.entity_id !== workNotes.workId) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
-            prksRetryNotePictures(ctx, workNotes);
+            if (prksResearchNotesAckIsCurrent(ctx, workNotes, ack.op)) prksRetryNotePictures(ctx, workNotes);
             if (workNotes.drafting) return;
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;

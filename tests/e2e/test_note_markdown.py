@@ -284,6 +284,36 @@ class NoteMarkdownTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.note-live__piece img').naturalWidth === 40", timeout=15000)
         self.assertEqual(len(asked), 2)
 
+    def test_an_older_save_does_not_use_up_the_second_try_of_a_picture(self):
+        _server, page = self.start("words\n\nend")
+        held = []
+        saves = []
+
+        def save(route):
+            saves.append(route.request.post_data)
+            if len(saves) == 1:
+                held.append(route)
+            else:
+                route.continue_()
+
+        def answer(route):
+            if any("kelp.example" in text for text in saves):
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')
+            else:
+                route.fulfill(status=404, body="")
+
+        page.route("**/api/sync/operations", save)
+        page.route("**/api/remote-images**", answer)
+        write = """(text) => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror
+            .replaceRange(text, { line: 1, ch: 0 })"""
+        with page.expect_request("**/api/sync/operations"):
+            page.evaluate(write, "first ")
+        with page.expect_response("**/api/remote-images**"):
+            page.evaluate(write, "![kelp](https://kelp.example/a.png)")
+        self.assertEqual(len(saves), 1)
+        held[0].continue_()
+        page.wait_for_function("() => document.querySelector('.note-live__piece img')?.naturalWidth === 40", timeout=15000)
+
     def test_live_moves_nothing_under_a_pressed_pointer(self):
         _server, page = self.start("The **moon** pulls the sea")
         line = page.locator(".cm-line").first
