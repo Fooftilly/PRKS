@@ -7,6 +7,7 @@ const open: NoteEditor[] = []
 afterEach(() => {
   open.splice(0).forEach((editor) => editor.destroy())
   document.body.innerHTML = ''
+  localStorage.clear()
 })
 
 function start(text = '', options: Partial<NoteEditorOptions> = {}): NoteEditor {
@@ -168,6 +169,7 @@ describe('what the text is', () => {
   })
 
   it('underlines the words of a link, a bare address and the link to a record, not the address behind the words', () => {
+    localStorage.setItem('prks.ui.notesMode', 'source')
     start('[words](https://example.org) https://example.com [[work:W-1|File]] [no link]')
     expect([...document.querySelectorAll('.cm-link')].map((link) => link.textContent)).toEqual([
       '[words]', 'https://example.com', '[[work:W-1|File]]',

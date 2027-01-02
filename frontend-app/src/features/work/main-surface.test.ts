@@ -385,7 +385,7 @@ describe('work main surface', () => {
       ctx.registerResource(ctx.resourceTicket(), { kind: 'pdf', value: runtime, suspendable: true, dispose: () => runtime.destroy() })
       const notes = {
         destroy() {
-          log.push('easymde')
+          log.push('editor')
         },
       }
       ctx.registerResource(ctx.resourceTicket(), {
@@ -424,7 +424,7 @@ describe('work main surface', () => {
       expect(mainLog).toEqual([
         'pdf-connected',
         'notes-connected',
-        'easymde',
+        'editor',
         'notes-vue-unmounted',
         'shell-present',
         'pdf-host-connected',

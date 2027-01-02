@@ -472,7 +472,9 @@ class PdfViewerNavigationTests(unittest.TestCase):
     def _follow_annotation_link(self, page, markup, **click):
         notes = page.locator(".work-notes-editor-wrap:visible")
         notes.locator(".cm-editor").evaluate("(editor, text) => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.setValue(text)", markup)
-        notes.locator(".editor-toolbar .preview").click()
+        # The device opens the next note in Preview too.
+        if not notes.locator(".editor-preview-active").count():
+            notes.locator(".editor-toolbar .preview").click()
         notes.locator(".editor-preview-active a.wiki-link-pdf-ann").click(**click)
 
     def test_an_annotation_link_in_another_works_notes_opens_that_work_at_the_annotation(self):

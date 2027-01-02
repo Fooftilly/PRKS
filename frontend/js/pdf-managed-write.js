@@ -242,15 +242,26 @@ export function prksAnnotationMaterializationWaitOver(pdf, deadline) {
     return lifecycleEscape || Date.now() >= deadline;
 }
 
+/** A catch-up between two attempts: it holds no gate and still blocks edits. */
+function catchUpAttemptToCome(pdf) {
+    return !!(pdf._annotationCatchUpBlocksMutation && (pdf._annotationCatchUpRetryScheduled ||
+        pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0));
+}
+
 /**
- * A user annotation edit resumes a few microtasks after its wait ends. The
- * next materialization (an earlier save's acknowledgement) can take the gate
- * in between, which is a reason to wait again rather than refuse the edit.
- * Callers loop on this, then run their capability checks synchronously.
+ * Whether a user annotation edit has to wait (again) rather than be refused.
+ * An edit resumes a few microtasks after its wait ends, and the next
+ * materialization can take the gate in between. So callers loop on this, with
+ * nothing awaited between the last check and their capability checks.
  */
-export function prksAnnotationMaterializationReclaimed(pdf, deadline) {
-    if (!prksAnnotationMaterializationBusy(pdf, true)) return false;
-    return !prksAnnotationMaterializationWaitOver(pdf, deadline);
+export function prksAnnotationEditMustWait(pdf, deadline) {
+    return (prksAnnotationMaterializationBusy(pdf, true) || catchUpAttemptToCome(pdf)) &&
+        !prksAnnotationMaterializationWaitOver(pdf, deadline);
+}
+
+export async function prksWaitForAnnotationEdit(pdf, deadline) {
+    await prksWaitOutAnnotationMaterialization(pdf, { deadline });
+    if (catchUpAttemptToCome(pdf)) await new Promise(resolve => { setTimeout(resolve, 25); });
 }
 
 function pdfCacheController() {

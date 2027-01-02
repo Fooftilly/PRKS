@@ -4,8 +4,8 @@
 /*
  * prksGetWikiLinkAutocompleteContext in isolation.
  *
- * The function only touches cm.getCursor(), cm.getLine() and cm.constructor.Pos,
- * so it runs against a tiny CodeMirror stand-in -- no EasyMDE, no DOM. It is
+ * The function only touches cm.getCursor() and cm.getLine(),
+ * so it runs against a tiny stand-in for the editor, without a DOM. It is
  * imported straight from the shipped works.js through that file's Node export
  * guard, the same way run_concept_sync_selftest.js imports concept-state.js, so
  * the assertions run against the real implementation rather than a copy.
@@ -21,7 +21,7 @@ const {
     prksFilterWorksForWikiHint: worksFor,
 } = require('../../frontend/js/components/works.js');
 
-/* Minimal CodeMirror stand-in: one line, cursor at `ch`. */
+/* Minimal stand-in for the editor: one line, cursor at `ch`. */
 class FakeCM {
     constructor(text, ch) {
         this.text = text;
@@ -32,9 +32,6 @@ class FakeCM {
     }
     getLine() {
         return this.text;
-    }
-    static Pos(line, ch) {
-        return { line: line, ch: ch };
     }
 }
 
