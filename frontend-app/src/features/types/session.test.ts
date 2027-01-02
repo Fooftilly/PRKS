@@ -88,6 +88,29 @@ describe('File types route bridge', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('groups the files by format above the document types, and opens a format', () => {
+    stubBadge()
+    const index = host()
+    presentTypesIndex({
+      owner: owner(), host: index, generation: 1,
+      rows: [{ value: 'book', label: 'Book', count: 1203 }],
+      formats: [{ value: 'pdf', count: 1201 }, { value: 'video', count: 2 }, { value: 'scroll', count: 1 }],
+    })
+    expect([...index.querySelectorAll('h2')].map((heading) => heading.textContent)).toEqual(['What it is made of', 'What kind of publication it is'])
+    const cards = [...index.querySelectorAll('.types-page__format-card')]
+    expect(cards.map((card) => [card.getAttribute('href'), card.textContent, card.getAttribute('aria-label')])).toEqual([
+      ['#/types/format/pdf', 'PDF1,201', 'PDF, 1,201 files'], ['#/types/format/video', 'Video2', 'Video, 2 files']])
+
+    const detail = host()
+    const pane = owner()
+    presentTypeDetail({ owner: pane, host: detail, format: 'video', label: 'Video', rows: [{ id: 'a', source_kind: 'video', doc_type: 'film' }], generation: 1 })
+    expect(detail.querySelector('.types-page__format')?.textContent).toBe('Video')
+    expect(detail.querySelector('.page-header .prks-doc-type')).toBeNull()
+    expect(detail.querySelector('[data-work-id="a"] .prks-doc-type')?.textContent).toBe('film')
+    expect(detail.querySelector('.types-page__search-link')?.getAttribute('href')).toBe('#/search?q=%21format+video')
+    expect(readRouteSurface(pane)?.canonicalHash).toBe('#/types/format/video')
+  })
+
   it('paints the empty index and ignores a stale generation', async () => {
     stubBadge()
     const pane = owner()

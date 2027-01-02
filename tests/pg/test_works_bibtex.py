@@ -387,7 +387,7 @@ class AnswerTests(BibtexTestCase):
                             ("  institution = {P},\n", "  journal = {J},\n")),
         }
         accessed = "  urldate = {2001-02-03},\n"
-        for doc_type, entry_type in (*((t, t) for t in DOC_TYPES if t not in ("interview", "archival")), ("Book", "book"), (" ONLINE ", "online"),
+        for doc_type, entry_type in (*((t, t) for t in DOC_TYPES if t not in ("interview", "archival", "film", "lecture")), ("Book", "book"), (" ONLINE ", "online"),
                                      ("thesis", "misc"), ("", "misc")):
             with self.subTest(doc_type=doc_type):
                 work = self.work(f"Type [{doc_type}]", doc_type=doc_type, journal="J", publisher="P")

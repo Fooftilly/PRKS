@@ -55,12 +55,19 @@ const POST_PORT_FOCUS = {
     },
 };
 
+// Pages of file formats added after the port. The oracle reads them as a document type.
+const POST_PORT_FORMATS = ['pdf', 'video'];
+
 const POST_PORT_ROLES = ['Interviewee', 'Interviewer', 'Recipient'];
 
 // The People roles and the Search parameters added after the port. The oracle does not know them.
 function withPostPortParams(want) {
     if (want && want.name === 'people-role' && POST_PORT_ROLES.includes(want.params.role)) {
         return Object.assign({}, want, { params: { ...want.params, knownRole: true } });
+    }
+    if (want && want.name === 'type-detail' && want.hash.startsWith('#/types/format/')) {
+        const format = want.params.docType.slice('format/'.length);
+        return POST_PORT_FORMATS.includes(format) ? Object.assign({}, want, { canonicalHash: want.hash, params: { format } }) : want;
     }
     if (!want || want.name !== 'search') return want;
     const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);

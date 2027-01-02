@@ -96,7 +96,7 @@ export interface NewFileWindow {
   prksFindPersonInCache?: (personId: string) => PersonRow | null
   prksPersonCanonicalName?: (person: PersonRow) => string
   // Form widgets
-  initPrksDocTypeMenu?: (hiddenId: string, options: { selectedValue: string; disabled: boolean }) => void
+  initPrksDocTypeMenu?: (hiddenId: string, options: { selectedValue: string; first?: readonly string[] }) => void
   prksParsePublishedDateInput?: (raw: string) => string
   prksRefreshIcons?: (root: Element) => void
   prksIcon?: (name: string, options?: { size?: string }) => string

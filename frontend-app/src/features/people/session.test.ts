@@ -660,6 +660,9 @@ describe('People route surface', () => {
             year: '1843',
             file_size_bytes: 1200,
           },
+          { id: 'W2', title: 'Talk', role_type: 'Author', order_index: '1', source_kind: 'audio', duration_ms: 300_000, file_size_bytes: 1200 },
+          { id: 'W3', title: 'Atlas', role_type: 'Author', order_index: '2', source_kind: 'pictures', picture_count: 12, file_size_bytes: 1200 },
+          { id: 'W4', title: 'Letters', role_type: 'Author', order_index: '3', copy_kind: 'paper' },
         ],
       },
       editing: true,
@@ -675,7 +678,10 @@ describe('People route surface', () => {
     expect(linked?.getAttribute('data-work-id')).toBe('W1')
     expect(linked?.querySelector('.card-title')?.textContent).toBe('Notes')
     expect(linked?.querySelector('.status-badge')?.textContent).toBe('read')
-    expect(linked?.querySelector('.work-card__file-size')?.textContent).toBe('0.001 MB')
+    expect(linked?.querySelector('.work-card__format')?.textContent).toContain('KB')
+    expect(el.querySelector('[data-prks-route="#/works/W2"] .work-card__format')?.textContent).toContain('5 min')
+    expect(el.querySelector('[data-prks-route="#/works/W3"] .work-card__format')?.textContent).toContain('12')
+    expect(el.querySelector('[data-prks-route="#/works/W4"] .work-card__format')?.textContent).toContain('On paper')
   })
 
   it('names the file and role on each unlinkable relationship', async () => {

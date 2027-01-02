@@ -6,6 +6,7 @@ let progressFilterSequence = 0
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksKindSelects from '../../components/PrksKindSelects.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { focusFirstCard } from '../../components/use-collection-filter'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -18,11 +19,12 @@ import { useWorkSort } from '../../components/work-sort'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
 import { workStatusLabel } from '../../domain/labels'
+import { workFormat } from '../../domain/work-format'
 import { isWorkStatus, progressNavigationOrder, type WorkStatus } from '../../domain/work-status'
 import { formatters, t } from '../../i18n'
 import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardId, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardMatchesFilter, workCardThumbOptions, type PrksWorkCardWork } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
 import { progressCardSubtitle, progressFileCountLabel, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
@@ -39,11 +41,23 @@ const link = computed(() => progressLinks().find((item) => item.status === statu
 const countLabel = computed(() => progressFileCountLabel(visible.value.length))
 const filterId = `progress-filter-${++progressFilterSequence}`
 const filter = ref('')
+const format = ref('')
+const docType = ref('')
+const typeOf = (work: PrksWorkCardWork): string => window.prksNormalizeDocType?.(work.doc_type) ?? String(work.doc_type ?? '')
 watch(status, () => { filter.value = '' })
 const matching = computed(() => {
   const needle = nameFilterKey(filter.value)
-  if (!needle) return null
-  return new Set(visible.value.filter(work => workCardMatchesFilter(work, needle)))
+  if (!needle && !format.value && !docType.value) return null
+  return new Set(visible.value.filter(work => (!format.value || workFormat(work) === format.value) &&
+    (!docType.value || typeOf(work) === docType.value) && workCardMatchesFilter(work, needle)))
+})
+const counts = computed(() => {
+  const formats = new Map<string, number>()
+  const types = new Map<string, number>()
+  for (const work of visible.value) {
+    for (const [held, key] of [[formats, workFormat(work)], [types, typeOf(work)]] as const) held.set(key, (held.get(key) ?? 0) + 1)
+  }
+  return { formats, types }
 })
 const shortcuts = computed(() => {
   const counts = new Map<WorkStatus, number>()
@@ -114,11 +128,12 @@ useWorkCardCollection(collectionEl, {
       <span class="progress-nav__count">{{ formatters().number(item.count) }}</span>
     </a>
   </nav>
+  <PrksKindSelects v-if="visible.length > 1 || format || docType" v-model:format="format" v-model:type="docType" class="progress-kinds" :counts="counts" />
   <PrksInlineMessage v-if="visible.length && matching?.size === 0" status>
     {{ t('folders.recent.noMatch') }}
   </PrksInlineMessage>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
-    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${status} ${filter}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
+    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${status} ${filter} ${format} ${docType}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
       <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })" />
     </PrksWorkList>
   </div>
@@ -143,6 +158,7 @@ useWorkCardCollection(collectionEl, {
   overflow-wrap: anywhere;
   text-align: center;
 }
+.progress-kinds { margin-bottom: var(--space-md); }
 .progress-nav__count {
   font-variant-numeric: tabular-nums;
 }

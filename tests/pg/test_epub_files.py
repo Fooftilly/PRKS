@@ -68,7 +68,7 @@ class EpubFileTests(ServerApiTestCase):
         answer = self.get(shown["book"]["url"])
         self.assertEqual((answer.status, answer.raw, answer.header("Content-Type")), (200, self.data, [EPUB]))
         self.assertEqual(answer.header("X-Content-Type-Options"), ["nosniff"])
-        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!type%20epub"))], ["Letters"])
+        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!format%20ebook"))], ["Letters"])
         used = {row["kind"]: row for row in self.ok(self.get("/api/storage-use"))["kinds"]}
         self.assertEqual((used["ebook"]["files"], used["ebook"]["bytes"]), (1, len(self.data)))
 

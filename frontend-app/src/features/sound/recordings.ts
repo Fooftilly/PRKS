@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { Recording, RecordingState } from '../../api/recordings'
 import type { MoreFile, ReadingPlace } from '../../api/generated/openapi'
+import { workCardsChanged } from '../work/managed-pdf-changed'
 
 export interface WorkSound {
   readonly workId: string
@@ -41,4 +42,10 @@ export function soundOfWork(work: Record<string, unknown>): WorkSound | null {
 export function takeState({ workId, recording }: Pick<WorkSound, 'workId' | 'recording'>, state: RecordingState): void {
   if (state.changed >= recording.changed) Object.assign(recording, state)
   window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+}
+
+/** The same for the length and the cover, which the cards show too. */
+export function takeCardState(sound: Pick<WorkSound, 'workId' | 'recording'>, state: RecordingState): void {
+  takeState(sound, state)
+  workCardsChanged()
 }

@@ -323,7 +323,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
           // Submitted before the preview filled Title: the fetched title, as
           // the input would now show it. A typed title always wins.
           title: draft.title.trim() ? draft.title : meta?.title ?? '',
-          doc_type: 'online',
+          doc_type: draft.docType || 'online',
           author_text: channel || (meta?.author ?? ''),
           // A video is accessed now. The durable CREATE_WORK path stores
           // what it is given, so supply the date the HTTP path would set.

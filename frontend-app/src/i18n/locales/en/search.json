@@ -123,7 +123,8 @@
       "highlights": "Highlights",
       "pdf": "Text of the PDF",
       "status": "Status",
-      "type": "Document type"
+      "type": "Document type",
+      "format": "Format"
     },
     "about": {
       "author": "Author or another person, for example !a nagel",
@@ -134,14 +135,17 @@
       "highlights": "Only highlights and their comments",
       "pdf": "Only the text of PDFs",
       "status": "Progress, for example !s planned",
-      "type": "Document type, for example !type book"
+      "type": "Document type, for example !type book",
+      "format": "What the file is, for example !format video"
     },
     "hint": {
       "unknown": "There is no limit “{{bang}}”. It is searched as text.",
       "noWords": "“{{bang}}” limits nothing without words after it.",
       "year": "“{{value}}” is not a year or a span such as 1970-1980.",
       "status": "No status has the name “{{value}}”.",
-      "type": "No document type has the name “{{value}}”."
+      "type": "No document type has the name “{{value}}”.",
+      "typeIsFormat": "“{{value}}” is a format, not a document type. Write !format {{value}}.",
+      "format": "No format has the name “{{value}}”."
     }
   }
 }

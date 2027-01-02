@@ -324,6 +324,12 @@ class CreateWorkTests(SyncTestCase):
         self.assertEqual(sorted(result[1]["changed"] for result in results), [False, False, False, True])
         self.assertEqual((self.count("works"), self.count("manifestations"), self.count("assets")), (1, 1, 1))
 
+    def test_a_video_may_have_any_document_type(self) -> None:
+        for asked, stored in (("", "online"), ("lecture", "lecture"), ("film", "film")):
+            work_id = "W-" + uuid.uuid4().hex.upper()
+            self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, create_payload(doc_type=asked)))[0], 200)
+            self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["doc_type"], stored)
+
     def test_refusals(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
         refused = self.send(self.envelope("CREATE_WORK", work_id, create_payload(folder_id="F-MISSING")))
@@ -336,7 +342,6 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", work_id, create_payload(source={"kind": "pdf",
                                                                           "url": "https://example.com/a.pdf"})),
             self.envelope("CREATE_WORK", work_id, create_payload(status="Someday")),
-            self.envelope("CREATE_WORK", work_id, create_payload(doc_type="book")),
             # A video names no bibliographic fields, and a Work without a file no others.
             self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),

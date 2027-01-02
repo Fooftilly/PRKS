@@ -4387,7 +4387,7 @@
             const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: withoutFile ? str('doc_type') || 'article' : keepsDocType && str('doc_type') || 'online',
+                doc_type: str('doc_type') || (withoutFile ? 'article' : 'online'),
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),

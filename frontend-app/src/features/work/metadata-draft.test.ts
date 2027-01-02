@@ -98,8 +98,8 @@ describe('work metadata draft', () => {
     expect(workMetaSessionStill({ ...open, mode: 'view' }, 'A', 2)).toBe(false)
   })
 
-  it('keeps video bibliographic saves to the channel field, the citation style and the own summary', () => {
-    expect(workMetaGroupFields('bib', 'video')).toEqual(['author_text', 'citation_style', 'my_summary'])
+  it('leaves the address and the page of a PDF out of the publication of a file with a player', () => {
+    expect(workMetaGroupFields('bib', 'video')).toEqual(workMetaGroupFields('bib', 'pdf').filter((field) => field !== 'source_url' && field !== 'thumb_page'))
     expect(workMetaGroupFields('bib', 'pdf')).toContain('citation_style')
     expect(workMetaGroupFields('bib', 'pdf')).toContain('abstract')
     expect(workMetaGroupFields('bib', 'pdf')).toContain('source_url')

@@ -131,7 +131,7 @@ WORK_STATUS_SET = frozenset(WORK_STATUSES)
 DOC_TYPES = (
     "article", "book", "booklet", "inbook", "incollection", "inproceedings",
     "proceedings", "manual", "mastersthesis", "phdthesis", "techreport",
-    "unpublished", "misc", "online", "audio", "interview", "archival",
+    "unpublished", "misc", "online", "audio", "interview", "archival", "film", "lecture",
 )
 DOC_TYPE_SET = frozenset(DOC_TYPES)
 DEFAULT_DOC_TYPE = "misc"

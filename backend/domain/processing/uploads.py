@@ -121,8 +121,8 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
-_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS, *TEXTS), "misc"),
-                                       **dict.fromkeys(BOOKS, "book")}
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *TEXTS), "misc"),
+                                       **dict.fromkeys(BOOKS, "book"), **dict.fromkeys(VIDEOS, "film")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 

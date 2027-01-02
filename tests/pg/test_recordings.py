@@ -101,7 +101,7 @@ class StoredSoundTests(RecordingTests):
 
     def test_the_search_limit_for_a_type_knows_a_recording(self) -> None:
         self.create_pdf_work("Paper", "", data=b"%PDF-1.4\npaper")
-        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!type%20recording"))], ["Talk"])
+        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!format%20sound"))], ["Talk"])
 
     def test_the_place_of_a_recording_is_kept_like_a_page(self) -> None:
         me = self.ok(self.get("/api/session"))["user"]["id"]

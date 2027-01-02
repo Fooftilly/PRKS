@@ -52,16 +52,13 @@
     "previewOffline": "Preview not available offline",
     "noVideoPreview": "No video preview",
     "noPreview": "No preview",
-    "noPdf": "No PDF",
-    "sound": "Sound",
-    "text": "Text",
     "moreFiles_one": "{{count}} more file",
     "moreFiles_other": "{{count}} more files",
-    "onPaper": "On paper",
     "author": "Author: {{name}}",
     "editor": "Editor: {{name}}",
     "openPreview": "Preview {{title}}",
-    "openPreviewTooltip": "Larger preview (P)"
+    "openPreviewTooltip": "Larger preview (P)",
+    "format": "{{format}}, {{extent}}"
   },
   "workspace": {
     "tabs": "Workspace tabs",
@@ -98,5 +95,12 @@
     "fit": "Fit to width",
     "enlarge": "Show the picture large",
     "enlargeNamed": "Show the picture “{{name}}” large"
+  },
+  "kindFilter": {
+    "format": "Format",
+    "anyFormat": "Any format",
+    "type": "Document type",
+    "anyType": "Any document type",
+    "several": "As written in the search"
   }
 }

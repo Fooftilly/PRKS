@@ -109,13 +109,6 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
         raise ValueError("INVALID_ENVELOPE")
     out["status"] = status
     out["doc_type"] = normalize_doc_type(out["doc_type"] or ("article" if without_file else "online"))
-    if not without_file and not own_type and out["doc_type"] != "online":
-        # Video construction always stores online; refuse other claims rather
-        # than silently rewriting a deliberate non-video doc_type.
-        if (payload.get("doc_type") or "").strip() and normalize_doc_type(
-                payload["doc_type"]) != "online":
-            raise ValueError("INVALID_ENVELOPE")
-        out["doc_type"] = "online"
     roles = payload["roles"]
     if not isinstance(roles, list):
         raise ValueError("INVALID_ENVELOPE")

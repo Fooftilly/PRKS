@@ -3,8 +3,9 @@
  * this module does not fetch, queue, or overlay.
  */
 import { reactive } from 'vue'
-import { fileSizeText } from '../domain/labels'
-import { t } from '../i18n'
+import { workFormat, workFormatLabel } from '../domain/work-format'
+import { formatByteSize } from '../features/create-forms/new-file/byte-size'
+import { formatters, t } from '../i18n'
 
 export interface PrksWorkCardWork {
   id?: unknown
@@ -31,6 +32,8 @@ export interface PrksWorkCardWork {
   linked_people?: unknown
   copy_kind?: unknown
   more_file_count?: unknown
+  duration_ms?: unknown
+  picture_count?: unknown
 }
 
 export interface PrksWorkCardOptions {
@@ -122,12 +125,26 @@ export function workCardMatchesFilter(work: PrksWorkCardWork, needle: string, ex
 }
 
 export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined): string {
-  const raw = work && work.file_size_bytes
-  const n = raw != null && raw !== '' ? Number(raw) : NaN
-  if (!Number.isFinite(n) || n <= 0) return ''
-  const mb = n / (1024 * 1024)
-  const digits = mb >= 0.01 ? 2 : 3
-  return fileSizeText(mb, 'MB', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  const bytes = Number(work?.file_size_bytes)
+  return bytes > 0 ? formatByteSize(bytes) : ''
+}
+
+function lengthText(ms: number): string {
+  const minutes = Math.round(ms / 60_000)
+  if (!minutes) return t('common.duration.seconds', { count: Math.max(1, Math.round(ms / 1000)) })
+  const rest = minutes % 60
+  if (minutes < 60) return t('common.duration.minutes', { count: minutes })
+  return rest ? t('common.duration.hoursMinutes', { hours: Math.floor(minutes / 60), minutes: rest })
+    : t('common.duration.hours', { count: minutes / 60 })
+}
+
+/** What the file is made of, and how large, long or many it is. */
+export function workCardFormatLabel(work: PrksWorkCardWork): string {
+  const format = workFormat(work)
+  const length = Number(work.duration_ms)
+  const pictures = Number(work.picture_count)
+  const extent = length > 0 ? lengthText(length) : pictures > 0 ? formatters().number(pictures) : workCardFileSizeLabel(work)
+  return extent ? t('components.workCard.format', { format: workFormatLabel(format), extent }) : workFormatLabel(format)
 }
 
 export function workCardHasPdf(work: PrksWorkCardWork | null | undefined): boolean {
@@ -202,9 +219,7 @@ export function workCardEmptyThumbTitle(
   if (options.suppressThumbnail === true && (workCardHasCover(work) || workCardIsVideoKind(work))) return t('components.workCard.previewOffline')
   if (workCardIsVideoKind(work)) return t('components.workCard.noVideoPreview')
   if (workCardHasCover(work)) return t('components.workCard.noPreview')
-  if (workCardSourceKind(work) === 'audio') return t('components.workCard.sound')
-  if (workCardSourceKind(work) === 'text') return t('components.workCard.text')
-  return work?.copy_kind === 'paper' ? t('components.workCard.onPaper') : t('components.workCard.noPdf')
+  return workFormatLabel(workFormat(work))
 }
 
 /** Cached pages must not request thumbnails. Online pages keep them. */

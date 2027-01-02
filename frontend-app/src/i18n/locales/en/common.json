@@ -108,5 +108,21 @@
     "id": "ID: {{id}}",
     "kept": "Keep",
     "removed": "Remove"
+  },
+  "workFormat": {
+    "pdf": "PDF",
+    "video": "Video",
+    "sound": "Sound",
+    "pictures": "Pictures",
+    "ebook": "E-book",
+    "text": "Text",
+    "paper": "On paper",
+    "none": "No file"
+  },
+  "duration": {
+    "seconds": "{{count}} s",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "hoursMinutes": "{{hours}} h {{minutes}} min"
   }
 }

@@ -10,7 +10,7 @@ import {
   workCardCollectionFingerprint,
   workCardCreditText,
   workCardEmptyThumbTitle,
-  workCardFileSizeLabel,
+  workCardFormatLabel,
   workCardSourceKind,
   workCardThumbOptions,
   workCardThumbUrl,
@@ -47,7 +47,6 @@ describe('Work-card helpers', () => {
     expect(workCardYearPlain(work)).toBe('1972')
     expect(workCardYearPlain({ id: 'W-2', published_date: '2001-06-01' })).toBe('2001')
     expect(workCardYearPlain({ id: 'W-bad', year: [] })).toBe('')
-    expect(workCardFileSizeLabel({ file_size_bytes: 1024 * 1024 })).toBe('1.00 MB')
   })
 
   it('suppresses cached thumbs and states PDF page 1 explicitly', () => {
@@ -113,7 +112,7 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__meta').text()).not.toContain('Added Sep 5')
     expect(wrapper.get('.status-badge').text()).toBe('In Progress')
     expect(wrapper.get('.status-badge').attributes('data-status')).toBe('In Progress')
-    expect(wrapper.get('.work-card__file-size').text()).toBe('1.00 MB')
+    expect(wrapper.get('.work-card__format').text()).toBe('PDF, 1 MB')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--pdf')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--loading')
     expect(wrapper.get('.work-card__thumb').attributes('data-prks-thumb-preview-kind')).toBe('pdf')
@@ -122,6 +121,24 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('img').attributes('alt')).toBe('')
     expect(wrapper.html()).not.toContain('data-prks-thumb-preview-src')
     expect(wrapper.html()).not.toContain('data-prks-thumb-src=')
+  })
+
+  it('names the format with the size, length or number of the file', () => {
+    for (const [work, label] of [
+      [{ source_kind: 'pdf', file_size_bytes: 4.2 * 1024 * 1024 }, 'PDF, 4.2 MB'],
+      [{ file_path: '/api/assets/A-1/content' }, 'PDF'],
+      [{ source_kind: 'video' }, 'Video'],
+      [{ source_kind: 'video_file', duration_ms: 48.2 * 60_000, file_size_bytes: 9 }, 'Video, 48 min'],
+      [{ source_kind: 'video_file', file_size_bytes: 2048 }, 'Video, 2 KB'],
+      [{ source_kind: 'audio', duration_ms: 72 * 60_000 }, 'Sound, 1 h 12 min'],
+      [{ source_kind: 'audio', duration_ms: 119.8 * 60_000 }, 'Sound, 2 h'],
+      [{ source_kind: 'audio', duration_ms: 12_400 }, 'Sound, 12 s'],
+      [{ source_kind: 'pictures', picture_count: 12, file_size_bytes: 5, copy_kind: 'paper' }, 'Pictures, 12'],
+      [{ source_kind: 'ebook', file_size_bytes: 1024 }, 'E-book, 1 KB'],
+      [{ source_kind: 'text', file_size_bytes: 1024 }, 'Text, 1 KB'],
+      [{ copy_kind: 'paper' }, 'On paper'],
+      [{ source_url: 'https://example.org/a.pdf' }, 'No file'],
+    ] as const) expect(workCardFormatLabel(work)).toBe(label)
   })
 
   it('says how many more files a source has', () => {
@@ -142,7 +159,6 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--empty')
     expect(wrapper.get('.work-card__thumb').attributes('title')).toBe('Preview not available offline')
     expect(wrapper.html()).not.toContain('/thumbnail')
-    expect(wrapper.get('.work-card__thumb').attributes('data-cover-label')).toBeUndefined()
   })
 
   it('names an entry without a file, online and offline', () => {
@@ -151,8 +167,8 @@ describe('PrksWorkCard', () => {
         props: { work: { id: 'W-3', title: 'Citation' }, options: { suppressThumbnail } },
       })
       const cover = wrapper.get('.work-card__thumb').attributes()
-      expect(cover['data-cover-label']).toBe('No PDF')
-      expect(cover.title).toBe('No PDF')
+      expect(cover.title).toBe('No file')
+      expect(wrapper.get('.work-card__format').text()).toBe('No file')
     }
   })
 
@@ -323,9 +339,9 @@ describe('PrksWorkCard preview', () => {
     const described = () => (link.attributes('aria-describedby') ?? '').split(' ')
       .map((id) => document.getElementById(id)?.textContent?.trim())
     expect(link.attributes('aria-label')).toBe('Paper')
-    expect(described()).toEqual(['Author: Frank Jackson · 1986', 'Planned', 'article', 'Position on page 3'])
+    expect(described()).toEqual(['Author: Frank Jackson · 1986', 'Planned', 'article', 'PDF', 'Position on page 3'])
     await wrapper.setProps({ work: { id: 'W-P', title: 'Paper' }, options: { hideDocTypeBadge: true } })
-    expect(link.attributes('aria-describedby')).toBeUndefined()
+    expect(described()).toEqual(['No file'])
     wrapper.unmount()
   })
 

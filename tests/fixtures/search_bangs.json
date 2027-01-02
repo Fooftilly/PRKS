@@ -10,6 +10,7 @@
     {"written": "„!s“ !s planned", "text": "„!s“", "clauses": [["status", "planned"]]},
     {"written": "mind !y", "text": "mind", "clauses": []},
     {"written": "!y !type book", "text": "", "clauses": [["type", "book"]]},
+    {"written": "port !format video !type film", "text": "port", "clauses": [["format", "video"], ["type", "film"]]},
     {"written": "Yahoo! x!a b !a! !a:c wow!", "text": "Yahoo! x!a b !a! !a:c wow!", "clauses": []},
     {"written": "!x foo !toString !j mind", "text": "!x foo !toString", "clauses": [["journal", "mind"]]},
     {"written": "!status\u00a0in progress", "text": "", "clauses": [["status", "in progress"]]}
@@ -23,6 +24,8 @@
   "statuses": [["planned", ["Planned"]], ["In Progress", ["In Progress"]], ["in", ["In Progress"]], ["P", ["Planned", "Paused"]],
     ["not_started", ["Not Started"]], ["gone", []]],
   "types": [["book", ["book"]], ["Thesis", ["mastersthesis", "phdthesis"]], ["master’s thesis", ["mastersthesis"]],
-    ["article", ["article"]], ["video", ["video"]], ["chapter", ["inbook"]], ["film", []],
-    ["recording", ["audio", "sound"]], ["Interview", ["interview"]], ["archive document", ["archival"]], ["photos", ["pictures"]]]
+    ["article", ["article"]], ["video", []], ["chapter", ["inbook"]], ["Film", ["film"]], ["talk", ["lecture"]],
+    ["recording", ["audio"]], ["Interview", ["interview"]], ["archive document", ["archival"]]],
+  "formats": [["pdf", ["pdf"]], ["Video", ["video"]], ["recording", ["sound"]], ["photos", ["pictures"]], ["e-book", ["ebook"]],
+    ["markdown", ["text"]], ["on paper", ["paper"]], ["none", ["none"]], ["p", ["paper", "pdf", "pictures"]], ["book", []]]
 }

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, shallowRef, watch, type Ref } from 
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksKindSelects from '../../components/PrksKindSelects.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
@@ -15,7 +16,7 @@ import SearchResultsCollection from './SearchResultsCollection.vue'
 import { newDomId } from '../../components/dom-id'
 import type { SearchIntents, SearchTab } from './intents'
 import type { SearchCriterion } from './types'
-import { bangHints, bangOf, parseBangs, textToFindIn, withoutPart } from './bangs'
+import { bangHints, bangOf, chosenKind, clauseText, parseBangs, textToFindIn, withKind, withoutPart } from './bangs'
 import { definitionFromRoute, summaryText } from './codec'
 import { useBangList } from './use-bang-list'
 import { useSourceView } from './use-source-view'
@@ -85,6 +86,13 @@ const q = ref('')
 const author = ref('')
 const queryEl = ref<HTMLInputElement | null>(null)
 const bangs = useBangList(queryEl, q)
+// The words of the search hold both, so a link and a Saved View keep them.
+const kindOf = (kind: 'format' | 'type') => computed({
+  get: () => chosenKind(q.value, kind),
+  set: (value) => { q.value = withKind(q.value, kind, value) },
+})
+const format = kindOf('format')
+const docType = kindOf('type')
 const publisher = ref('')
 const onPaper = ref(false)
 const place = ref('')
@@ -108,9 +116,9 @@ const criteria = computed(() => {
     : { icon: 'fileText', label: t('search.keywordsLabel') }
   const all: Criterion[] = [
     { key: 'q', ...ofText, value: text, q: clauses.length ? withoutPart(applied.q, null) : '' },
-    ...clauses.map(({ kind, value }, at) => {
-      const { icon, label } = bangOf(kind)
-      return { key: `${kind}-${at}`, icon, label: t(label), value, q: withoutPart(applied.q, at) }
+    ...clauses.map((clause, at) => {
+      const { icon, label } = bangOf(clause.kind)
+      return { key: `${clause.kind}-${at}`, icon, label: t(label), value: clauseText(clause), q: withoutPart(applied.q, at) }
     }),
     { key: 'author', field: 'author', icon: 'user', label: t('search.author'), value: applied.author },
     { key: 'publisher', field: 'publisher', icon: 'building-2', label: t('search.publisher'), value: applied.publisher },
@@ -416,30 +424,31 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
               />
             </span>
           </label>
-          <div class="search-advanced__copy">
-            <label class="search-advanced__paper">
-              <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
-              {{ t('search.onPaper') }}
-            </label>
-            <label v-if="onPaper" class="tag-add-shell search-advanced__place">
-              <span class="tag-add-shell__field">
-                <PrksIcon class="tag-add-shell__icon" name="map-pin" />
-                <input
-                  id="search-place-input"
-                  v-model="place"
-                  type="search"
-                  enterkeyhint="search"
-                  class="tag-add-shell__input"
-                  :placeholder="t('search.placePlaceholder')"
-                  maxlength="200"
-                  autocomplete="off"
-                  :aria-label="t('search.placeLabel')"
-                  @keydown.enter="run($event)"
-                />
-              </span>
-            </label>
-          </div>
         </template>
+        <div class="search-advanced__copy">
+          <PrksKindSelects v-model:format="format" v-model:type="docType" />
+          <label v-if="!any" class="search-advanced__paper">
+            <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
+            {{ t('search.onPaper') }}
+          </label>
+          <label v-if="!any && onPaper" class="tag-add-shell search-advanced__place">
+            <span class="tag-add-shell__field">
+              <PrksIcon class="tag-add-shell__icon" name="map-pin" />
+              <input
+                id="search-place-input"
+                v-model="place"
+                type="search"
+                enterkeyhint="search"
+                class="tag-add-shell__input"
+                :placeholder="t('search.placePlaceholder')"
+                maxlength="200"
+                autocomplete="off"
+                :aria-label="t('search.placeLabel')"
+                @keydown.enter="run($event)"
+              />
+            </span>
+          </label>
+        </div>
         <PrksButton
           id="search-run-btn"
           class="search-advanced__submit"

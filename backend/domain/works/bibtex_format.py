@@ -333,7 +333,8 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         )
 
     # BibLaTeX has no entry type and no name field for these.
-    written_type = {"interview": "Interview", "archival": "Letter" if recipients else "Archive document"}.get(entry_type)
+    written_type = {"interview": "Interview", "archival": "Letter" if recipients else "Archive document",
+                    "film": "Film", "lecture": "Lecture"}.get(entry_type)
     if written_type:
         entry_type = "misc"
 
@@ -375,9 +376,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  foreword = {{{names(forewords)}}},\n"
     if afterwords and _export("afterword"):
         bibtex += f"  afterword = {{{names(afterwords)}}},\n"
-    # Styles cite an interview or a letter by its day. The day of an archive document stands before its Year field, as in CSL.
+    # Styles cite an interview, a letter or a lecture by its day. The day of an archive document stands before its Year field, as in CSL.
     day = _bibtex_whole_date(work.get("published_date")) if written_type else ""
-    if written_type == "Interview" and year and not day.startswith(f"{year}-"):
+    if written_type not in ("Letter", "Archive document") and year and not day.startswith(f"{year}-"):
         day = ""
     if (day or year) and _export("year"):
         # Biber takes the date before the year, and BibTeX reads only the year.

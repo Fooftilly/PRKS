@@ -67,8 +67,10 @@ CSL_TYPES: dict[str, str] = {
     "audio": "song",
     "interview": "interview",
     "archival": "manuscript",
+    "film": "motion_picture",
+    "lecture": "speech",
 }
-_GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis"}
+_GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis", "lecture": "Lecture"}
 _ROLE_VARIABLES = (("Editor", "editor"), ("Translator", "translator"), ("Interviewer", "interviewer"),
                    ("Recipient", "recipient"))
 #: The middle part of ``Family, Suffix, Given``.
@@ -186,8 +188,8 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     Empty values are left out, so an item carries only what is known.
     """
     doc_type = normalize_doc_type(work.get("doc_type"))
-    item: dict[str, Any] = {"id": work_id, "type": "motion_picture" if video else CSL_TYPES[doc_type]}
-    if work.get("source_kind") == "video_file" and doc_type == "misc":
+    item: dict[str, Any] = {"id": work_id, "type": CSL_TYPES[doc_type]}
+    if doc_type in ("online", "misc") if video else doc_type == "misc" and work.get("source_kind") == "video_file":
         item["type"] = "motion_picture"
     title = _text(work.get("title"))
     if title:
@@ -198,7 +200,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         names = [name for name in map(_role_name, rows) if name]
         if names:
             item[variable] = names
-    if doc_type == "archival" and not video and "recipient" in item:
+    if doc_type == "archival" and "recipient" in item:
         item["type"] = "personal_communication"
     text_credit = _text(work.get("author_text"))
     if "author" in item and not video:
@@ -217,7 +219,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     issued = _issued(work)
     if issued:
         item["issued"] = issued
-    if doc_type in _GENRES and not video:
+    if doc_type in _GENRES:
         item["genre"] = _GENRES[doc_type]
     location = "; ".join(part for part in (
         re.sub(r"\s+", " ", seg).strip() for seg in _text(work.get("location")).split(";")) if part)

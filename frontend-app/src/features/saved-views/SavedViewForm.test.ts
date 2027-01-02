@@ -128,6 +128,17 @@ describe('Saved View form', () => {
     expect(window.prksOpenSavedViewModalForCurrentView).toBeUndefined()
   })
 
+  it('keeps a format in the words of the search', async () => {
+    window.prksOpenSavedViewModalFromCurrentSearch?.('#/search?q=%21format+video')
+    await flush()
+    const format = document.querySelector<HTMLSelectElement>('[data-prks-role=format-filter]')!
+    expect(format.value).toBe('video')
+    format.value = 'pictures'
+    format.dispatchEvent(new Event('change'))
+    await flush()
+    expect(input('saved-view-q').value).toBe('!format pictures')
+  })
+
   it('opens from the Search owner hash and creates the view', async () => {
     window.location.hash = '#/folders'
     window.prksOpenSavedViewModalFromCurrentSearch?.('#/search?q=critical%20theory&author=Adorno')

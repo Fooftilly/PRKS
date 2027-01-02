@@ -4,8 +4,11 @@ import PrksDocType from '../../components/PrksDocType.vue'
 import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksListHeader from '../../components/PrksListHeader.vue'
 import { FILE_TYPES_LINK } from '../../app-shell/catalog'
+import PrksIcon from '../../components/PrksIcon.vue'
+import { WORK_FORMAT_ICONS, workFormatLabel } from '../../domain/work-format'
+import { formatters, t } from '../../i18n'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { typeFileCountLabel, typeDetailHref, type TypesIndexProjection } from './projection'
+import { formatHref, typeFileCountLabel, typeDetailHref, type TypesIndexProjection } from './projection'
 
 const props = defineProps<{
   projection: TypesIndexProjection
@@ -21,6 +24,25 @@ const chevron = computed(() => window.prksIcon?.('chevronRight', { size: 'sm' })
     <PrksListHeader :link="FILE_TYPES_LINK">
       <template v-if="rows.length" #count><PrksScopeLine :text="typeFileCountLabel(totalFiles)" /></template>
     </PrksListHeader>
+    <template v-if="projection.formats.length">
+      <h2 class="types-page__group">{{ t('types.madeOf') }}</h2>
+      <div class="types-page__formats">
+        <a
+          v-for="{ value, count } in projection.formats"
+          :key="value"
+          class="types-page__format-card"
+          :href="formatHref(value)"
+          :data-prks-route="formatHref(value)"
+          data-prks-middleclick-nav="1"
+          :aria-label="`${workFormatLabel(value)}, ${typeFileCountLabel(count)}`"
+        >
+          <PrksIcon :name="WORK_FORMAT_ICONS[value]" size="nav" />
+          <span class="types-page__format-name">{{ workFormatLabel(value) }}</span>
+          <span class="types-page__list-stats">{{ formatters().number(count) }}</span>
+        </a>
+      </div>
+      <h2 class="types-page__group">{{ t('types.publication') }}</h2>
+    </template>
     <div class="types-page__list">
       <PrksEmptyLibrary v-if="!rows.length" />
       <a

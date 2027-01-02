@@ -770,12 +770,11 @@ class FileOrderTests(unittest.TestCase):
 
         page = self.start()
         self.open(page, "#/types/article")
-        cover = page.locator(".prks-tile--main .work-card__thumb").first
-        label = "cover => getComputedStyle(cover, '::before').content"
         for mode in ("Cards", "List"):
             page.get_by_role("radio", name=mode).click()
             expect(page.locator(f".prks-tile--main .work-browse-collection--{mode.lower()}")).to_be_visible()
-            self.assertEqual(cover.evaluate(label), '"No PDF"')
+            expect(page.locator(".prks-tile--main .work-card__format").first).to_be_visible()
+            expect(page.locator(".prks-tile--main .work-card__format").first).to_have_text("No file")
 
 
 def seed_groups_with_a_member_filter(root):
@@ -1128,24 +1127,25 @@ class RecordPageHeaderTests(unittest.TestCase):
         self.assertEqual((status["text"], status["radius"], status["capitals"], status["symbol"]), ("In Progress", "0px", "none", True))
         self.assertNotEqual(status["fill"], "rgba(0, 0, 0, 0)")
 
-    def test_the_file_size_leaves_a_card_without_room_for_it(self):
+    def test_the_format_stands_on_the_lower_corner_of_the_cover(self):
         page, ids = self.start()
         page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
         page.locator(".prks-pdf-toolbar").wait_for()
         page.evaluate("() => prksNavigate('#/recent')")
         card = page.locator(f".prks-tile--main .project-card[data-work-id='{ids['work_a']}']")
         card.wait_for()
-        for width, seen in ((600, True), (190, False)):
+        for width in (600, 190):
             with self.subTest(width=width):
                 box = card.evaluate("""(el, width) => {
                     el.style.width = width + 'px';
-                    const size = el.querySelector('.work-card__file-size').getBoundingClientRect();
-                    const line = el.querySelector('.work-card__badges-right').getBoundingClientRect();
-                    const left = el.querySelector('.work-card__badges-left').getBoundingClientRect();
-                    return {seen: size.top < line.bottom && size.right <= line.right + 1, height: line.height, overlap: left.right > line.left + 1};
+                    const format = el.querySelector('.work-card__format');
+                    const badge = format.getBoundingClientRect(), cover = el.querySelector('.work-card__thumb').getBoundingClientRect();
+                    return {text: format.innerText, corner: [cover.right - badge.right, cover.bottom - badge.bottom], room: format.scrollWidth <= format.clientWidth};
                 }""", width)
-                self.assertEqual(box["seen"], seen)
-                self.assertFalse(box["overlap"])
+                self.assertRegex(box["text"], r"^PDF, [\d.]+ [KM]?B$")
+                self.assertTrue(box["room"])
+                for gap in box["corner"]:
+                    self.assertLessEqual(abs(gap), 1.5)
 
     def test_example_text_has_the_readable_colour_in_every_field(self):
         page, ids = self.start()

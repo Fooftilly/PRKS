@@ -36,6 +36,14 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual(cited["type"], "motion_picture")
         self.assertEqual(cited["author"], [{"literal": "Some Channel; Ltd"}])
 
+    def test_the_type_of_a_video_decides_its_citation(self):
+        for doc_type, cited in (("misc", "motion_picture"), ("film", "motion_picture"), ("lecture", "speech"),
+                                ("interview", "interview")):
+            with self.subTest(doc_type=doc_type):
+                self.assertEqual(item({"doc_type": doc_type}, video=True)["type"], cited)
+        lecture = item({"doc_type": "lecture", "author_text": "Some Channel"}, video=True)
+        self.assertEqual((lecture["genre"], lecture["author"]), ("Lecture", [{"literal": "Some Channel"}]))
+
     def test_credits_cite_in_role_order_and_prefer_the_credit_name(self):
         cited = item(roles=[
             role("Author", "Ada", "Byron"),
@@ -66,6 +74,8 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual((cited["type"], cited["recipient"], cited["archive"], cited["archive_collection"], cited["archive_location"]),
                          ("personal_communication", [{"family": "Horvat", "given": "Luka"}], "State Archive", "Harbour Office",
                           "Box 4, Fascicle 12"))
+        filmed = item(letter, [role("Recipient", "Luka", "Horvat")], video=True)
+        self.assertEqual(filmed["type"], "personal_communication")
         alone = item({"doc_type": "archival", "archive_folder": "7b"})
         self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
         self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))

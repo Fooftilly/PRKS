@@ -59,6 +59,37 @@ describe('ProgressView', () => {
     expect(el.querySelector('nav a[href$="In%20Progress"]')?.getAttribute('aria-label')).toBe('In Progress · 0 files')
   })
 
+  it('narrows the files by format and document type, with the number of each', async () => {
+    installBrowseChrome()
+    vi.stubGlobal('PRKS_DOC_TYPES', ['film', 'book', 'article'].map((value) => ({ value, label: value })))
+    vi.stubGlobal('prksNormalizeDocType', (type: unknown) => String(type || 'misc'))
+    const el = host()
+    const rows = [
+      { id: 'a', status: 'Planned', source_kind: 'video', doc_type: 'film' },
+      { id: 'b', status: 'Planned', source_kind: 'video_file', doc_type: 'book' },
+      { id: 'c', status: 'Planned', source_kind: 'pdf', doc_type: 'book' },
+      { id: 'd', status: 'Paused', source_kind: 'audio', doc_type: 'article' },
+    ]
+    presentProgress({ owner: owner(), host: el, status: 'Planned', rows, offlineCached: true, generation: 1 })
+    const select = (role: string) => el.querySelector<HTMLSelectElement>(`[data-prks-role=${role}]`)!
+    const options = (role: string) => [...select(role).options].map((option) => option.text)
+    const shown = () => [...el.querySelectorAll<HTMLElement>('[data-work-id]')]
+      .filter((card) => !card.closest('[style*="display: none"]')).map((card) => card.dataset.workId).join()
+    const choose = async (role: string, value: string) => {
+      select(role).value = value
+      select(role).dispatchEvent(new Event('change'))
+      await nextTick()
+    }
+    expect(options('format-filter')).toEqual(['Any format', 'PDF (1)', 'Video (2)'])
+    expect(options('type-filter')).toEqual(['Any document type', 'film (1)', 'book (2)'])
+    await choose('format-filter', 'video')
+    expect(shown()).toBe('a,b')
+    await choose('type-filter', 'book')
+    expect(shown()).toBe('b')
+    await choose('format-filter', '')
+    expect(shown()).toBe('b,c')
+  })
+
   it('narrows the active status in place without changing status totals', async () => {
     installBrowseChrome()
     const el = host()

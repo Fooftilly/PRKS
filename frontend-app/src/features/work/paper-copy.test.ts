@@ -12,7 +12,7 @@ describe('a file on paper', () => {
     expect(paperCopyLine({ ...BOOK, copy_place: '', borrowed_until: '' })).toBe('On paper')
     expect(paperCopyLine({ ...BOOK, copy_kind: '' })).toBe('')
     expect(workCardEmptyThumbTitle(BOOK)).toBe('On paper')
-    expect(workCardEmptyThumbTitle({ ...BOOK, copy_kind: '' })).toBe('No PDF')
+    expect(workCardEmptyThumbTitle({ ...BOOK, copy_kind: '' })).toBe('No file')
   })
 
   it('lists the place and the date in Details, and finds the other files there', () => {

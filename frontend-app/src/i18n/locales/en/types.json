@@ -20,8 +20,14 @@
     "misc": "Misc",
     "audio": "Recording",
     "interview": "Interview",
-    "archival": "Archive document"
+    "archival": "Archive document",
+    "film": "Film",
+    "lecture": "Lecture"
   },
   "bibtexType": "BibTeX type: @{{type}}",
-  "docTypeMenu": "BibLaTeX document type"
+  "docTypeMenu": "BibLaTeX document type",
+  "madeOf": "What it is made of",
+  "publication": "What kind of publication it is",
+  "inSearch": "Refine in Search",
+  "emptyFormat": "No files with this format yet."
 }

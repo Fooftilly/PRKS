@@ -4,9 +4,10 @@
  * labels, the list that a typed "!" opens, and hints. `tests/fixtures/search_bangs.json` holds
  * both to one answer.
  */
+import { workFormatLabel, type WorkFormat } from '../../domain/work-format'
 import { t, type PlainMessageKey } from '../../i18n'
 
-export type BangKind = 'author' | 'year' | 'journal' | 'tag' | 'notes' | 'highlights' | 'pdf' | 'status' | 'type'
+export type BangKind = 'author' | 'year' | 'journal' | 'tag' | 'notes' | 'highlights' | 'pdf' | 'status' | 'type' | 'format'
 
 export interface Bang {
   readonly kind: BangKind
@@ -27,6 +28,7 @@ export const BANGS: readonly Bang[] = [
   { kind: 'pdf', names: ['pdf'], icon: 'file-text', label: 'search.bang.label.pdf', about: 'search.bang.about.pdf' },
   { kind: 'status', names: ['s', 'status'], icon: 'activity', label: 'search.bang.label.status', about: 'search.bang.about.status' },
   { kind: 'type', names: ['type'], icon: 'library', label: 'search.bang.label.type', about: 'search.bang.about.type' },
+  { kind: 'format', names: ['format'], icon: 'shapes', label: 'search.bang.label.format', about: 'search.bang.about.format' },
 ]
 
 export interface Clause {
@@ -75,6 +77,28 @@ export function withoutPart(written: string, part: number | null): string {
   const { text, clauses } = parseBangs(written)
   const kept = clauses.filter((_, at) => at !== part).map(({ kind, value }) => `!${bangOf(kind).names[0]} ${value}`)
   return [part === null ? '' : text, ...kept].filter(Boolean).join(' ')
+}
+
+/** The one type or format that the search asks for, '' for none, and '*' for several or one that has no name. */
+export function chosenKind(written: string, kind: 'type' | 'format'): string {
+  const values = parseBangs(written).clauses.filter((clause) => clause.kind === kind).map(({ value }) => value)
+  const keys = new Set(values.flatMap((value) => namedKeys(kind, value)))
+  return !values.length ? '' : keys.size === 1 ? [...keys][0]! : '*'
+}
+
+/** The search with `value` as its only type or format, or without one. */
+export function withKind(written: string, kind: 'type' | 'format', value: string): string {
+  const { text, clauses } = parseBangs(written)
+  const kept = [...clauses.filter((clause) => clause.kind !== kind), ...(value ? [{ kind, value }] : [])]
+  return [text, ...kept.map((clause) => `!${bangOf(clause.kind).names[0]} ${clause.value}`)].filter(Boolean).join(' ')
+}
+
+/** A clause as a chip shows it: the name of its one type or format, else its own words. */
+export function clauseText({ kind, value }: Clause): string {
+  if (kind !== 'type' && kind !== 'format') return value
+  const [key, more] = namedKeys(kind, value)
+  if (!key || more) return value
+  return kind === 'format' ? workFormatLabel(key as WorkFormat) : window.prksDocTypeMeta?.(key).label ?? value
 }
 
 export function bangOf(kind: BangKind): Bang {
@@ -147,14 +171,21 @@ const TYPES: Readonly<Record<string, readonly string[]>> = {
   phdthesis: ['phdthesis', 'phd thesis', 'thesis', 'dissertation'], techreport: ['techreport', 'technical report', 'report'],
   unpublished: ['unpublished'], misc: ['misc'], online: ['online'], audio: ['audio', 'recording'], interview: ['interview'],
   archival: ['archival', 'archive document', 'archive'],
-  video: ['video'], sound: ['sound', 'recording', 'audio'], pictures: ['pictures', 'picture', 'photos', 'scan'],
+  film: ['film', 'movie'], lecture: ['lecture', 'talk'],
 }
+const FORMATS: Readonly<Record<WorkFormat, readonly string[]>> = {
+  pdf: ['pdf'], video: ['video'], sound: ['sound', 'audio', 'recording'], pictures: ['pictures', 'picture', 'photos', 'scan'],
+  ebook: ['ebook', 'e book', 'epub'], text: ['text', 'text file', 'markdown'], paper: ['paper', 'on paper'],
+  none: ['none', 'no file', 'without a file'],
+}
+const NAMES = { status: STATUSES, type: TYPES, format: FORMATS }
+type NamedKind = keyof typeof NAMES
 
-/** The statuses or types that `value` names, as the server reads it. */
-export function namedKeys(kind: 'status' | 'type', value: string): string[] {
+/** The statuses, types or formats that `value` names, as the server reads it. */
+export function namedKeys(kind: NamedKind, value: string): string[] {
   const wanted = value.trim().replace(/^"+|"+$/gu, '').toLowerCase().replace(/’/gu, "'").split(/[\s_-]+/u).join(' ')
   if (!wanted) return []
-  const names = Object.entries(kind === 'status' ? STATUSES : TYPES)
+  const names = Object.entries<readonly string[]>(NAMES[kind])
   const whole = names.filter(([, all]) => all.includes(wanted))
   return (whole.length ? whole : names.filter(([, all]) => all.some((name) => name.startsWith(wanted)))).map(([key]) => key)
 }
@@ -171,7 +202,10 @@ export function bangHints(written: string, typing = false): string[] {
   for (const { kind, value } of parseBangs(written).clauses) {
     if (kind === 'year' && !isYearSpan(value)) hints.push(t('search.bang.hint.year', { value }))
     if (kind === 'status' && !namedKeys(kind, value).length) hints.push(t('search.bang.hint.status', { value }))
-    if (kind === 'type' && !namedKeys(kind, value).length) hints.push(t('search.bang.hint.type', { value }))
+    if (kind === 'type' && !namedKeys(kind, value).length) {
+      hints.push(t(namedKeys('format', value).length ? 'search.bang.hint.typeIsFormat' : 'search.bang.hint.type', { value }))
+    }
+    if (kind === 'format' && !namedKeys(kind, value).length) hints.push(t('search.bang.hint.format', { value }))
   }
   return [...new Set(hints)]
 }

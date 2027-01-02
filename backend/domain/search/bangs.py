@@ -32,8 +32,9 @@ NAMES = {
     "pdf": "pdf",
     "s": "status", "status": "status",
     "type": "type",
+    "format": "format",
 }
-SINGLE = frozenset({"year", "status", "type"})
+SINGLE = frozenset({"year", "status", "type", "format"})
 # Each clause is a query of its own.
 MAX_CLAUSES = 12
 
@@ -106,7 +107,7 @@ def _stored_span(year: str, published_date: str) -> Optional[tuple[int, int]]:
     return only, only
 
 
-# -- names of a status or a type --------------------------------------------------------
+# -- names of a status, a type or a format --------------------------------------------------------
 
 STATUS_NAMES = {name: (name,) for name in WORK_STATUSES}
 TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
@@ -118,12 +119,19 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
     "archival": ("archival", "archive document", "archive"),
-    # Not entry types: a Work whose file is a video, pictures, a recording, an e-book or a text.
+    "film": ("film", "movie"),
+    "lecture": ("lecture", "talk"),
+}
+#: What a Work is made of; each Work has one. ``frontend-app/src/domain/work-format.ts`` says the same of a row.
+FORMAT_NAMES = {
+    "pdf": ("pdf",),
     "video": ("video",),
+    "sound": ("sound", "audio", "recording"),
     "pictures": ("pictures", "picture", "photos", "scan"),
     "ebook": ("ebook", "e book", "epub"),
     "text": ("text", "text file", "markdown"),
-    "sound": ("sound", "recording", "audio"),
+    "paper": ("paper", "on paper"),
+    "none": ("none", "no file", "without a file"),
 }
 
 
@@ -210,15 +218,28 @@ _TYPE_SQL: LiteralString = """
 SELECT w.id AS work_id
 FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
+WHERE w.library_id = %(library_id)s AND coalesce(nullif(m.doc_type, ''), 'misc') = ANY(%(names)s::text[])
+"""
+_FORMAT_SQL: LiteralString = """
+SELECT w.id AS work_id
+FROM prks.works w
+JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 LEFT JOIN prks.assets a ON a.library_id = m.library_id AND a.id = m.primary_asset_id
 WHERE w.library_id = %(library_id)s
-  AND (coalesce(nullif(m.doc_type, ''), 'misc') = ANY(%(names)s::text[])
-       OR (a.kind IN ('external_stream', 'video_file') AND 'video' = ANY(%(names)s::text[]))
-       OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[]))
-       OR (a.kind = 'book_file' AND 'ebook' = ANY(%(names)s::text[]))
-       OR (a.kind = 'text_file' AND 'text' = ANY(%(names)s::text[]))
-       OR (a.kind = 'picture_file' AND 'pictures' = ANY(%(names)s::text[])))
+  AND CASE a.kind
+        WHEN 'managed_file' THEN 'pdf'
+        WHEN 'external_stream' THEN 'video'
+        WHEN 'video_file' THEN 'video'
+        WHEN 'media_file' THEN 'sound'
+        WHEN 'picture_file' THEN 'pictures'
+        WHEN 'book_file' THEN 'ebook'
+        WHEN 'text_file' THEN 'text'
+        ELSE CASE w.copy_kind WHEN 'paper' THEN 'paper' ELSE 'none' END
+      END = ANY(%(names)s::text[])
 """
+_BY_NAME: dict[str, tuple[dict[str, tuple[str, ...]], LiteralString]] = {
+    "status": (STATUS_NAMES, _STATUS_SQL), "type": (TYPE_NAMES, _TYPE_SQL), "format": (FORMAT_NAMES, _FORMAT_SQL),
+}
 _BY_TEXT: dict[str, LiteralString] = {"author": _AUTHOR_SQL, "journal": _JOURNAL_SQL, "tag": _TAG_SQL, "notes": _NOTES_SQL}
 
 
@@ -247,9 +268,9 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
         from backend.domain.annotations import highlights
 
         return highlights.work_ids_with(scope, clause.value)
-    if clause.kind in ("status", "type"):
-        names = named(STATUS_NAMES if clause.kind == "status" else TYPE_NAMES, clause.value)
-        rows = scope.execute(_STATUS_SQL if clause.kind == "status" else _TYPE_SQL, {"names": names})
+    if clause.kind in _BY_NAME:
+        names, sql = _BY_NAME[clause.kind]
+        rows = scope.execute(sql, {"names": named(names, clause.value)})
     else:
         query = queries.parse_query(clause.value)
         rows = scope.execute(_BY_TEXT[clause.kind], {"words": query.words, "phrases": query.phrases})

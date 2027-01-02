@@ -42,12 +42,12 @@ class VideoFileTests(ServerApiTestCase):
     def test_a_video_is_a_source_of_its_own_kind(self) -> None:
         shown = self.shown()
         self.assertEqual((shown["source_kind"], shown["file_path"], shown["provider"], shown["doc_type"]),
-                         ("video_file", "", None, "misc"))
+                         ("video_file", "", None, "film"))
         self.assertEqual((shown["recording"]["format"], shown["recording"]["content_type"]), ("mp4", "video/mp4"))
         (stored,) = self.sql("SELECT kind, media_format, storage_locator FROM prks.assets")
         self.assertEqual((stored["kind"], stored["media_format"]), ("video_file", "mp4"))
         self.assertRegex(stored["storage_locator"], r"\.mp4$")
-        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!type%20video"))], ["Lecture"])
+        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!format%20video"))], ["Lecture"])
 
     def test_the_player_gets_any_part_of_the_file_under_its_type(self) -> None:
         url = self.shown()["recording"]["url"]
@@ -64,7 +64,7 @@ class VideoFileTests(ServerApiTestCase):
 
     def test_the_queue_plays_a_video(self) -> None:
         item = self.upload_pdf(b"\x1a\x45\xdf\xa3" + b"\0" * 60, "two.mkv", "video/x-matroska")
-        self.assertEqual((item["media_format"], item["pdf"], item["draft"]["doc_type"]), ("mkv", None, "misc"))
+        self.assertEqual((item["media_format"], item["pdf"], item["draft"]["doc_type"]), ("mkv", None, "film"))
         played = self.get(f"/api/processing-items/{item['id']}/sound", headers=[("Range", "bytes=0-3")])
         self.assertEqual((played.status, played.raw, played.header("Content-Type")), (206, b"\x1a\x45\xdf\xa3", ["video/x-matroska"]))
 

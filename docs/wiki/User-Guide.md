@@ -75,7 +75,7 @@ In **Recent**, a clock marks the local date and time you last opened each file. 
 
 In **Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
 
-**File Types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recent and Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
+**File Types** sorts your files in two ways. **What it is made of** counts PDFs, videos, sound files, pictures, e-books, texts, and entries without a file. **What kind of publication it is** counts books, articles, films, lectures and the other document types. Select a card or a row to see those files. **Refine in Search** opens the same files in Search, where you can add words and save the search as a Saved View. The cover of each card names its format, with the size of a PDF or the length of a recording. In those results, Recent and Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
 
 On a Folder detail page at a normal desktop width, a persistent **hierarchy tree** sits beside the current Folder’s contents so you can jump elsewhere in the library without leaving the page. On a narrow pane, tile, or small viewport, that tree yields to a compact **folder navigation** band (Library path crumbs, nearby Folders, and **Browse hierarchy**). Choosing a Folder uses the same Folder routes as the Folder library (including the current workspace tab or split pane).
 
@@ -147,9 +147,10 @@ Type `!` to search in one place only. A list opens; choose with the arrow keys a
 | `!h` `!highlights` | Highlights and their comments | `!h explanatory gap` |
 | `!pdf` | Text of the PDF | `!pdf "what it is like"` |
 | `!s` `!status` | Progress | `!s planned` |
-| `!type` | Document type, or `video` | `!type book` |
+| `!format` | What the file is made of: `pdf`, `video`, `sound`, `pictures`, `ebook`, `text`, `paper` or `none` | `!format video` |
+| `!type` | Document type | `!type book` |
 
-Text before the first limit is a normal search: `consciousness !a dennett !y 1991`. A file must match every limit. Two years, two statuses or two types are alternatives: `!s planned !s paused` finds both.
+Text before the first limit is a normal search: `consciousness !a dennett !y 1991`. A file must match every limit. Two years, two statuses, two formats or two types are alternatives: `!s planned !s paused` finds both.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
@@ -238,7 +239,7 @@ PRKS takes sound files as sources: MP3, M4A, Ogg, FLAC and WAV. Drop one on **Ne
 
 ## Video files
 
-PRKS takes your own videos as sources: MP4, WebM, MOV and MKV. Drop one on **New File**, on a folder or on **Files for Processing**. PRKS keeps the file as it is and does not convert it. An MP4 with H.264 plays in every browser. Some browsers, such as Safari, do not play a MOV or MKV, and PRKS warns you when you add one. For AVI, WMV and other formats, make an MP4 first, for example with the free program [HandBrake](https://handbrake.fr).
+PRKS takes your own videos as sources: MP4, WebM, MOV and MKV. A new one has the document type **Film**. Choose **Lecture**, **Interview** or another type in **Edit metadata**; the citation follows. This works for a video of a site too, which starts as **Online**. Drop one on **New File**, on a folder or on **Files for Processing**. PRKS keeps the file as it is and does not convert it. An MP4 with H.264 plays in every browser. Some browsers, such as Safari, do not play a MOV or MKV, and PRKS warns you when you add one. For AVI, WMV and other formats, make an MP4 first, for example with the free program [HandBrake](https://handbrake.fr).
 
 The page of a video remembers where you stopped. Space plays and pauses, the arrow keys go 5 seconds, F shows the video on the full screen, and C turns the subtitles on or off. These keys work when the video or one of its controls has the focus. **Insert time** puts a link to the moment into the notes. **Insert picture** puts the picture that you see there too, with its time. **Use as cover** makes that picture the cover on the cards; before that, the cover is a picture from the first seconds.
 

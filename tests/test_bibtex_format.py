@@ -86,6 +86,18 @@ class ArchiveDocumentTests(unittest.TestCase):
         self.assertEqual(field_lines(format_bibtex(work, credits, {"archive": False}, video=False), "howpublished"), [])
 
 
+class FilmAndLectureTests(unittest.TestCase):
+    def test_a_film_or_lecture_comes_back_as_its_own_type(self) -> None:
+        for doc_type in ("film", "lecture"):
+            with self.subTest(doc_type=doc_type):
+                text = format_bibtex({"title": "On the ships", "year": "1961", "doc_type": doc_type}, [], {}, video=True)
+                assert_one_bibtex_entry(self, text)
+                self.assertTrue(text.startswith("@misc{"))
+                self.assertEqual(field_lines(text, "type"), [f"  type = {{{doc_type.capitalize()}}},"])
+                (entry,) = parse_bibtex(text).entries
+                self.assertEqual(entry.fields["doc_type"], doc_type)
+
+
 class DoiTests(EntryTestCase):
     def test_a_valid_doi_is_written_unchanged(self) -> None:
         for stored, doi in (

@@ -5,6 +5,7 @@ import { requestFailureText } from '../../api/failure-text'
 import { isAbortError, PrksApiError } from '../../api/http'
 import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
+import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -284,11 +285,6 @@ const canEdit = computed(() => !readOnly.value)
 const paused = computed(() => busy.value || !connected.value)
 const locked = computed(() => paused.value || !!unsure.value)
 
-/** The copy for offline use still has the pages from before the change. */
-function dropOlderCopy(): void {
-  window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
-}
-
 async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
   if (paused.value) return false
   busy.value = true
@@ -301,16 +297,15 @@ async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unkno
   others.delete(props.workId)
   try {
     putPages(props.workId, await run())
-    dropOlderCopy()
+    managedPdfChanged(props.workId)
     coverChanged(props.workId)
-    window.prksMarkWorksBrowseChanged?.()
     return true
   } catch (error) {
     if (error instanceof PagesChanged) {
       if (error.now.length) putPages(props.workId, error.now)
       failure.value = () => t('pictures.changed')
     } else if (error instanceof PagesNotRead) {
-      dropOlderCopy()
+      managedPdfChanged(props.workId)
       unread.value = true
       failure.value = () => t('pictures.notRead')
     } else if (error instanceof PagesUnsure) {
