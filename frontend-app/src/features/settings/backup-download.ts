@@ -84,28 +84,28 @@ async function readProgress(
   }
 }
 
-async function run(signal: AbortSignal): Promise<LiveText> {
+async function run(signal: AbortSignal, withoutRecordings: boolean): Promise<LiveText> {
   const start = window.prksStartBackupProgress
   if (typeof start !== 'function') return () => t('settings.backup.unavailable')
   // Only an owner may back up; nobody else is asked for a passkey that cannot grant it.
   if (await stepUpRequest(() => getLibraryRole(signal)) !== 'owner') return () => t('settings.backup.ownerOnly')
   await steppedUp(STEP_UP_AT_CLICK_SECONDS, signal)
   showProgress({ phase: 'snapshot', percent: 1 })
-  const last = await readProgress(await start(signal), signal)
+  const last = await readProgress(await start(signal, withoutRecordings), signal)
   if (!last || last.phase === 'cancelled') return () => t('settings.backup.phase.cancelled')
   if (last.phase === 'failed') return () => last.error || t('settings.backup.phase.failed')
   const extra = Array.isArray(last.warnings) && last.warnings.length ? ` ${last.warnings.join(' ')}` : ''
   return () => t('settings.backup.phase.ready') + extra
 }
 
-export async function startBackupDownload(): Promise<void> {
+export async function startBackupDownload(withoutRecordings = false): Promise<void> {
   if (abort) return
   const current = new AbortController()
   abort = current
   backupDownload.busy = true
   backupDownload.status = NO_TEXT
   try {
-    backupDownload.status = await run(current.signal)
+    backupDownload.status = await run(current.signal, withoutRecordings)
   } catch (error) {
     const cancelled = current.signal.aborted
     const message = error instanceof Error ? error.message : ''

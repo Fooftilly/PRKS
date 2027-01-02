@@ -13,10 +13,11 @@
  * answer (read-after-write).
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { newRequestId } from '../../api/request-id'
 import type { Look } from '../looks/looks'
 import {
+  uploadWasRefused,
   deleteProcessingItem,
   getProcessingItem,
   importProcessingItem,
@@ -34,11 +35,13 @@ import {
   type ProcessingItemPage,
   type ProcessingItemUploaded,
 } from '../../api/processing-items'
-import { noteFinalPrksTransportFailure } from '../../api/http'
+import { LARGE_FILE_BYTES } from '../../api/file-uploads'
+import { isAbortError, noteFinalPrksTransportFailure } from '../../api/http'
 import type { AlikeWork } from '../../api/works-alike'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal as fileRefusal } from '../add-source/refusal'
 import { rememberAlike } from '../alike/added'
+import { showMessage } from '../undo/undo'
 
 /** The client calls the queue makes; tests pass fakes. */
 export interface ProcessingQueueApi {
@@ -90,6 +93,8 @@ export interface ProcessingDeparture {
 /** One upload's outcome, in the order the files were given. */
 export interface ProcessingUploadNote {
   batch: number
+  /** The key that the file goes up under. */
+  key: string
   filename: string
   /** 'sending' while the bytes go up; an item is shown only once it is 'done'. */
   state: 'sending' | 'done' | 'failed'
@@ -174,6 +179,9 @@ export function titleFromFilename(filename: string): string {
   return stem.trim()
 }
 
+/** Counts the uploads that ended after their page was closed: a page that is open now reads the queue again. */
+export const arrived = ref(0)
+
 export class ProcessingQueue {
   readonly state: ProcessingQueueState
   /** Writes sent and not answered; a read waits for them. */
@@ -185,6 +193,10 @@ export class ProcessingQueue {
   private factWait = 0
   private readonly factAsks = new Map<string, number>()
   private closed = false
+  /** Items that left the queue while this page is open. */
+  private readonly gone = new Set<string>()
+  /** Every item that a page of the queue listed. */
+  private readonly listed = new Set<string>()
   private readonly alike = new Map<string, readonly AlikeWork[]>()
 
   constructor(
@@ -223,6 +235,7 @@ export class ProcessingQueue {
   }
 
   private drop(id: string): void {
+    this.gone.add(id)
     const next = this.after(id)
     for (const one of this.state.departures) if (one.before === id) one.before = next
     this.state.items = this.state.items.filter((one) => one.id !== id)
@@ -240,6 +253,23 @@ export class ProcessingQueue {
     const at = this.state.items.findIndex((one) => one.id === item.id)
     if (at === -1) this.state.items = [...this.state.items, item]
     else this.state.items.splice(at, 1, item)
+  }
+
+  /** An upload's answer. The queue can have shown, changed or imported its item before it came. */
+  private async receive(item: ProcessingItem): Promise<void> {
+    const shown = (id: string) => this.state.items.find((one) => one.id === id)
+    let now = item
+    // Listed once and not any more: another tab took it, or it stands on a later page.
+    if (this.listed.has(item.id) && !this.gone.has(item.id) && !shown(item.id)) {
+      try {
+        now = await this.api.item(item.id)
+      } catch (error) {
+        noteFinalPrksTransportFailure(error)
+        return
+      }
+    }
+    const painted = shown(now.id)
+    if (!this.gone.has(now.id) && !(painted && painted.revision >= now.revision)) this.place(now)
   }
 
   private depart(departure: ProcessingDeparture): void {
@@ -327,16 +357,16 @@ export class ProcessingQueue {
 
   /**
    * A page read after every pending write has answered, and taken again when
-   * a write starts or ends while it is in flight, so a read never paints over
+   * a write starts or ends, or an upload of a closed page arrives, while it is in flight, so a read never paints over
    * a newer save, import, removal or upload. Null when writes kept overtaking
-   * it: what is painted already holds their answers.
+   * it: what is painted already holds the answers of this page's own writes.
    */
   private async freshPage(cursor: string | null): Promise<ProcessingItemPage | null> {
     for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
       await this.settled()
-      const epoch = this.epoch
+      const epoch = this.epoch + arrived.value
       const page = await this.api.list({ cursor })
-      if (epoch === this.epoch) return page
+      if (epoch === this.epoch + arrived.value) return page
     }
     return null
   }
@@ -346,9 +376,17 @@ export class ProcessingQueue {
     if (this.state.loading) return
     if (more && !this.state.nextCursor) return
     this.state.loading = true
+    const before = arrived.value
+    let again = more
+    let overtaken = false
     try {
       const page = await this.freshPage(more ? this.state.nextCursor : null)
-      if (!page) return
+      if (!page) {
+        again = true
+        overtaken = !this.state.loaded
+        return
+      }
+      for (const one of page.items) this.listed.add(one.id)
       if (more) {
         const known = new Set(this.state.items.map((one) => one.id))
         this.state.items = [...this.state.items, ...page.items.filter((one) => !known.has(one.id))]
@@ -375,6 +413,9 @@ export class ProcessingQueue {
       this.state.loadError = errorText(error, LOAD_FAILURE)
     } finally {
       this.state.loading = false
+      // A next page does not list what arrived, and nothing that is painted does when uploads kept overtaking the read.
+      // Without a first read nobody sees what was in the queue before.
+      if (!this.closed && (overtaken || (again && before !== arrived.value))) void this.load()
     }
   }
 
@@ -391,7 +432,8 @@ export class ProcessingQueue {
     const batch = ++this.state.uploadBatch
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      this.state.uploads.push({ batch, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
+      const key = newRequestId()
+      this.state.uploads.push({ batch, key, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
@@ -403,10 +445,14 @@ export class ProcessingQueue {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const uploaded = await this.write(() => this.api.upload(asKnown(file, known), newRequestId(), (sent, total) => {
+        const send = () => this.api.upload(asKnown(file, known), key, (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
-        }, folderId))
-        this.place(uploaded.item)
+        }, folderId)
+        // A large file takes long, and the queue can be read meanwhile.
+        const uploaded = await (file.size > LARGE_FILE_BYTES ? send() : this.write(send))
+        this.epoch += 1
+        if (this.closed) arrived.value += 1
+        await this.receive(uploaded.item)
         const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
         const dup = uploaded.duplicates
@@ -420,8 +466,15 @@ export class ProcessingQueue {
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
+        if (isAbortError(error)) {
+          this.state.uploads = this.state.uploads.filter((one) => one !== own)
+          continue
+        }
         noteFinalPrksTransportFailure(error)
-        Object.assign(note(), { state: 'failed', message: errorText(error, UPLOAD_FAILURE) })
+        const reason = errorText(error, UPLOAD_FAILURE)
+        Object.assign(note(), { state: 'failed', message: reason })
+        // Nothing shows this row any more.
+        if (this.closed) showMessage(uploadWasRefused(error) ? t('addSource.large.notAdded', { file: file.name, reason: reason() }) : t('addSource.large.unknown', { file: file.name }))
       } finally {
         this.state.uploading -= 1
       }

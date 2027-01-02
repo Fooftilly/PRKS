@@ -87,9 +87,9 @@ class PdfBodyRefused(Exception):
         self.reason = reason
 
 
-def check_pdf_length(content_length: int, max_bytes: int) -> None:
+def check_pdf_length(content_length: int, max_bytes: int, media_format: Optional[str] = None) -> None:
     """Refuse a declared size before any byte is read."""
-    if content_length < len(PDF_MAGIC):
+    if content_length < (1 if media_format in media_files.OTHERS else len(PDF_MAGIC)):
         raise PdfBodyRefused("not_a_pdf" if content_length >= 0 else "incomplete")
     if content_length > max_bytes:
         raise PdfBodyRefused("too_large")
@@ -103,7 +103,7 @@ def pdf_body_writer(body: PdfBody, content_length: int, max_bytes: int, *,
     ``max_bytes`` at once, and while writing a body that does not start with
     ``%PDF-``, or as a file of ``media_format`` starts, or that ends early.
     """
-    check_pdf_length(content_length, max_bytes)
+    check_pdf_length(content_length, max_bytes, media_format)
     head_bytes = len(PDF_MAGIC) if media_format is None else media_files.HEAD_BYTES
     starts_well: Callable[[bytes], bool] = (
         PDF_MAGIC.__eq__ if media_format is None else lambda head: media_files.holds(media_format, head))

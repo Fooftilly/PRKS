@@ -2285,6 +2285,9 @@
                      * repopulates. Do not invent a partial snapshot. */
                     return true;
                 }
+                /* The set of another main file can hold the same id. */
+                const target = op && op.payload && op.payload.asset_id;
+                if (target && snap.file_path && String(snap.file_path).split('/')[3] !== target) return true;
                 /* Shared ordering rule (#1425, #1074): an ACK older than what the
                  * snapshot holds for this annotation (its row or its tombstone)
                  * would undo another device's newer edit. An id the snapshot does

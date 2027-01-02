@@ -20,7 +20,7 @@ document is ``source_changed``, so a quote never lands on a document it was
 not selected from. The pages are read before the transaction, so the create
 compares what that read saw with the locked Asset (:class:`SourceMoved`).
 An edit and a delete hold the Passage row; the delete then holds the
-Arguments that quote it (``arguments.release_passage``).
+Arguments that quote it (``arguments.release_passages``).
 
 **Revisions.** ``revision`` starts at 0 and advances by one on every change
 of ``title``. An edit names the revision its form opened on; any other is
@@ -122,6 +122,13 @@ RETURNING asset_id
 """
 _DELETE_SQL: LiteralString = (
     "DELETE FROM prks.passages WHERE library_id = %(library_id)s AND id = %(passage_id)s"
+)
+_LOCK_ASSET_SQL: LiteralString = """
+SELECT id FROM prks.passages WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+ORDER BY id COLLATE "C" FOR UPDATE
+"""
+_DELETE_MANY_SQL: LiteralString = (
+    "DELETE FROM prks.passages WHERE library_id = %(library_id)s AND id = ANY(%(passage_ids)s)"
 )
 
 
@@ -279,8 +286,16 @@ def set_title(scope: LibraryScope, passage_id: str, title: str) -> None:
 
 def remove(scope: LibraryScope, passage_id: str) -> None:
     """Delete the Passage held ``FOR UPDATE``; a citation that quotes it keeps its Work and its pages."""
-    arguments.release_passage(scope, passage_id)
+    arguments.release_passages(scope, [passage_id])
     scope.execute(_DELETE_SQL, {"passage_id": passage_id})
+
+
+def remove_of_asset(scope: LibraryScope, asset_id: str) -> None:
+    """Delete every Passage of a file that is being deleted, as :func:`remove` does."""
+    ids = [str(row["id"]) for row in scope.execute(_LOCK_ASSET_SQL, {"asset_id": asset_id})]
+    if ids:
+        arguments.release_passages(scope, ids)
+        scope.execute(_DELETE_MANY_SQL, {"passage_ids": ids})
 
 
 def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dict[str, Any]) -> dict[str, Any]:

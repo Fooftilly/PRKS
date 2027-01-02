@@ -3,7 +3,7 @@
  * HTML helpers and viewer modules stay with the classic runtime.
  */
 import { t } from '../../i18n'
-export type WorkDetailKind = 'pdf' | 'video' | 'audio' | 'pictures' | 'empty'
+export type WorkDetailKind = 'pdf' | 'video' | 'video_file' | 'audio' | 'pictures' | 'empty'
 
 export interface WorkDetailDescription {
   readonly workId: string
@@ -45,7 +45,7 @@ export function describeWorkDetail(
   rolesForRel?: Record<string, unknown> | null,
 ): WorkDetailDescription {
   const hasFile = !!work.file_path
-  const kind: WorkDetailKind = inferredKind === 'pdf' || inferredKind === 'video' || (inferredKind === 'audio' && work.recording) ||
+  const kind: WorkDetailKind = inferredKind === 'pdf' || inferredKind === 'video' || ((inferredKind === 'audio' || inferredKind === 'video_file') && work.recording) ||
     (inferredKind === 'pictures' && Array.isArray(work.pictures) && work.pictures.length) ? inferredKind as WorkDetailKind : 'empty'
   const pdfViewerActive = inferredKind === 'pdf' && hasFile
   const folderTitle = work.folder_title ? String(work.folder_title) : nestedFolderField(work, 'title')

@@ -9,6 +9,7 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands, marked_text, materialize
+from backend.domain.annotations.store import Document
 from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command, library_query
@@ -119,7 +120,7 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
                     "prks.time_marks", "prks.transcripts", "prks.picture_regions", "prks.picture_texts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
-                    "prks.picture_pages": ("updated_at",),
+                    "prks.works": ("files_changed_at",), "prks.picture_pages": ("updated_at",),
                     "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
@@ -191,6 +192,15 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         after = self.sql(query)[0]
         self.assertEqual(after["revision"], before["revision"] + 1)
         self.assertGreater(after["updated_at"], before["updated_at"])
+
+    def test_a_list_of_files_that_comes_back_is_newer_than_what_a_page_still_shows(self) -> None:
+        work = self.populate()["first"]
+        archive = self.backup()
+        query = "UPDATE prks.works SET files_changed_at = clock_timestamp() WHERE id = %s RETURNING files_changed_at"
+        shown = self.sql(query, (work,))[0]["files_changed_at"]
+        work_commands.delete(self.db, self.ctx, work)
+        self.bring(archive.path, ("work", work))
+        self.assertGreater(self.sql("SELECT files_changed_at FROM prks.works WHERE id = %s", (work,))[0]["files_changed_at"], shown)
 
     def test_a_map_that_comes_back_has_the_links_that_its_place_got_meanwhile(self) -> None:
         self.populate()
@@ -382,12 +392,12 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
             assert now is not None
             annotation_commands.save(self.db, self.ctx, work, json.dumps([{**HIGHLIGHT, "comment": comment}]),
                                      base_set_revision=now["canonical_annotation_set_revision"])
-            return self.sql("SELECT canonical_annotation_set_revision AS revision, content_sha256 AS sha256 "
+            return self.sql("SELECT id, canonical_annotation_set_revision AS revision, content_sha256 AS sha256 "
                             "FROM prks.assets WHERE work_id = %s", (work,))[0]
 
         def claim(drawn: dict[str, Any]) -> Any:
             return library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: materialize.check_claim(
-                scope, work, drawn["revision"], drawn["sha256"]))
+                scope, work, drawn["revision"], Document(drawn["id"], drawn["sha256"])))
 
         archive = self.backup()
         drawn = edit("Before the deletion")

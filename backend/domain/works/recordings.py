@@ -1,7 +1,8 @@
-"""What PRKS keeps of a recording: its length, the shape of its sound and its marks (#2370).
+"""What PRKS keeps of a recording, a sound file or a video: its length, the shape of its sound, its cover and its marks.
 
 The browser that adds a file measures it, because it can decode every format
-that it plays; the server decodes no sound. A mark is a named moment of one
+that it plays; the server decodes no sound and no video. The cover of a video is
+a picture of it that a browser saved as a pasted picture. A mark is a named moment of one
 Asset. A client writes a mark whole and names the revision that it changed, so
 a repeated request changes nothing and an edit never replaces another person's.
 """
@@ -17,7 +18,7 @@ from backend.domain.entity_ids import is_distributed
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects import media_files
+from backend.domain.objects import media_files, pasted_pictures
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.works import revisions
 
@@ -33,6 +34,18 @@ _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 _KNOWN_SQL: LiteralString = """
 SELECT duration_ms, (extract(epoch FROM changed_at) * 1000000)::bigint AS changed FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
+_COVER_SQL: LiteralString = """
+SELECT thumb_url FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
+_SAVED_PICTURE_SQL: LiteralString = """
+SELECT 1 FROM prks.remote_images WHERE library_id = %(library_id)s AND source_url = %(url)s FOR UPDATE
+"""
+_SET_COVER_SQL: LiteralString = """
+UPDATE prks.assets SET thumb_url = %(url)s, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'video_file' AND thumb_url IS DISTINCT FROM %(url)s
+  AND (%(chosen)s OR thumb_url IS NULL)
+RETURNING id
+"""
 _TRANSCRIPTS_SQL: LiteralString = """
 SELECT id, name, revision FROM prks.transcripts
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
@@ -40,6 +53,10 @@ ORDER BY created_at, id COLLATE "C"
 """
 _BARS_SQL: LiteralString = """
 SELECT bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_LEFT_OUT_SQL: LiteralString = """
+SELECT 1 FROM prks.left_out_objects l JOIN prks.assets a ON a.library_id = l.library_id AND a.storage_locator = l.name
+WHERE l.library_id = %(library_id)s AND a.id = %(asset_id)s
 """
 _MARKS_SQL: LiteralString = """
 SELECT id, at_ms, name, revision FROM prks.time_marks
@@ -50,7 +67,7 @@ ORDER BY at_ms, id COLLATE "C"
 _LOCK_WORK_SQL: LiteralString = """
 SELECT w.id AS work_id FROM prks.works w
 JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
-WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'media_file'
+WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('media_file', 'video_file')
 FOR NO KEY UPDATE OF w
 """
 _MEASURE_SQL: LiteralString = """
@@ -90,7 +107,7 @@ class Invalid(ValueError):
 
 
 class NoSuchRecording(LookupError):
-    """The Library has no such sound file."""
+    """The Library has no such sound file or video."""
 
 
 class TooManyMarks(Exception):
@@ -107,17 +124,23 @@ class MarkChanged(Exception):
 
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     """The recording of a Work's core row (``projection.work_core``), with its marks; None for another file."""
-    media_format = core["media_format"]
-    if core["source_kind"] != "audio":
+    if core["source_kind"] not in ("audio", "video_file"):
         return None
-    bars = _bars(scope, core["primary_asset_id"])
+    return measures(scope, {**core, "id": core["primary_asset_id"]})
+
+
+def measures(scope: LibraryScope, asset: Mapping[str, Any]) -> dict[str, Any]:
+    """The recording of the row of a sound file or video."""
+    asset_id, media_format = asset["id"], asset["media_format"]
+    bars = _bars(scope, asset_id)
     return {
-        "url": asset_content_url(core["primary_asset_id"], core["content_sha256"]),
+        "url": asset_content_url(asset_id, asset["content_sha256"]),
         "format": media_format,
         "content_type": media_files.CONTENT_TYPES[media_format],
-        "byte_size": int(core["byte_size"]),
+        "byte_size": int(asset["byte_size"]),
+        "left_out": scope.execute(_LEFT_OUT_SQL, {"asset_id": asset_id}).fetchone() is not None,
         "bars": None if bars is None else list(bars),
-        **state(scope, core["primary_asset_id"]),
+        **state(scope, asset_id),
     }
 
 
@@ -133,7 +156,7 @@ def _whole(value: Any, name: str, least: int, most: int) -> int:
 
 
 def hold(scope: LibraryScope, asset_id: str) -> str:
-    """Lock the Work of a sound file for a change of what belongs to the file; its id."""
+    """Lock the Work of a sound file or video for a change of what belongs to the file; its id."""
     row = scope.execute(_LOCK_WORK_SQL, {"asset_id": asset_id}).fetchone()
     if row is None:
         raise NoSuchRecording
@@ -145,9 +168,11 @@ def state(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
     puts one mark or transcript of an older answer into it."""
     asset = {"asset_id": asset_id}
     known = scope.execute(_KNOWN_SQL, asset).fetchone()
+    cover = scope.execute(_COVER_SQL, asset).fetchone()
     return {
         "changed": known["changed"] if known else 0,
         "duration_ms": known["duration_ms"] if known else None,
+        "cover": cover["thumb_url"] if cover else None,
         "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
         "transcripts": [dict(row) for row in scope.execute(_TRANSCRIPTS_SQL, asset)],
     }
@@ -173,6 +198,28 @@ def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, 
         if now["duration_ms"] == length and (shape is None or _bars(scope, asset_id) == shape):
             return now
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
+        return changed(scope, work_id, asset_id)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+
+
+def set_cover(db: Database, ctx: RequestContext, asset_id: str, picture_id: Any, chosen: Any) -> dict[str, Any]:
+    """Make a saved pasted picture the cover of a video; its :func:`state`.
+
+    Without ``chosen`` it is the picture that a browser took by itself, and an earlier cover stays."""
+    if not isinstance(picture_id, str) or not pasted_pictures.ID.fullmatch(picture_id):
+        raise Invalid("The id of a picture is 32 hexadecimal digits.")
+    if not isinstance(chosen, bool):
+        raise Invalid("chosen must be true or false.")
+    values = {"asset_id": asset_id, "url": pasted_pictures.URL_PREFIX + picture_id, "chosen": chosen}
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        work_id = hold(scope, asset_id)
+        if scope.execute(_SAVED_PICTURE_SQL, values).fetchone() is None:
+            raise Invalid("The Library has no such picture.")
+        if scope.execute(_SET_COVER_SQL, values).fetchone() is None:
+            return state(scope, asset_id)
+        pasted_pictures.keep_named(scope, values["url"])
         return changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)

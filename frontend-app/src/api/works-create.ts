@@ -7,8 +7,10 @@
  * online-only. What a refusal means for the form stays with the New File
  * submit coordinator.
  */
+import { stopLarge } from '../features/add-source/large-uploads'
+import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import { SourcePdf, type SavedFrom } from './sources'
-import { PrksApiError, noteFinalPrksTransportFailure } from './http'
+import { PrksApiError, isAbortError, noteFinalPrksTransportFailure } from './http'
 import {
   dropUntouchedItem,
   fillProcessingItem,
@@ -73,6 +75,8 @@ export interface PdfEarlyUpload {
   item: Promise<string | null>
   /** Create relies on the upload: from then on only the queue may remove it. */
   used: boolean
+  /** Somebody stopped it. */
+  stopped: boolean
 }
 
 interface UploadRecord {
@@ -185,9 +189,14 @@ async function ours(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
 }
 
 /** Send the PDF before Create, under the key Create will use. Resolves to the queue item's id. */
-export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string | null> {
-  const item = uploadProcessingItem(file, keys.current()).then(({ item: sent }) => sent.id, () => null)
-  keys.setEarly({ item, used: false })
+export function startPdfUpload(file: File, keys: PdfUploadKeys, refused: (error: unknown) => void = () => {}): Promise<string | null> {
+  const item = uploadProcessingItem(file, keys.current()).then(({ item: sent }) => sent.id, (error: unknown) => {
+    refused(error)
+    if (isAbortError(error)) early.stopped = true
+    return null
+  })
+  const early: PdfEarlyUpload = { item, used: false, stopped: false }
+  keys.setEarly(early)
   return item
 }
 
@@ -195,10 +204,12 @@ export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string 
  * Take back an early upload no Create used, unless somebody edited it in the
  * queue. The upload ends first: a server that has the whole PDF keeps it even
  * when the browser no longer waits for the answer, and only the answer names it.
+ * A large file that still goes up is stopped.
  */
 export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
   const early = keys.early()
   if (!early || early.used) return
+  stopLarge(keys.current())
   const id = await early.item
   if (id) await dropUntouchedItem(id)
 }
@@ -209,7 +220,9 @@ async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
   if (!early) return null
   const first = !early.used
   early.used = true
+  const stoppedBefore = early.stopped
   const id = await early.item
+  if (early.stopped && !stoppedBefore) throw new DOMException('The upload was stopped.', 'AbortError')
   if (!id) return null
   const item = await getProcessingItem(id)
   if (first && item.status === 'ready' && item.revision !== UNTOUCHED) {
@@ -227,7 +240,7 @@ async function upload(file: PdfOrigin, keys: PdfUploadKeys, ofSource: boolean): 
     const { item, duplicates } = await send(file, keys.current())
     // The form could not show it before Create: the PDF came only now.
     if (item.status === 'ready' && duplicates.works.length && ofSource && keys.firstCopy()) {
-      keys.setEarly({ item: Promise.resolve(item.id), used: false })
+      keys.setEarly({ item: Promise.resolve(item.id), used: false, stopped: false })
       throw new SameFileInLibrary(item.id)
     }
     if (item.status !== 'imported' || item.imported_work_id) return item
@@ -260,6 +273,8 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
   return written.revision
 }
 
+let creating = 0
+
 /**
  * The new Work's id. Every step repeats safely under the same upload key: a
  * submit pressed again after an unconfirmed answer finds the item it
@@ -271,6 +286,9 @@ export async function createWorkFromPdf(
   pages: readonly FurtherPage[] = [], sending: (number: number) => void = () => {},
 ): Promise<string> {
   let uploaded = false
+  // Only this page knows the draft and the further files, also after the form was closed.
+  creating += 1
+  pageLeaveGuard().hold('create-work', () => creating > 0)
   try {
     sending(1)
     let item = await upload(file, keys, file instanceof SourcePdf || !!savedFrom)
@@ -301,5 +319,8 @@ export async function createWorkFromPdf(
     noteFinalPrksTransportFailure(error)
     if (uploaded && error instanceof PrksApiError) keptUploads.add(error)
     throw error
+  } finally {
+    creating -= 1
+    if (!creating) pageLeaveGuard().release('create-work')
   }
 }

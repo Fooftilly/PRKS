@@ -9,7 +9,7 @@ text (``backend/AGENTS.md``, PDF text index).
 **Who enqueues.** Every command that gives a managed-file Asset new bytes
 calls :func:`content_changed` in its own transaction, after it switched
 ``content_sha256``: a Work create with a managed PDF
-(``commands._insert_asset``), a replacement (``objects.replace.commit``)
+(``commands.insert_asset``), a replacement (``objects.replace.commit``)
 and a materialization (``objects.lifecycle.replace_object``). It deletes
 the Asset's rows for any other hash and enqueues one ``text.extract`` job
 for the Asset. Jobs are never coalesced, for the reason
@@ -187,7 +187,7 @@ def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, tex
 # so the later one cannot read the text first and write last.
 _LOCK_SOUND: LiteralString = """
 SELECT content_sha256 FROM prks.assets
-WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'media_file'
+WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('media_file', 'video_file')
 FOR NO KEY UPDATE
 """
 _LOCK_PICTURE: LiteralString = """
@@ -383,7 +383,7 @@ LIMIT %(limit)s
 
 
 # What ``matches`` calls the text of a file of each kind.
-TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "picture_file": "transcription"}
+TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "video_file": "transcript", "picture_file": "transcription"}
 
 
 def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,

@@ -9,7 +9,8 @@ A run is a ``restore_runs`` row like a full restore's: the archive is staged
 in ``restore_<run>`` with every check of R1, and recovery fails a stopped run
 and drops its schema. It differs after that:
 
-- Only the objects of the added entries are staged.
+- Only the objects of the added entries are staged. A file that the backup
+  left out and the data root lacks is recorded, as a restore does.
 - The rows are added in one SERIALIZABLE ``ADMIN_LIBRARY`` command, which
   compares the backup with the Library again. There is no maintenance state
   and the epoch stays: devices keep their waiting changes.
@@ -42,8 +43,10 @@ from backend.domain.maintenance import missing, restore, tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_schema, open_archive, require_space
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
-from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
+from backend.domain.maintenance.staging import stage, stage_objects, staging_schema, still_absent, with_absent
 from backend.domain.notes import index
+from backend.domain.objects import left_out
+from backend.domain.objects.left_out import LeftOut
 from backend.domain.organization import folder_rules, links, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.people import group_rules, roles
@@ -187,7 +190,8 @@ WHERE t.library_id = %(library_id)s AND (
 
 # Parents before children, as the keys that are checked at once need them.
 _ROWS: tuple[_Copy, ...] = (
-    _own("prks.works", "work", changed={"citation_style": _KEEPS_STYLE}),
+    _own("prks.works", "work", changed={
+        "citation_style": _KEEPS_STYLE, "files_changed_at": "clock_timestamp()"}),
     _own("prks.manifestations", "work", "work_id"),
     _own("prks.assets", "work", "work_id", {
         "derived_from_asset_id": _KNOWN_ASSET,
@@ -273,6 +277,7 @@ _ROWS: tuple[_Copy, ...] = (
     """, {"target_argument_id": "p.other"}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
+    _Copy("prks.more_files", _WORK_ASSET, {}),
     _Copy("prks.reading_places", _WORK_ASSET, {}),
     _Copy("prks.recordings", _WORK_ASSET, {"changed_at": "clock_timestamp()"}),
     _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
@@ -516,7 +521,7 @@ class _Rows:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 marked_text.queue_unread(self._scope, str(asset["id"]))
-            elif asset["kind"] in ("media_file", "picture_file"):
+            elif asset["kind"] in ("media_file", "video_file", "picture_file"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))
@@ -565,13 +570,14 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                                      capability=Capability.ADMIN_LIBRARY)
                 objects = _objects(conn, schema, library_id, plan)
                 if objects:
-                    require_space(staging_dir, sum(archive.objects[key].size for key in objects))
-                stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)
+                    require_space(staging_dir, sum(archive.objects[key].size for key in objects if key in archive.objects))
+                placed = stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)
+                absent = {key: archive.left_out[key] for key in placed.absent}
                 columns = {table: [column.name for column in tables.exported_columns(conn, table)]
                            for table in tables.BACKUP_CONTENT_TABLES}
             lease.enter(restore.PHASE_COMMIT)
 
-            def add(scope: LibraryScope) -> BroughtBack:
+            def add(scope: LibraryScope, absent: dict[StorageKey, LeftOut]) -> BroughtBack:
                 if scope.execute(_LIVE_RUN, {"run": run_id}).fetchone() is None:
                     raise RestoreFailed("lease_lost", "The restore run lost its lease.")
                 # What was staged is what comes back: another plan needs other objects.
@@ -579,12 +585,15 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                     raise RestoreFailed(*_CHANGED)
                 rows = _Rows(scope, schema, columns)
                 rows.add(plan)
+                still_absent(scope.execute_unscoped, storage, absent)
+                left_out.add(scope.execute_unscoped, library_id, absent)
                 rows.derive(plan)
                 scope.execute_unscoped(_FORGET_STAGED, {"run": run_id})
                 scope.execute(_COMMIT_RUN, {"run": run_id})
                 return BroughtBack({kind: len(ids) for kind, ids in plan.added.items() if ids})
 
-            brought = library_command(db, ctx, Capability.ADMIN_LIBRARY, add, isolation=Isolation.SERIALIZABLE)
+            brought = with_absent(storage, absent, lease.tick, lambda files: library_command(
+                db, ctx, Capability.ADMIN_LIBRARY, lambda scope: add(scope, files), isolation=Isolation.SERIALIZABLE))
         except BaseException as exc:
             restore.abort_run(conn, library_id, run_id, exc, user_id)
             if isinstance(exc, missing.NotMissing):

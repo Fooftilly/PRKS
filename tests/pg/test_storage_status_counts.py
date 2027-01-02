@@ -12,6 +12,7 @@ from unittest.mock import patch
 from backend.api import storage as storage_api
 from backend.domain.objects.status import object_counts
 from backend.storage.objects import NAMESPACE_PORTRAITS
+from tests.pg.facade_context import provision_actor
 from tests.pg.test_objects_lifecycle import ObjectsTestCase, key
 
 
@@ -38,6 +39,16 @@ class StorageStatusCountsTests(ObjectsTestCase):
         self.assertEqual(counts.referenced, 2)
         self.assertEqual(counts.missing, 1)
         self.assertEqual((counts.pending_cleanup, counts.orphans, counts.held), (1, 1, 1))
+
+    def test_a_file_that_another_library_left_out_is_missing_here(self) -> None:
+        lost = self.put(b"%PDF-1.4 lost")
+        self.create(lost)
+        self.objects.delete(lost.key)
+        left_out = "INSERT INTO prks.left_out_objects (library_id, name, byte_size, sha256) VALUES (%s, %s, 1, %s)"
+        self.sql(left_out, (provision_actor(self.db, name="Other").library_id, lost.key.name, "0" * 64))
+        self.assertEqual(object_counts(self.db, self.objects).missing, 1)
+        self.sql(left_out, (self.actor.library_id, lost.key.name, "0" * 64))
+        self.assertEqual(object_counts(self.db, self.objects).missing, 0)
 
     def test_a_key_released_and_settled_during_the_scan_is_not_missing(self) -> None:
         kept = self.put(b"%PDF-1.4 kept")

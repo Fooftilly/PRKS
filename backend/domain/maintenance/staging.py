@@ -40,7 +40,11 @@ data root does not have yet), so nothing it does is visible to the Library:
    and committed; only then is the data root looked at: a missing key is
    written from the archive with exclusive create, a present key with the
    archive's hash is reused, and a present key with another hash aborts the
-   restore (a live object is never overwritten).
+   restore (a live object is never overwritten). A file that the archive
+   left out gets the same lock, checks and row, and its present key is reused
+   too; a missing one stays missing, and the commit records it in
+   ``prks.left_out_objects``. An object that is present loses its row there
+   at once.
 
 :func:`drop_staging` removes the schema; it is idempotent and is what every
 abort, and the startup and maintenance cleanup, call. PRKS runs as a role
@@ -53,9 +57,9 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, TypeVar
 
 import psycopg
 from psycopg import sql
@@ -63,10 +67,11 @@ from psycopg import sql
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
-from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references
+from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references, objects_to_hold
 from backend.domain.maintenance.connection import pin_interchange_settings
-from backend.domain.objects import media_files, portraits, remote_images
+from backend.domain.objects import left_out, media_files, portraits, remote_images
 from backend.domain.objects.ingest import PDF_MAGIC
+from backend.domain.objects.left_out import LeftOut
 from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL, held_by_another_library
 from backend.media.person_image import identify_cached_portrait_subtype
 from backend.storage.objects import (
@@ -98,6 +103,7 @@ class Staged:
     new_devices: int
     objects_written: int
     objects_reused: int
+    absent: frozenset[StorageKey]
 
 
 class StagingRefused(ArchiveRefused):
@@ -219,16 +225,20 @@ def _check_object_references(conn: psycopg.Connection[Any], archive: Archive, sc
             raise StagingRefused("object_missing", "The backup's rows name an object by an invalid key.") from None
     # Messages count objects and never name one: keys come from the archive.
         named.setdefault(obj_key, []).append((sha256, size))
-    missing = len(named.keys() - archive.objects.keys())
+    known: dict[StorageKey, Member | LeftOut] = {**archive.objects, **archive.left_out}
+    needed = {row[0] for row in conn.execute(objects_to_hold(schema)).fetchall()}
+    if any(obj_key.name in needed for obj_key in archive.left_out):
+        raise StagingRefused("object_missing", "The backup leaves out a file that is not the recording of a Work.")
+    missing = len(named.keys() - known.keys())
     if missing:
         raise StagingRefused("object_missing", f"The backup's rows name {missing} object(s) it does not carry.")
-    extra = len(archive.objects.keys() - named.keys())
+    extra = len(known.keys() - named.keys())
     if extra:
         raise StagingRefused("object_unreferenced", f"The backup carries {extra} object(s) no row names.")
     mismatched = sum(
         1 for obj_key, recorded in named.items()
-        if any((sha256 is not None and sha256 != archive.objects[obj_key].sha256)
-               or (size is not None and size != archive.objects[obj_key].size) for sha256, size in recorded))
+        if any((sha256 is not None and sha256 != known[obj_key].sha256)
+               or (size is not None and size != known[obj_key].size) for sha256, size in recorded))
     if mismatched:
         raise StagingRefused("object_mismatch",
                              f"The backup's rows record other contents for {mismatched} object(s) than it carries.")
@@ -238,8 +248,6 @@ _IMAGE_SUFFIXES = {
     NAMESPACE_PORTRAITS: {suffix: subtype for subtype, suffix in portraits.SUFFIXES.items()},
     NAMESPACE_REMOTE_IMAGES: {suffix: subtype for subtype, suffix in remote_images.SUFFIXES.items()},
 }
-# Long enough for every signature below: WebP's is the longest (bytes 8 to 12).
-_HEAD_BYTES = 12
 
 
 def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
@@ -260,8 +268,8 @@ def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
     for obj_key, member in archive.objects.items():
         head = b""
         with archive.open_member(member) as handle:
-            while len(head) < min(_HEAD_BYTES, member.size):
-                head += handle.read(_HEAD_BYTES - len(head))
+            while len(head) < min(media_files.HEAD_BYTES, member.size):
+                head += handle.read(media_files.HEAD_BYTES - len(head))
         if not _declared_type_holds(obj_key, head):
             wrong += 1
         renew()
@@ -445,12 +453,21 @@ _STAGE_OBJECT_SQL: LiteralString = (
 )
 
 
+@dataclass(frozen=True)
+class StagedObjects:
+    written: int
+    reused: int
+    #: What the archive left out and the data root does not have either.
+    absent: frozenset[StorageKey]
+
+
 def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.UUID, target_library_id: str,
-                  storage: StorageBackend, renew: Callable[[], None], keys: Iterable[StorageKey]) -> tuple[int, int]:
-    """Give the data root the archive's objects under ``keys``: ``(written, reused)``."""
+                  storage: StorageBackend, renew: Callable[[], None], keys: Iterable[StorageKey]) -> StagedObjects:
+    """Give the data root the archive's objects under ``keys``."""
     written = reused = 0
+    absent: set[StorageKey] = set()
     for obj_key in sorted(keys, key=str):
-        member = archive.objects[obj_key]
+        member = archive.objects.get(obj_key)
         with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
             conn.execute(OBJECT_LOCK_SQL, (str(obj_key),))
             # adopt()'s rule: a key another Library names, released or is
@@ -459,6 +476,7 @@ def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.
                 raise StagingRefused(
                     "object_in_other_library",
                     "Another library here holds a stored object of this backup. Restore it over its own library.")
+            _same_as_recorded(conn, target_library_id, obj_key, member or archive.left_out[obj_key])
             conn.execute(_STAGE_OBJECT_SQL, (run_id, obj_key.namespace, obj_key.name))
         # The committed row is a reference cleanup's settle reads under the same
         # lock (lifecycle._STAGED_REFERENCES) while the run is running, so no
@@ -467,12 +485,74 @@ def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.
         # row goes only when the run commits (R4's rows then name the key) or
         # fails (recovery claims it), and the lease renewed per chunk stops a
         # run whose recovery has begun.
-        if _place_object(archive, storage, obj_key, member, renew):
-            written += 1
+        wrote = False
+        if member is None:
+            if storage.stat(obj_key) is None:
+                absent.add(obj_key)
+            else:
+                _reuse(storage, obj_key, archive.left_out[obj_key], renew)
+                reused += 1
         else:
-            reused += 1
+            wrote = _place_object(archive, storage, obj_key, member, renew)
+            written += wrote
+            reused += not wrote
+        if obj_key not in absent:
+            # Now, not when the run commits: the live records can name the object, and it stays when the run fails.
+            # Under the lock: :func:`still_absent` of another run either sees the object, or its row is deleted here.
+            with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+                conn.execute(OBJECT_LOCK_SQL, (str(obj_key),))
+                try:
+                    _same_as_recorded(conn, target_library_id, obj_key, member or archive.left_out[obj_key])
+                except StagingRefused:
+                    if wrote:
+                        storage.delete(obj_key)
+                    raise
+                left_out.forget(conn.execute, target_library_id, [obj_key])
         renew()
-    return written, reused
+    return StagedObjects(written, reused, frozenset(absent))
+
+
+def _same_as_recorded(conn: psycopg.Connection[Any], library_id: str, obj_key: StorageKey,
+                      expected: Member | LeftOut) -> None:
+    """Refuse other bytes for a file that the live records name and do not have."""
+    recorded = left_out.recorded(conn.execute, library_id, [obj_key]).get(obj_key)
+    if recorded is not None and (recorded.size, recorded.sha256) != (expected.size, expected.sha256):
+        raise StagingRefused("object_conflict", "The Library names another file under the name of a stored object.")
+
+
+_T = TypeVar("_T")
+
+
+class StoredMeanwhile(Exception):
+    """Another run of the Library stored a file that was not there."""
+
+
+def still_absent(execute: Callable[[LiteralString, Any], Any], storage: StorageBackend,
+                 files: Iterable[StorageKey]) -> None:
+    """Keep the files absent until the transaction that writes their rows ends, or raise :class:`StoredMeanwhile`."""
+    for key in sorted(files, key=str):
+        execute(OBJECT_LOCK_SQL, (str(key),))
+        if storage.stat(key) is not None:
+            raise StoredMeanwhile
+
+
+def with_absent(storage: StorageBackend, files: Mapping[StorageKey, LeftOut], renew: Callable[[], None],
+                commit: Callable[[dict[StorageKey, LeftOut]], _T]) -> _T:
+    """Run ``commit``, which calls :func:`still_absent`, with the files that are not there.
+
+    One that another run stored is verified here: ``commit`` holds the row of the run, so the lease cannot be
+    renewed while it reads a large file.
+    """
+    absent = dict(files)
+    while True:
+        for key in sorted(absent, key=str):
+            renew()
+            if storage.stat(key) is not None:
+                _reuse(storage, key, absent.pop(key), renew)
+        try:
+            return commit(absent)
+        except StoredMeanwhile:
+            renew()
 
 
 def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey, member: Member,
@@ -501,8 +581,9 @@ def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey
     return True
 
 
-def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member, renew: Callable[[], None]) -> None:
-    """Accept a present key only if it holds exactly the archive's bytes; hashed in chunks, renewing."""
+def holds(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOut,
+          renew: Callable[[], None] = lambda: None) -> bool:
+    """Whether the key holds exactly the bytes of ``member``; hashed in chunks, renewing."""
     digest = hashlib.sha256()
     size = 0
     try:
@@ -513,7 +594,12 @@ def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member, renew: 
                 renew()
     except (OSError, StorageObjectError):
         size = -1  # unreadable or gone: not provably the archive's copy
-    if size != member.size or digest.hexdigest() != member.sha256:
+    return size == member.size and digest.hexdigest() == member.sha256
+
+
+def _reuse(storage: StorageBackend, obj_key: StorageKey, member: Member | LeftOut, renew: Callable[[], None]) -> None:
+    """Accept a present key only if it holds exactly the archive's bytes."""
+    if not holds(storage, obj_key, member, renew):
         raise StagingRefused("object_conflict",
                              "A stored object differs from the backup's copy; it is never overwritten.")
 
@@ -545,11 +631,12 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
         _check_foreign_library_ids(conn, schema, target_library_id)
         _check_foreign_keys(conn, schema)
         _check_hierarchies(conn, schema)
-    written = reused = 0
+    placed = StagedObjects(0, 0, frozenset())
     if storage is not None:
-        written, reused = stage_objects(conn, archive, run_id, target_library_id, storage, renew, archive.objects)
+        placed = stage_objects(conn, archive, run_id, target_library_id, storage, renew,
+                               archive.objects.keys() | archive.left_out.keys())
     return Staged(run_id=run_id, schema=schema, target_library_id=target_library_id, new_devices=new_devices,
-                  objects_written=written, objects_reused=reused)
+                  objects_written=placed.written, objects_reused=placed.reused, absent=placed.absent)
 
 
 def drop_staging(conn: psycopg.Connection[Any], run_id: uuid.UUID) -> None:

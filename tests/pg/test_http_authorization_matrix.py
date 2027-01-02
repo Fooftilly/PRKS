@@ -93,7 +93,10 @@ ROWS: tuple[Row, ...] = (
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
-    Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
+    Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0, "asset_id": "{asset}"}),
+    Row("more_files", EDIT, "PUT", "/api/works/{work}/files/{asset}", {"name": "a", "changed": 1}, allowed=(404,)),  # the matrix file is the main one
+    Row("more_files", EDIT, "DELETE", "/api/works/{work}/files/{asset}?changed=x", allowed=(400,)),
+    Row("more_files", EDIT, "PUT", "/api/works/{work}/main-file", {"asset_id": 5, "instead_of": None}, allowed=(400,)),
     Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
     # One caller's save moves the revision, so the next caller's base is stale.
     Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels",
@@ -169,6 +172,13 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", READ, "GET", "/api/publishers"),
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
+    Row("file_uploads", EDIT, "GET", "/api/storage-space"),
+    Row("file_uploads", ADMIN, "GET", "/api/storage-use"),
+    Row("file_uploads", EDIT, "GET", "/api/file-uploads/matrix-{unique}"),
+    Row("file_uploads", EDIT, "DELETE", "/api/file-uploads/matrix-{unique}?generation=" + "1" * 32),
+    # Nothing was sent, so nobody can finish it.
+    Row("file_uploads", EDIT, "POST", "/api/file-uploads/matrix-{unique}/finish",
+        {"size": 5000, "media_type": "application/pdf"}, allowed=(400,)),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
     Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.

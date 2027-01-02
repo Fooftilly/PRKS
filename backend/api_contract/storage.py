@@ -17,6 +17,89 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class UploadLimits(BaseModel):
+    """The largest file of each kind, in bytes: settings of the server."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pdf: int = Field(..., ge=1)
+    sound: int = Field(..., ge=1)
+    video: int = Field(..., ge=1)
+    picture: int = Field(..., ge=1)
+    file: int = Field(..., ge=1, description="Any other file, beside the main file of a Work.")
+
+
+class StorageSpace(BaseModel):
+    """GET /api/storage-space: what a client asks before it sends a file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    free_bytes: int = Field(..., ge=0, description="What uploads may still fill: the free space without the server's reserve.")
+    total_bytes: int = Field(..., ge=0)
+    part_bytes: int = Field(..., ge=1, description="The largest part of an upload in parts.")
+    limits: UploadLimits
+
+
+class StorageKindUse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["pdf", "video", "sound", "picture", "file", "other"] = Field(
+        ..., description="`other`: the photos of people, and the previews and pasted pictures that PRKS keeps.")
+    files: int = Field(..., ge=0)
+    bytes: int = Field(..., ge=0)
+
+
+class StorageLargeFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    work_id: Optional[str] = Field(..., description="Null for a file that waits in Files for Processing.")
+    title: str
+    kind: Literal["pdf", "video", "sound", "picture", "file"]
+    bytes: int = Field(..., ge=0)
+
+
+class LeftOutFile(BaseModel):
+    """A Work whose file the restored backup did not hold."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    work_id: str
+    title: str
+    bytes: int = Field(..., ge=0)
+
+
+class StorageUse(BaseModel):
+    """GET /api/storage-use: the space of this Library's files (Library owner only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kinds: list[StorageKindUse]
+    largest: list[StorageLargeFile] = Field(..., description="The largest first, at most 10.")
+    left_out: list[LeftOutFile] = Field(..., description="By title. They use no space.")
+
+
+class UploadProgress(BaseModel):
+    """How much of an upload in parts the server has."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    received: int = Field(..., ge=0, description="The first bytes that are safely stored: the next part starts there.")
+    busy: bool = Field(..., description="Another request adds a part now, or makes the item of the complete file.")
+    generation: Optional[str] = Field(..., description="What the client that sent these bytes chose for its file.")
+    crc32: Optional[int] = Field(..., description="The CRC-32 of these bytes, when the request asks for it.")
+
+
+class UploadFinishRequest(BaseModel):
+    """POST /api/file-uploads/{upload_id}/finish."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    size: int = Field(..., ge=1, description="The size of the whole file.")
+    media_type: str = Field(..., description="The content type of the file, as for one upload.")
+    filename: str = Field("", max_length=1024)
+    generation: str = Field(..., description="The one of the complete bytes.")
+
+
 class StorageRoot(BaseModel):
     """Where the Library's files are, and what chose that place."""
 

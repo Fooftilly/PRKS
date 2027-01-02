@@ -1,4 +1,4 @@
-"""The transcripts of a sound file (#2370): what is said, each part with its time.
+"""The transcripts of a sound file, or the subtitles of a video (#2370): what is said, each part with its time.
 
 The browser reads the `.srt`, `.vtt` or text file and sends the parts, because
 the user sees there what it found. A file can have one transcript for each

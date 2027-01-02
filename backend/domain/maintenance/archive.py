@@ -16,7 +16,8 @@ anything:
 - **Layout**: exactly ``manifest.json``, the two identity files, one
   ``db/<table>.csv`` per content table and one ``objects/<key>`` per object
   with a valid key; every member listed in the manifest and every manifest
-  entry present.
+  entry present. The manifest's ``left_out`` names recordings that the archive
+  does not hold (#2364), with their size and hash.
 - **Format**: a format-1 (SQLite) archive is refused with a clear message, a
   newer format too.
 - **Hashes**: every member is read once and must match the manifest's size
@@ -62,7 +63,9 @@ from backend.domain.maintenance.format import (
     schema_fingerprint,
     table_member,
 )
-from backend.storage.objects import InvalidStorageKey, StorageKey
+from backend.domain.objects.left_out import LeftOut
+from backend.domain.objects.media_files import may_be_left_out
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, InvalidStorageKey, StorageKey
 
 # Format 1's bounds (backend/backup_restore.py), kept for format 2 (§11.4).
 DEFAULT_MAX_ZIP_ENTRIES = 500_000
@@ -111,6 +114,7 @@ class Archive:
     users: Member
     devices: Member
     objects: dict[StorageKey, Member]
+    left_out: dict[StorageKey, LeftOut] = field(default_factory=dict)
     # The ZipFile R0 validated, kept open: reading through it never reads a
     # file put in ``path`` since, and parses the central directory once.
     _zip: list[zipfile.ZipFile] = field(default_factory=list, compare=False, repr=False)
@@ -275,6 +279,29 @@ def _check_format(manifest: dict[str, Any]) -> None:
         raise ArchiveRefused("manifest", "The backup manifest is malformed.")
 
 
+def _object_key(text_key: Any) -> StorageKey:
+    namespace, _, name = str(text_key).partition("/")
+    try:
+        return StorageKey(namespace, name)
+    except (InvalidStorageKey, ValueError):
+        raise ArchiveRefused("manifest", "The backup manifest names an invalid object key.") from None
+
+
+def _left_out(manifest: dict[str, Any], objects: dict[StorageKey, Member]) -> dict[StorageKey, LeftOut]:
+    # An archive of another schema may not have the entry; check_schema refuses that archive and tells why.
+    entries = manifest.get("left_out", {})
+    if not isinstance(entries, dict):
+        raise ArchiveRefused("manifest", "The backup manifest is malformed.")
+    left_out: dict[StorageKey, LeftOut] = {}
+    for text_key, entry in entries.items():
+        obj_key = _object_key(text_key)
+        if obj_key in objects or obj_key.namespace != NAMESPACE_ASSET_OBJECTS or not may_be_left_out(obj_key.name):
+            raise ArchiveRefused("manifest", "The backup manifest leaves out a file that a backup must hold.")
+        member = _manifest_member(entry, "", rows=False)
+        left_out[obj_key] = LeftOut(member.size, member.sha256)
+    return left_out
+
+
 def _layout(manifest: dict[str, Any]) -> tuple[dict[str, Member], Member, Member, dict[StorageKey, Member]]:
     tables_entry, identities, objects_entry = (manifest.get("tables"), manifest.get("identities"),
                                                manifest.get("objects"))
@@ -291,11 +318,7 @@ def _layout(manifest: dict[str, Any]) -> tuple[dict[str, Member], Member, Member
     devices = _manifest_member(identities["devices"], DEVICES_MEMBER, rows=True)
     objects: dict[StorageKey, Member] = {}
     for text_key, entry in objects_entry.items():
-        namespace, _, name = str(text_key).partition("/")
-        try:
-            obj_key = StorageKey(namespace, name)
-        except (InvalidStorageKey, ValueError):
-            raise ArchiveRefused("manifest", "The backup manifest names an invalid object key.") from None
+        obj_key = _object_key(text_key)
         objects[obj_key] = _manifest_member(entry, f"objects/{obj_key}", rows=False)
     return content, users, devices, objects
 
@@ -366,6 +389,7 @@ def open_archive(path: str, *, staging_dir: Optional[str], limits: Limits = Limi
             manifest = _read_manifest(archive, manifest_info)
             _check_format(manifest)
             content, users, devices, objects = _layout(manifest)
+            left_out = _left_out(manifest, objects)
             expected = {m.name: m for m in [*content.values(), users, devices, *objects.values()]}
             if set(by_name) != set(expected) | {MANIFEST_NAME}:
                 raise ArchiveRefused("layout", "The backup archive's members do not match its manifest.")
@@ -382,7 +406,7 @@ def open_archive(path: str, *, staging_dir: Optional[str], limits: Limits = Limi
         archive.close()
         raise
     return Archive(path=path, manifest=manifest, tables=content, users=users, devices=devices, objects=objects,
-                   _zip=[archive])
+                   left_out=left_out, _zip=[archive])
 
 
 def check_schema(conn: psycopg.Connection[Any], archive: Archive) -> None:

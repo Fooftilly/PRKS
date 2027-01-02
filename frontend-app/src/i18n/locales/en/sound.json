@@ -24,8 +24,9 @@
   "unplayable": "Cannot play",
   "unplayableText": "This browser cannot play this {{format}} file. Download it to hear it in another program.",
   "download": "Download the file",
+  "leftOut": "The recording is not on this server: the restored backup was made without it. Its marks, transcripts and notes are here. An owner of the Library can restore a backup that holds the recording.",
   "marks": "Marks",
-  "noMarks": "No marks yet. A mark names a moment of the recording.",
+  "noMarks": "No marks yet. A mark names one moment.",
   "unnamed": "No name",
   "time": "Time",
   "name": "Name",
@@ -74,5 +75,25 @@
     "badLetters": "PRKS cannot read the letters of this file. Save it as UTF-8 text and add it again.",
     "empty": "This file has no text that PRKS can read as a transcript.",
     "tooLong": "This file is too long for a transcript."
+  },
+  "subtitles": {
+    "title": "Subtitles",
+    "discard": "The subtitles that were not saved will be discarded.",
+    "none": "No subtitles yet. Add an SRT or VTT file to read and search what is said, and to see it in the video.",
+    "add": "Add subtitles",
+    "choose": "Choose subtitles",
+    "find": "Find in subtitles…",
+    "noHit": "The subtitles have no such text.",
+    "loading": "Opening the subtitles…",
+    "notRead": "The subtitles could not be opened.",
+    "notAllRead": "Other subtitles could not be opened. The words of your search may be in them.",
+    "addApart": "Add as other subtitles",
+    "saving": "Saving the subtitles…",
+    "notSaved": "The subtitles were not saved. Try again when PRKS is online.",
+    "notDeleted": "The subtitles were not deleted. Try again when PRKS is online.",
+    "changed": "These subtitles were changed in another window. Look at them and try again.",
+    "gone": "These subtitles were deleted in another window.",
+    "empty": "This file has no text that PRKS can read as subtitles.",
+    "tooLong": "This file is too long for subtitles."
   }
 }

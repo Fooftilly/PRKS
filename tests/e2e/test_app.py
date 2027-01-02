@@ -19689,7 +19689,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         for file, message in (
             ({"name": "zero.pdf", "mimeType": "application/pdf", "buffer": b""}, "This file is empty."),
             ({"name": "notapdf.pdf", "mimeType": "application/pdf", "buffer": b"This is not a PDF at all"}, "This file is not a readable PDF."),
-            ({"name": "talk.mp4", "mimeType": "video/mp4", "buffer": b"\0\0\0\x18ftypmp42"}, "This is a video (MP4)."),
+            ({"name": "talks.zip", "mimeType": "application/zip", "buffer": b"PK\x03\x04" + bytes(26)}, "This is an archive (ZIP)."),
         ):
             with self.subTest(file=file["name"]):
                 page.set_input_files("#work-file", file)

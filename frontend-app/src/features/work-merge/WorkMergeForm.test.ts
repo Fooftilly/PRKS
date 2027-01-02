@@ -709,13 +709,14 @@ describe('Merge dialog', () => {
       .toContain('the first 200 of 219 characters')
   })
 
-  it('shows why a blocked merge cannot run, and never enables it', async () => {
+  it.each([
+    ['manifestation_credit_overrides (#60 Slice K): a Work-scoped credit differs', 'credited differently'],
+    ['TOO_MANY_FILES', 'more than 200 under More files'],
+  ])('shows why a blocked merge cannot run, and never enables it: %s', async (reason, text) => {
     await open()
-    answers.push({ status: 200, body: previewPayload({
-      choices: [], blocked: ['manifestation_credit_overrides (#60 Slice K): a Work-scoped credit differs'],
-    }) })
+    answers.push({ status: 200, body: previewPayload({ choices: [], blocked: [reason] }) })
     await pick(TARGET.id)
-    expect(document.querySelector('[data-prks-role="work-merge-blocked"]')?.textContent).toContain('credited differently')
+    expect(document.querySelector('[data-prks-role="work-merge-blocked"]')?.textContent).toContain(text)
     expect(confirm().disabled).toBe(true)
   })
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkFromPdf, pdfUploadKeys, SameFileInLibrary, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
+import { createWorkFromPdf, PdfCreatedWithOtherDetails, pdfUploadKeys, SameFileInLibrary, type PdfDrafted, type PdfUploadKeys } from '../../../api/works-create'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -23,6 +23,8 @@ import {
   type NewFileDraft,
   type NewFileSaveDeps,
 } from './save'
+import { PrksApiError } from '../../../api/http'
+import { message } from '../../undo/undo'
 import { SourcePdf } from '../../../api/sources'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 
@@ -571,6 +573,41 @@ describe('saveNewFile', () => {
     await run
     expect(r.opened).toEqual([])
     expect(r.status).toEqual([''])
+  })
+
+  it.each(['the first file', 'a further page'])('tells the end of a large file whose form was closed: %s', async (which) => {
+    const large = new File(['%PDF'], 'atlas.pdf', { type: 'application/pdf' })
+    const page = new File(['%PNG'], 'map.png', { type: 'image/png' })
+    Object.defineProperty(which === 'a further page' ? page : large, 'size', { value: 17 * 1024 ** 2 })
+    const closed = (createPdfWork: NewFileSaveDeps['createPdfWork']) => {
+      let open = true
+      return recorder({
+        readDraft: () => draft({ pdf: large, furtherPages: [page], title: 'Atlas' }),
+        stillOpening: () => open,
+        createPdfWork: (...sent) => {
+          open = false
+          return createPdfWork(...sent)
+        },
+      })
+    }
+    const done = closed(() => Promise.resolve('W-9'))
+    await saveNewFile(done.deps)
+    expect(done.opened).toEqual([])
+    expect(message).toMatchObject({ text: 'File Atlas created', open: { href: '#/works/W-9' } })
+
+    await saveNewFile(closed(() => Promise.reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null }))).deps)
+    expect(message.text).toBe('atlas.pdf was not created: The disk is full.')
+    await saveNewFile(closed(() => Promise.reject(new TypeError('Failed to fetch'))).deps)
+    expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
+    await saveNewFile(closed(() => Promise.reject(new DOMException('stopped', 'AbortError'))).deps)
+    expect(message.text).toBe('The upload of atlas.pdf was stopped. No file was created.')
+    await saveNewFile(closed(() => Promise.reject(new PdfCreatedWithOtherDetails('W-7'))).deps)
+    expect(message).toMatchObject({ text: 'atlas.pdf was created without the details of your form. Edit it there.', open: { href: '#/works/W-7' } })
+    await saveNewFile(closed((...sent) => {
+      sent[6]?.(2)
+      return Promise.reject(new DOMException('stopped', 'AbortError'))
+    }).deps)
+    expect(message.text).toBe('The upload of a picture was stopped, so atlas.pdf was not created. The pictures before it are in Files for Processing.')
   })
 
   it('ignores a second press while this opening is creating', async () => {

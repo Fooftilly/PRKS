@@ -3,19 +3,23 @@ import { formatByteSize } from './byte-size'
 import { PUBLICATION_FIELDS, type DurableWorkFields, type RoleLink } from './runtime'
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
-import { PrksApiError } from '../../../api/http'
+import { LARGE_FILE_BYTES } from '../../../api/file-uploads'
+import { showCreated, showMessage } from '../../undo/undo'
+import { isAbortError, PrksApiError } from '../../../api/http'
 import { sourceOf } from '../../../domain/sources'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
-import { SOURCE_REFUSALS, sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
+import { sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
 import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { PAGES_MAX, pictureRefused } from '../../pictures/add'
-import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
+import { processingErrorMessage, uploadWasRefused, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'source' | 'reference' | 'paper'
+/** `sound` and `film`: a sound file and a video of this device. `video`: one of a site. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'film' | 'pictures' | 'video' | 'source' | 'reference' | 'paper'
 
-const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'source'])
+const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'film', 'pictures', 'source'])
+/** What one chosen file makes. */
+export const ONE_FILE: ReadonlySet<SourceKind | null> = new Set(['pdf', 'sound', 'film'])
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'itemFile' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -44,7 +48,7 @@ export interface DraftRole extends RoleLink {
 
 export interface NewFileDraft {
   kind: SourceKind | null
-  /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
+  /** The PDF, sound file or video to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
   /** The pages after the first one of a source of pictures. */
   furtherPages: readonly File[]
@@ -144,7 +148,7 @@ export function validateDraft(
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
   if (draft.furtherPages.length >= PAGES_MAX) return [['file', t('pictures.tooMany', { count: PAGES_MAX })]]
-  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (!draft.kind || ((ONE_FILE.has(draft.kind) || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
@@ -279,6 +283,10 @@ function refusalReason(error: PrksApiError, pdf: PdfOrigin): string {
   return ofSource?.() ?? processingErrorMessage(error, t('createForms.newFile.createFailed'))
 }
 
+function tellCreated(message: string, title: string, workId: string): void {
+  showCreated(message, title, { label: t('addSource.large.open'), href: `#/works/${encodeURIComponent(workId)}` })
+}
+
 async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<void> {
   const { stillOpening } = deps
   const isVideo = draft.kind === 'video'
@@ -406,6 +414,8 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     deps.setStatus(pdf.size ? t('addSource.item.getting', { site, size: formatByteSize(pdf.size) }) : t('addSource.item.gettingUnknown', { site }))
   }
   const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
+  /** The form can be closed while a large file goes up, and a message tells the end. */
+  const takesLong = [pdf, ...draft.furtherPages].some(({ size }) => size > LARGE_FILE_BYTES)
   let sent = 0
   let workId: string
   const keys = deps.uploadKeys(pdf)
@@ -428,13 +438,21 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     if (error instanceof PdfCreatedWithOtherDetails) {
       deps.markCreated({ people: true })
       if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
+      else if (takesLong) tellCreated(t('addSource.large.otherDetails', { file: pdf.name }), pdf.name, error.workId)
       return
     }
-    const refused = error instanceof PrksApiError && !error.local &&
-      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', ...SOURCE_REFUSALS].includes(error.code ?? ''))
+    if (isAbortError(error)) {
+      if (stillOpening()) deps.setStatus(t('addSource.large.stopped'))
+      else if (takesLong) showMessage(t(sent > 1 ? 'addSource.large.stoppedPages' : 'addSource.large.stoppedFile', { file: pdf.name }))
+      return
+    }
+    const refused = uploadWasRefused(error)
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: credited.length > 0 })
-    if (!stillOpening()) return
+    if (!stillOpening()) {
+      if (takesLong) showMessage(refused ? t('addSource.large.notCreated', { file: pdf.name, reason: refusalReason(error, pdf) }) : t('addSource.large.unknown', { file: pdf.name }))
+      return
+    }
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
@@ -445,7 +463,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     } else {
       deps.setStatus(PDF_UNCONFIRMED())
     }
-    const code = refused && error instanceof PrksApiError ? error.code : null
+    const code = refused ? error.code : null
     if (code === 'FOLDER_NOT_FOUND') {
       deps.setFieldError('folder', FOLDER_GONE())
       deps.focusField('folder')
@@ -456,6 +474,9 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     return
   }
   deps.markCreated({ people: credited.length > 0 })
-  if (!stillOpening()) return
-  deps.closeAndOpen(workId)
+  if (stillOpening()) deps.closeAndOpen(workId)
+  else if (takesLong) {
+    const title = draft.title.trim() || pdf.name
+    tellCreated(t('addSource.large.created', { target: title }), title, workId)
+  }
 }

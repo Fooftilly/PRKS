@@ -217,6 +217,7 @@
     "ownHow": "Download the PDF on the page, then choose it or drop it here. This entry keeps its notes and details.",
     "missing": "There is no public item of {{site}} at this address any more.",
     "silent": "No answer from {{site}}. Try again.",
+    "stopped": "The upload was stopped. The entry is unchanged.",
     "sameFile": "This Library has the same PDF already, in “{{title}}”. To save it here too, press the button again."
   },
   "surface": {
@@ -552,6 +553,11 @@
   },
   "delete": {
     "title": "Delete file?",
+    "moreFiles_one": "It also deletes {{count}} more file.",
+    "moreFiles_other": "It also deletes {{count}} more files.",
+    "moreFilesNamed": "It also deletes {{names}}.",
+    "otherFiles_one": "{{count}} other file",
+    "otherFiles_other": "{{count}} other files",
     "pdf": "This deletes the PDF, its notes and its highlights.",
     "pdfPassages_one": "This deletes the PDF, its notes, its highlights and {{count}} Passage.",
     "pdfPassages_other": "This deletes the PDF, its notes, its highlights and {{count}} Passages.",

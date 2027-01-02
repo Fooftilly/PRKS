@@ -3,7 +3,7 @@
 Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
-- ``POST /api/processing-items``: upload one PDF or sound file (raw body, below).
+- ``POST /api/processing-items``: upload one PDF, sound file, video or picture (raw body, below).
 - ``POST /api/processing-items/from-source``: take one PDF of an outside source.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
@@ -36,7 +36,7 @@ modules are imported when a route runs.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
@@ -58,16 +58,18 @@ from backend.api_contract.processing_items import (
     ProcessingItemUploaded,
     ProcessingSourceRequest,
 )
-from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS
+from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS, VIDEOS
 from backend.media.picture_tiles import MAX_PIXELS
 from backend.runtime.log_safety import safe_log_label
+from backend.storage.objects import PartialGone
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
-    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, file_head, single_header,
+    PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, file_head, single_header,
 )
 
 if TYPE_CHECKING:
+    from backend.domain.processing.commands import Uploaded
     from backend.library import PostgresLibrary
     from backend.storage.objects import LocalFilesystemStorage
 
@@ -78,6 +80,7 @@ BATCH_IMPORT = COLLECTION + "/import"
 FROM_SOURCE = COLLECTION + "/from-source"
 FILENAME_HEADER = "PRKS-Filename"
 FOLDER_HEADER = "PRKS-Folder-Id"
+WORK_HEADER = "PRKS-Work-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 
 _MESSAGES = {
@@ -92,9 +95,11 @@ _MESSAGES = {
     "WORK_NOT_FOUND": "That file no longer exists.",
     "WORK_HAS_FILE": "That file has a source already.",
     "WORK_PAGES_FULL": "A source has room for 2,000 pictures.",
+    "TOO_MANY_FILES": "A source has room for 200 further files.",
     "PROCESSING_PAGE_CHANGED": "Somebody worked on one of these pictures in Files for Processing. Import it there.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
+    "PROCESSING_NOT_THE_VIDEO": "The upload is not the kind of video that it was sent as.",
     "PROCESSING_NOT_THE_PICTURE": "The upload is not the kind of picture that it was sent as.",
     "PROCESSING_PICTURE_UNREADABLE": "PRKS cannot read this picture. It can be damaged.",
     "PROCESSING_PICTURE_TOO_LARGE": f"The picture has more than {MAX_PIXELS // 1_000_000} megapixels.",
@@ -102,6 +107,8 @@ _MESSAGES = {
     "PROCESSING_PICTURE_NOT_CHECKED": "PRKS cannot check pictures now. Try again later.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
+    "STORAGE_FULL": "The disk of the server has too little free space for this file. Nothing was saved.",
+    "UPLOAD_NOT_THERE": "The server has another part of this file. Ask what it has, and go on from there.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
     "THUMBNAIL_UNAVAILABLE": "The first page cannot be shown.",
     "SOURCE_FILE_NOT_OFFERED": "The source does not offer this PDF for download.",
@@ -113,6 +120,7 @@ _MESSAGES = {
 _UPLOAD_STATUS = {
     "PROCESSING_NOT_A_PDF": 415,
     "PROCESSING_NOT_THE_SOUND": 415,
+    "PROCESSING_NOT_THE_VIDEO": 415,
     "PROCESSING_NOT_THE_PICTURE": 415,
     "PROCESSING_PICTURE_UNREADABLE": 422,
     "PROCESSING_PICTURE_TOO_LARGE": 422,
@@ -120,6 +128,7 @@ _UPLOAD_STATUS = {
     "PROCESSING_PICTURE_NOT_CHECKED": 503,
     "PROCESSING_UPLOAD_TOO_LARGE": 413,
     "PROCESSING_UPLOAD_INCOMPLETE": 400,
+    "STORAGE_FULL": 507,
 }
 
 
@@ -211,12 +220,12 @@ def pdf(req: Request) -> Response:
 
 
 def sound(req: Request) -> Response:
-    """``GET``/``HEAD`` of a ``ready`` item's sound file; 404 for another file, a marker or no item."""
+    """``GET``/``HEAD`` of a ``ready`` item's sound file or video; 404 for another file, a marker or no item."""
     from backend.domain.processing import commands
 
     library = _library(req)
     found = commands.media(library.database, req.ctx, _item_id(req))
-    return _stored(req, found if found and found[2] in SOUNDS else None)
+    return _stored(req, found if found and found[2] not in PICTURES else None)
 
 
 def _stored(req: Request, found: Optional[tuple[Any, int, Optional[str]]]) -> Response:
@@ -267,10 +276,8 @@ def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
 
 
 def upload(req: Request) -> Response:
-    """``POST /api/processing-items``: one PDF, sound file or picture into the queue (§11.5 "Upload")."""
-    from backend.domain.objects import malware_scan
-    from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items, uploads
+    """``POST /api/processing-items``: one PDF, sound file, video or picture into the queue (§11.5 "Upload")."""
+    from backend.domain.processing import commands, limits
 
     library = _library(req)
     try:
@@ -280,7 +287,7 @@ def upload(req: Request) -> Response:
             return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the file with Content-Length.")
         if refused.reason == "invalid_length":
             return _invalid(req, "Invalid Content-Length.")
-        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file or picture as its own type.")
+        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file, video or picture as its own type.")
     upload_key = single_header(req, IDEMPOTENCY_HEADER)
     raw_name = single_header(req, FILENAME_HEADER) or ""
     try:
@@ -289,35 +296,51 @@ def upload(req: Request) -> Response:
         return _invalid(req, f"{FILENAME_HEADER} must be percent-encoded UTF-8.")
     previous_timeout = req.body.gettimeout()
     try:
-        uploaded = commands.upload(
+        return into_queue(req, lambda: commands.upload(
             library.database, req.ctx, _storage(library),
             upload_key=upload_key or "", filename=filename,
             body=TimedBody(req.body, content_length),
-            content_length=content_length, max_bytes=MAX_PDF_BYTES,
+            content_length=content_length, max_bytes=limits.max_bytes(limits.kind_of(FORMATS.get(media_type))),
             folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=FORMATS.get(media_type),
-            cache_dir=req.app.thumbs_dir)
+            cache_dir=req.app.thumbs_dir, work_id=(single_header(req, WORK_HEADER) or "").strip()))
+    finally:
+        req.body.settimeout(previous_timeout)
+
+
+def into_queue(req: Request, upload: "Callable[[], Uploaded]") -> Response:
+    """The answer to one file into the queue, whichever way its bytes came."""
+    from backend.domain.objects import malware_scan
+    from backend.domain.objects.lifecycle import ObjectMissing
+    from backend.domain.processing import items, uploads
+
+    try:
+        uploaded = upload()
     except UploadTimedOut:
         # The body is unread, so this answer closes the connection.
         LOGGER.warning("processing_upload_timed_out")
         return _error(req, 408, "PROCESSING_UPLOAD_TIMEOUT")
     except uploads.UploadRefused as exc:
-        if exc.code == "PROCESSING_UPLOAD_TOO_LARGE":
-            body_refused(req, "request_too_large")
-        return _error(req, _UPLOAD_STATUS[exc.code], exc.code)
+        return upload_refused(req, exc.code)
     except malware_scan.MalwareRefused as exc:
         return _error(req, exc.status, exc.code, exc.message)
     except items.Refused as exc:
         return _refused(req, exc)
     except ObjectMissing:
         return _error(req, 409, "PROCESSING_OBJECT_MISSING")
+    except PartialGone:
+        return _error(req, 409, "UPLOAD_NOT_THERE")
     except ValueError as exc:
         return _invalid(req, str(exc))
-    finally:
-        req.body.settimeout(previous_timeout)
     LOGGER.info("processing_item_uploaded created=%s",
                 safe_log_label("true" if uploaded.created else "false"))
     return json_response(req, 201 if uploaded.created else 200,
                          {"item": uploaded.item, "created": uploaded.created, "duplicates": uploaded.duplicates})
+
+
+def upload_refused(req: Request, code: str) -> Response:
+    if code == "PROCESSING_UPLOAD_TOO_LARGE":
+        body_refused(req, "request_too_large")
+    return _error(req, _UPLOAD_STATUS[code], code)
 
 
 def from_source(req: Request) -> Response:
@@ -329,7 +352,7 @@ def from_source(req: Request) -> Response:
     """
     from backend.domain.objects import malware_scan
     from backend.domain.objects.lifecycle import ObjectMissing
-    from backend.domain.processing import commands, items, uploads
+    from backend.domain.processing import commands, items, limits, uploads
     from backend.domain.sources import registry
     from backend.domain.sources.interface import NotOffered, Unavailable, Wait
     from backend.runtime.outbound import DownloadBroken
@@ -346,7 +369,7 @@ def from_source(req: Request) -> Response:
             with registry.take_pdf(source, wanted.id, wanted.file) as (body, saved_from):
                 found = commands.upload(
                     library.database, req.ctx, _storage(library), upload_key=upload_key, filename=wanted.file,
-                    body=body, content_length=body.length, max_bytes=MAX_PDF_BYTES, saved_from=saved_from)
+                    body=body, content_length=body.length, max_bytes=limits.max_bytes("pdf"), saved_from=saved_from)
     except NotOffered:
         return _error(req, 409, "SOURCE_FILE_NOT_OFFERED")
     except Wait as wait:
@@ -471,8 +494,8 @@ _PDF = Operation(
     {**PDF_RANGE_REPLIES, 404: _refusal("No ready item with that id (ENTITY_NOT_FOUND).")},
     params=(RANGE,))
 _SOUND = Operation(
-    "getProcessingItemSound", "A ready item's sound file as uploaded, with Range support", _TAG,
-    {**range_replies(tuple(SOUNDS.values())), 404: _refusal("No ready item with a sound file by that id (ENTITY_NOT_FOUND).")},
+    "getProcessingItemSound", "A ready item's sound file or video as uploaded, with Range support", _TAG,
+    {**range_replies((*SOUNDS.values(), *VIDEOS.values())), 404: _refusal("No ready item with a sound file or video by that id (ENTITY_NOT_FOUND).")},
     params=(RANGE,))
 
 ROUTES = (
@@ -483,7 +506,7 @@ ROUTES = (
         params=(Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 500, "default": 100}),
                 Param("cursor", description="The previous page's `next_cursor`.")))),
     route("POST", COLLECTION, upload, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
-        "uploadProcessingItem", "Upload one PDF, sound file or picture into the queue", _TAG,
+        "uploadProcessingItem", "Upload one PDF, sound file, video or picture into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
          400: _refusal("A bad Idempotency-Key, filename or Content-Length (VALIDATION_ERROR), or a body "
@@ -495,14 +518,16 @@ ROUTES = (
                        "(PROCESSING_OBJECT_MISSING)."),
          411: _refusal("No Content-Length (PROCESSING_LENGTH_REQUIRED)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
-         415: _refusal("Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start "
-                       "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE)."),
+         415: _refusal("Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start "
+                       "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, "
+                       "PROCESSING_NOT_THE_PICTURE)."),
          422: _refusal("The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded "
                        "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE), "
                        "or the memory of this server is too small for it (PROCESSING_PICTURE_NO_MEMORY); "
                        "no item was registered."),
          503: _refusal("Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the "
-                       "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered.")},
+                       "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered."),
+         507: _refusal("The disk has too little free space (STORAGE_FULL); nothing was saved.")},
         request=body(BINARY, media_type=PDF, alternatives=tuple((one, BINARY) for one in MEDIA_TYPES)),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True,
@@ -512,6 +537,9 @@ ROUTES = (
                 Param("PRKS-Folder-Id", "header",
                       description="The Folder the new draft starts with. A Folder this Library does not "
                                   "have is left out, and the item is registered without one."),
+                Param("PRKS-Work-Id", "header",
+                      description="The Work that gets the file beside its main file. The item is imported at once and "
+                                  "never waits. Only such an upload can be `application/octet-stream`: any other file."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
         description="The body is the file. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
@@ -528,7 +556,8 @@ ROUTES = (
          422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
          502: _refusal("The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE)."),
          503: _refusal("The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean "
-                       "verdict (MALWARE_SCAN_INCOMPLETE); no item was registered.")},
+                       "verdict (MALWARE_SCAN_INCOMPLETE); no item was registered."),
+         507: _refusal("The disk has too little free space (STORAGE_FULL); nothing was saved.")},
         request=body(ProcessingSourceRequest),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True, description="As for an upload: send it again to repeat a download that failed."),),

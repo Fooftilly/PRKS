@@ -264,6 +264,8 @@ def _parser() -> argparse.ArgumentParser:
     backup.add_argument("--root", required=True, help="the bound PRKS data root")
     backup.add_argument("--library", required=True, help="the id of the Library")
     backup.add_argument("--out", required=True, help="an existing directory to write the archive into")
+    backup.add_argument("--without-recordings", action="store_true",
+                        help="leave out the sound files and videos of Works; the archive names them")
     backup.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     restore = commands.add_parser("restore", help="restore a format-2 backup in place of a Library's contents")
@@ -1046,7 +1048,7 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
             raise
         try:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
-                                         originator=None)
+                                         originator=None, without_recordings=args.without_recordings)
         except ValueError:
             security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason="invalid_library")
             io.refuse("That is not a Library id.")
@@ -1063,6 +1065,9 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
             raise
         security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
+        if left_out := result.manifest["left_out"]:
+            io.say(f"It names {len(left_out)} recording(s) that it does not hold "
+                   f"({sum(file['size'] for file in left_out.values())} bytes).")
         return EXIT_OK
 
     return _started_root(args, db, run)
@@ -1126,6 +1131,9 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "
                "The worker rebuilds search.")
+        if result.objects_left_out:
+            io.say(f"The backup did not hold {result.objects_left_out} recording(s) that the Library names. "
+                   "Settings, Storage lists them.")
         return EXIT_OK
 
     return _started_root(args, db, run)

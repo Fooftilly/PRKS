@@ -23,16 +23,24 @@
   "onPaper": "I have it on paper",
   "chosen": {
     "sound": "Sound file",
+    "film": "Video from your device",
     "pictures_one": "{{count}} picture",
     "pictures_other": "{{count}} pictures as one source",
     "video": "Video from {{site}}. It can be played in PRKS.",
     "reference": "Without a file",
     "paper": "On paper"
   },
+  "film": {
+    "tries": "PRKS tries the video in this browser…",
+    "unknown": "This browser did not say if it can play this video. You can add it. An MP4 with H.264 plays in every browser.",
+    "unplayable": "This browser cannot play this video. You can add it and look at it in another browser. An MP4 with H.264 plays in every browser: the free program HandBrake makes one.",
+    "onlySound": "This browser plays only the sound of this video. An MP4 with H.264 plays in every browser: the free program HandBrake makes one.",
+    "notEverywhere": "This browser plays this video. Others, such as Safari, may not. An MP4 with H.264 plays in every browser."
+  },
   "change": "Change",
   "changeTitle": "Choose another source. The fields below stay.",
   "refused": {
-    "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, Vimeo, Dailymotion or TED, enter its address.",
+    "video": "PRKS cannot play this kind of video{{format}}. Make an MP4 with H.264 of it, for example with the free program HandBrake, and add that.",
     "audio": "PRKS cannot play this recording{{format}}. Save it as MP3, M4A, OGG, OPUS, FLAC or WAV and add that.",
     "picture": "PRKS cannot show this kind of picture{{format}}. Save it as PNG, JPEG or PDF and add that.",
     "itemNotPdf": "This is not a PDF. Choose the PDF of this item.",
@@ -120,5 +128,28 @@
       "search": "Search only"
     }
   },
-  "playsHere": "Videos of {{site}} play in PRKS."
+  "playsHere": "Videos of {{site}} play in PRKS.",
+  "large": {
+    "sent": "{{sent}} of {{size}}",
+    "left": "about {{time}} left",
+    "soon": "less than a minute left",
+    "freeAfter": "the server then has {{free}} free",
+    "low": "After this upload, the server has only {{free}} free.",
+    "finishing": "PRKS saves the file now",
+    "waiting": "The server does not answer. The upload goes on when it does.",
+    "stop": "Stop",
+    "stopFile": "Stop the upload of {{file}}",
+    "tooLarge": "This file has {{size}}, and the server takes files of its kind up to {{limit}}. Nothing was sent.",
+    "noRoom": "This file needs {{size}}, but the server has only {{free}} free. The upload did not start.",
+    "stopped": "The upload was stopped. No file was created.",
+    "stoppedFile": "The upload of {{file}} was stopped. No file was created.",
+    "stoppedPages": "The upload of a picture was stopped, so {{file}} was not created. The pictures before it are in Files for Processing.",
+    "closeForm": "You can close this window and go on with your work. The file is created when the upload is complete.",
+    "created": "File {{target}} created",
+    "open": "Open file",
+    "otherDetails": "{{file}} was created without the details of your form. Edit it there.",
+    "notCreated": "{{file}} was not created: {{reason}}",
+    "notAdded": "{{file}} was not added to Files for Processing: {{reason}}",
+    "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
+  }
 }

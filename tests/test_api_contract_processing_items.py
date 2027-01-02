@@ -65,6 +65,8 @@ class ProcessingItemsContractTests(unittest.TestCase):
             (f"/api/processing-items/{_ID}/sound", "/api/processing-items/:id/sound"),
             (f"/api/processing-items/{_ID}/thumbnail", "/api/processing-items/:id/thumbnail"),
             (f"/api/processing-items/{_ID}/import", "/api/processing-items/:id/import"),
+            ("/api/file-uploads/a-name", "/api/file-uploads/:id"),
+            ("/api/file-uploads/a-name/finish", "/api/file-uploads/:id/finish"),
             ("/api/openapi.json", "/api/openapi.json"),
         ):
             with self.subTest(route=route):

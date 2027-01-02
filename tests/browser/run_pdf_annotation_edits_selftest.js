@@ -17,6 +17,7 @@ function harness(options) {
     global.window = global;
     global.prksSavePdfAnnotationDurably = options.save;
     global.prksBindPdfAnnotationDocument = () => {};
+    global.prksPdfAssetOf = () => 'AS-A';
     global.prksAcknowledgedPdfAnnotationBase = (_items, _state, id) => (
         { annotation_id: id, present: false, revision: 0, annotation: null }
     );

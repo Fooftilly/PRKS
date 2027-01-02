@@ -930,6 +930,7 @@ function prksWikiLinkTarget(target, works, persons, notes) {
 
 function prksPlaceHint(kind, title) {
     if (kind === 'time') return prksI18n.t('places.titleTime', { title });
+    if (kind === 'file') return prksI18n.t('places.titleFile', { title });
     return kind === 'region' ? prksI18n.t('places.titleRegion', { title }) : prksI18n.t('places.titlePage', { title });
 }
 
@@ -1721,12 +1722,23 @@ function prksOpenArgumentPicker(cm, work) {
     });
 }
 
+/** The further files of a file, by name where the page knows them. */
+function prksMoreFilesDeleted(work) {
+    const files = work?.more_files?.files;
+    const count = files ? files.length : Number(work?.more_file_count) || 0;
+    if (!count) return '';
+    if (!files) return prksI18n.t('work.delete.moreFiles', { count });
+    const names = files.slice(0, 5).map(file => '“' + file.name + '”');
+    if (count > 5) names.push(prksI18n.t('work.delete.otherFiles', { count: count - 5 }));
+    return prksI18n.t('work.delete.moreFilesNamed', { names: prksI18n.format.list(names) });
+}
+
 function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     const t = prksI18n.t;
     let what = t('work.delete.other');
     if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
     else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
-    return [what, mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+    return [what, prksMoreFilesDeleted(work), mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 
 /** Asks before a file is deleted, with what goes with it. `still`: the page that asks still shows the file. */
@@ -1976,19 +1988,28 @@ function prksToggleNotesTasks(ctx, cm) {
     cm.focus();
 }
 
-function prksInsertPlace(ctx, editor, workId) {
+function prksTellNotes(ctx, editor, type, detail) {
     const cm = editor.codemirror;
     if (cm.isReadOnly() || !prksWorkNotesMutationAllowed(ctx, cm)) return false;
-    editor.element.dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true, detail: workId }));
+    editor.element.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
     return true;
+}
+
+function prksTellNotesBeside(el, type, detail) {
+    const ctx = window.prksContextFromElement(el);
+    prksShowWorkNotes(el.closest('.work-workspace'), true);
+    const editor = prksWorkNotesEditor(ctx);
+    if (editor && prksTellNotes(ctx, editor, type, detail)) editor.codemirror.focus();
 }
 
 /** The player `el` puts the time of the file `workId` into the notes beside it. */
 window.prksInsertPlaceInNotes = function (el, workId) {
-    const ctx = window.prksContextFromElement(el);
-    prksShowWorkNotes(el.closest('.work-workspace'), true);
-    const editor = prksWorkNotesEditor(ctx);
-    if (editor && prksInsertPlace(ctx, editor, workId)) editor.codemirror.focus();
+    prksTellNotesBeside(el, 'prks-insert-place', workId);
+};
+
+/** The same with a picture of the video, which shows the second `at`. */
+window.prksInsertPictureInNotes = function (el, workId, picture, at) {
+    prksTellNotesBeside(el, 'prks-insert-picture', { workId, picture, at });
 };
 
 /** The level tools are for list items and quotes only. */
@@ -2106,7 +2127,7 @@ function prksNotesTools(ctx, work) {
         {
             name: 'prks-notes-place', icon: 'map-pin',
             title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
-            action: (editor) => prksInsertPlace(ctx, editor),
+            action: (editor) => prksTellNotes(ctx, editor, 'prks-insert-place'),
         },
         'preview', 'side-by-side', 'fullscreen',
         // The list is `WorkNotesFind.vue`.
@@ -2154,7 +2175,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             [levelKey + 'ArrowRight']: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, 1),
             [levelKey + 'ArrowLeft']: ({ codemirror }) => prksMoveNotesLevel(ctx, codemirror, -1),
             'Shift-Mod-l': ({ codemirror }) => prksToggleNotesTasks(ctx, codemirror),
-            [levelKey + 'Enter']: (own) => prksInsertPlace(ctx, own),
+            [levelKey + 'Enter']: (own) => prksTellNotes(ctx, own, 'prks-insert-place'),
             [levelKey + 'ArrowDown']: (own) => own.changeHeading(1),
             [levelKey + 'ArrowUp']: (own) => own.changeHeading(-1),
         },

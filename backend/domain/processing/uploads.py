@@ -1,7 +1,7 @@
 """Uploads into the Processing queue (§11.5 "Upload").
 
 :func:`store` is the storage half and touches no database: it streams one
-PDF, sound file or picture into a fresh ``asset-objects`` key through ``put_new``, which
+PDF, sound file, video or picture into a fresh ``asset-objects`` key through ``put_new``, which
 hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
@@ -19,26 +19,31 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import asdict, dataclass
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, cast
 
 from psycopg.types.json import Jsonb
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import ingest, lifecycle, malware_scan
+from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import StoredObject
-from backend.domain.objects.media_files import PICTURES
+from backend.domain.objects.media_files import PICTURES, VIDEOS
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.domain.sources.registry import SavedFrom
-from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
+from backend.storage.objects import (
+    NAMESPACE_ASSET_OBJECTS, ObjectInfo, PartialWrites, StorageBackend, StorageKey, mint_name,
+)
 
 MAX_FILENAME_BYTES = 1024
+# A part is held in memory, and a slow line must send one before the body deadline.
+PART_BYTES = 4 * 1024 * 1024
 UPLOAD_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 FALLBACK_FILENAME = "upload.pdf"
 
 # Refusals of the body. Each leaves at most an unreferenced object.
 NOT_A_PDF = "PROCESSING_NOT_A_PDF"
 NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
+NOT_THE_VIDEO = "PROCESSING_NOT_THE_VIDEO"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
@@ -46,6 +51,7 @@ PICTURE_UNREADABLE = "PROCESSING_PICTURE_UNREADABLE"
 PICTURE_TOO_LARGE = "PROCESSING_PICTURE_TOO_LARGE"
 PICTURE_NO_MEMORY = "PROCESSING_PICTURE_NO_MEMORY"
 PICTURE_NOT_CHECKED = "PROCESSING_PICTURE_NOT_CHECKED"
+STORAGE_FULL = "STORAGE_FULL"
 
 _INSERT_ITEM_SQL: LiteralString = """
 INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256, byte_size,
@@ -113,16 +119,63 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
-_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys(PICTURES, "misc")}
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS), "misc")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 
-def check_length(content_length: int, max_bytes: int) -> None:
+def check_length(content_length: int, max_bytes: int, media_format: Optional[str] = None) -> None:
     """Refuse a declared size before any byte is read."""
     try:
-        ingest.check_pdf_length(content_length, max_bytes)
+        ingest.check_pdf_length(content_length, max_bytes, media_format)
     except ingest.PdfBodyRefused as refused:
         raise UploadRefused(_REFUSALS[refused.reason]) from None
+
+
+def room_for(storage: StorageBackend | PartialWrites, size: int) -> None:
+    """Refuse (:data:`STORAGE_FULL`) ``size`` more bytes that the disk cannot take and keep its reserve."""
+    if isinstance(storage, PartialWrites):
+        space = storage.space()
+        if size + space.reserve > space.free:
+            raise UploadRefused(STORAGE_FULL)
+
+
+def _not_the_kind(media_format: str) -> str:
+    if media_format in PICTURES:
+        return NOT_THE_PICTURE
+    return NOT_THE_VIDEO if media_format in VIDEOS else NOT_THE_SOUND
+
+
+def check_kind(media_format: Optional[str], head: bytes) -> None:
+    """Refuse a file whose first bytes are not those of its declared kind."""
+    if media_format is None:
+        if not head.startswith(ingest.PDF_MAGIC):
+            raise UploadRefused(NOT_A_PDF)
+    elif not media_files.holds(media_format, head[:media_files.HEAD_BYTES]):
+        raise UploadRefused(_not_the_kind(media_format))
+
+
+def store_parts(storage: PartialWrites, partial: str, generation: str, filename: str, size: int,
+                media_format: Optional[str] = None) -> StoredObject:
+    """The complete partial write ``partial`` under a fresh key, as :func:`store` leaves a body.
+
+    Raises :class:`~backend.storage.objects.PartialGone` when it does not hold
+    ``size`` bytes of ``generation`` or another request works on it.
+    """
+    info = storage.put_partial(_fresh_key(filename, media_format), partial, size, generation,
+                               lambda handle: check_kind(media_format, handle.read(media_files.HEAD_BYTES)))
+    return _screened(cast(StorageBackend, storage), info)
+
+
+def _fresh_key(filename: str, media_format: Optional[str]) -> StorageKey:
+    ending = ".pdf" if media_format is None else f".{media_format}"
+    return StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename, ending))
+
+
+def _screened(storage: StorageBackend, info: ObjectInfo) -> StoredObject:
+    if info.sha256 is None:  # pragma: no cover - a stored file is hashed by default
+        raise RuntimeError("the stored upload has no hash")
+    malware_scan.screen(storage, info.key, context="processing-upload")
+    return StoredObject(info.key, info.size, info.sha256, info.version)
 
 
 def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_length: int,
@@ -134,19 +187,16 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
     (``malware_scan.MalwareRefused``, nothing adopted) what the malware
     scan policy refuses.
     """
-    check_length(content_length, max_bytes)
-    ending = ".pdf" if media_format is None else f".{media_format}"
-    key = StorageKey(NAMESPACE_ASSET_OBJECTS, mint_name(NAMESPACE_ASSET_OBJECTS, filename, ending))
+    check_length(content_length, max_bytes, media_format)
+    room_for(storage, content_length)
+    key = _fresh_key(filename, media_format)
     try:
         info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes, media_format=media_format))
     except ingest.PdfBodyRefused as refused:
         if media_format is not None and refused.reason == "not_a_pdf":
-            raise UploadRefused(NOT_THE_PICTURE if media_format in PICTURES else NOT_THE_SOUND) from None
+            raise UploadRefused(_not_the_kind(media_format)) from None
         raise UploadRefused(_REFUSALS[refused.reason]) from None
-    if info.sha256 is None:  # pragma: no cover - put_new hashes by default
-        raise RuntimeError("the stored upload has no hash")
-    malware_scan.screen(storage, info.key, context="processing-upload")
-    return StoredObject(info.key, info.size, info.sha256, info.version)
+    return _screened(storage, info)
 
 
 def existing(scope: LibraryScope, upload_key: str) -> Registered | None:
