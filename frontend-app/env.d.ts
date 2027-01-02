@@ -979,7 +979,7 @@ interface PrksClassicGlobals {
   fetchPersons?: () => Promise<import('./src/features/create-forms/new-file/runtime').PersonRow[] | null>
   fetchPlaylists?: () => Promise<import('./src/features/create-forms/new-file/runtime').PlaylistRow[] | null>
   fetchWorkDetails?: (workId: string) => Promise<unknown>
-  initEasyMDE?: unknown
+  prksStartNotesEditor?: unknown
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
@@ -1276,6 +1276,7 @@ interface PrksVueGlobals {
   prksPins?: import('./src/features/pins/pins').OwnPins
   prksPinsStoredNames?: (key: string) => { prefixes: string[] }
   prksPinChangesStoredNames?: (key: string) => { prefixes: string[] }
+  prksCreateNoteEditor?: typeof import('./src/note-editor/editor').createNoteEditor
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksPlaceOutsideCode?: typeof import('./src/note-markdown/code-blocks').placeOutsideCode
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask

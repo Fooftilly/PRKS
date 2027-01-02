@@ -1,9 +1,9 @@
 /**
  * Mounts the Research Notes pane shell into the owning Work tile.
- * EasyMDE, pickers, and the durable note API stay in works.js.
+ * The editor, pickers, and the durable note API stay in works.js.
  */
 import { h, nextTick, render, shallowReactive } from 'vue'
-import type { NoteEditor } from './note-find'
+import type { NoteEditor } from '../../note-editor/types'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 import type { PdfChapter } from '../note-templates/templates'
 import { forgetResearchNotesRecovery, openResearchNotesRecoveryReview, researchNotesRecoveryView } from './research-notes-recovery'
@@ -89,7 +89,7 @@ export function presentWorkResearchNotes(
   )
   if (sameMount) return true
   /* Main and Secondary each keep a pane. Dismissing the other tile would
-   * drop its EasyMDE host while that Work is still open. */
+   * drop its editor while that Work is still open. */
   if (previous) {
     mountedByTab.delete(tabId)
     unmountRecord(previous)
@@ -178,7 +178,7 @@ export function failWorkResearchNotes(ctx: WorkResearchNoteOwner, text: string, 
 }
 
 /**
- * Classic works.js drops the pane when it tears down EasyMDE. Presentation is
+ * Classic works.js drops the pane when it tears down the editor. Presentation is
  * imported directly by the Work-detail mount sequence.
  */
 export function registerWorkResearchNotesBridge(root: Window & typeof globalThis): void {
