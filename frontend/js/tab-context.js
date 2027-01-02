@@ -103,7 +103,7 @@
          * save captured as session 1 match the next time Edit metadata opens. */
         ui.researchNotesHints = null;
         /* workResearchNoteSession stays. Same-Work refresh must keep an
-         * unsaved EasyMDE buffer; a different Work looks up its own key. */
+         * unsaved text of the editor; a different Work looks up its own key. */
     }
 
     function safeCall(fn, kind) {

@@ -72,7 +72,7 @@ class HighlightsPanelTests(unittest.TestCase):
 
     def test_the_keyboard_finds_and_inserts_a_highlight_and_undo_takes_the_mark_away(self):
         page = self.start()
-        page.locator(".work-notes-editor-wrap .CodeMirror").click()
+        page.locator(".work-notes-editor-wrap .cm-editor").click()
         page.keyboard.press("Control+Home")
         page.keyboard.insert_text("Unsaved start. ")
         page.locator(".editor-toolbar button.prks-insert-highlight").press("Enter")
@@ -84,7 +84,7 @@ class HighlightsPanelTests(unittest.TestCase):
         page.keyboard.press("ArrowDown")
         page.wait_for_function("() => document.activeElement?.dataset.prksRole === 'highlight-insert'")
         page.keyboard.press("Enter")
-        page.wait_for_function("() => !!document.activeElement.closest('.work-notes-editor-wrap .CodeMirror')")
+        page.wait_for_function("() => !!document.activeElement.closest('.work-notes-editor-wrap .cm-editor')")
         self.note_is(page, "Unsaved start. \n\n%s\n\nRelated notes." % (_QUOTE % self.server.ids["work_a"]))
         card = self.cards(page).first
         card.get_by_text("used in this note").wait_for()

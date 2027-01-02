@@ -1,7 +1,7 @@
 import { ExpectedPlaces } from '../../route-surface/expected-places'
 import { expectPlaceInFile } from '../places/open'
 import { FOUND_FIELDS, type FoundPlace } from '../search/found-place'
-import type { NoteEditor } from '../work/note-find'
+import type { NoteEditor } from '../../note-editor/types'
 
 /** A link in a note that the note shows when its file opens. */
 export interface NotePlace {
@@ -75,8 +75,7 @@ function showInText(cm: NoteEditor['codemirror'], place: NotePlace): void {
   const end = cm.posFromIndex(at + place.marker.length)
   const mark = cm.markText(cm.posFromIndex(at), end, { className: HIT })
   cm.setCursor(end)
-  const box = cm.charCoords(end, 'local')
-  cm.scrollTo(null, (box.top + box.bottom - cm.getScrollInfo().clientHeight) / 2)
+  cm.center(end)
   // Focus would open the keyboard of a phone over the note.
   if (!window.matchMedia('(pointer: coarse)').matches) cm.focus()
   const clear = () => {
@@ -106,7 +105,6 @@ export function showExpectedNotePlace(ownerId: string, tabId: string, editor: No
   // The editor measures its lines once it is laid out.
   requestAnimationFrame(() => {
     if (!workspace.isConnected) return
-    editor.codemirror.refresh()
     if (found) {
       workspace.querySelector('.work-notes-pane')?.dispatchEvent(new CustomEvent<readonly string[]>('prks-find', { detail: found.texts }))
     }

@@ -248,7 +248,7 @@ let boundButton: HTMLElement | null = null
 function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
-  return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .CodeMirror')
+  return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
 }
 
 function dialogOpen(): boolean {

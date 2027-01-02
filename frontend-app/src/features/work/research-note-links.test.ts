@@ -45,7 +45,7 @@ it('paints an open preview again when another reader already brought the new Con
   wrap.innerHTML = '<div class="editor-preview-active">[[concept:Care]]</div>'
   const work = { id: 'W1', research_refs: { concepts: [{ id: 'C1', name: 'Care' }] } }
   const ctx = { getEntity: () => work, getResource: () => null, query: () => wrap }
-  const notes = { editor: { value: () => '[[concept:Care]]', options: { previewRender: () => '<a>Care</a>' } } }
+  const notes = { editor: { value: () => '[[concept:Care]]', previewHtml: () => '<a>Care</a>' } }
   await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
   expect(wrap.querySelector('a')?.textContent).toBe('Care')
   expect(read).not.toHaveBeenCalled()
@@ -57,7 +57,7 @@ it('links the new Concept when the editor still holds a deleted one of the same 
   vi.stubGlobal('fetchConceptsAfterNoteSave', read)
   vi.stubGlobal('prksResearchNotesMayPaint', () => true)
   const work = { id: 'W1', research_refs: { concepts: [] as object[] } }
-  const notes = { workId: 'W1', editor: { value: () => '[[concept:Care]]', options: { previewRender: () => '' } } }
+  const notes = { workId: 'W1', editor: { value: () => '[[concept:Care]]', previewHtml: () => '' } }
   const ctx = {
     getEntity: () => work, getResource: (name: string) => name === 'workNotes' ? notes : held[name],
     setResource: (name: string, value: unknown) => { held[name] = value }, query: () => null,
