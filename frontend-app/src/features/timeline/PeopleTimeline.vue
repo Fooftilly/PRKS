@@ -82,12 +82,6 @@ watch(() => wanted().join(), () => {
   closeTip()
   if (!records.value || wanted().some((one) => !held.value.has(one))) void read()
 })
-/** The lists on this device can be older than the group or project, so they do not prove that somebody has no date. */
-const absent = computed(() => {
-  const now = new Set(wanted())
-  return asked.value.filter((one) => now.has(one) && !held.value.has(one)).length
-})
-
 const sort = ref<TimelineSort>('birth')
 watch(sort, closeTip)
 const table = ref(false)
@@ -97,6 +91,12 @@ const all = computed(() => (records.value
   ? sortTimeline(buildTimeline({ people: props.people, works: props.works }, records.value.people, records.value.works), sort.value)
   : []))
 const rows = computed(() => all.value.filter(hasPlace))
+/** The lists on this device can be older than the group, the project or a file, so they do not prove that somebody has no date. */
+const absent = computed(() => {
+  const now = new Set(wanted())
+  const credited = all.value.filter((row) => row.personId).map((row) => `person ${row.personId}`).filter((one) => !now.has(one))
+  return [...asked.value.filter((one) => now.has(one)), ...credited].filter((one) => !held.value.has(one)).length
+})
 const years = computed(() => yearsOf(rows.value, thisYear))
 const fileCount = computed(() => new Set(all.value.flatMap((row) => row.marks.map((mark) => mark.workId))).size)
 const personCount = computed(() => all.value.filter((row) => row.personId).length)

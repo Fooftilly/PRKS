@@ -236,6 +236,15 @@ describe('PeopleTimeline', () => {
     wrapper.unmount()
   })
 
+  it('counts a person whom only a linked file brings in and whom the lists do not have', async () => {
+    window.prksPeopleAndWorks = async () => ({
+      people: [], works: [{ id: 'W-1', title: 'Undated', linked_people: [{ person_id: 'P-9', role_type: 'Author', last_name: 'Late' }, { person_id: 'P-8', role_type: 'Mentioned' }] }],
+    })
+    const wrapper = await open([], ['W-1'])
+    expect(wrapper.get('[data-timeline-absent]').text()).toContain('1 person or file is not in the lists on this device yet')
+    expect(wrapper.text()).not.toContain('No person or file here has a date.')
+  })
+
   it('says what is missing when nobody has a date', async () => {
     const wrapper = await open(['P-2'])
     expect(wrapper.text()).toContain('No person or file here has a date.')

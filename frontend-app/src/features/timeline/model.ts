@@ -184,7 +184,7 @@ export function ageAt(row: TimelineRow, mark: TimelineMark): Age | null {
   if (!mark.date) return null
   if (row.death && isAfter(mark.date, row.death)) return { kind: 'after-death' }
   // An uncertain year after the death can be before it: neither an age nor "after death" is known.
-  if (row.death && mark.date.year > row.death.year) return null
+  if (row.death && mark.date.year > row.death.year && !isAfter(row.death, mark.date)) return null
   if (!row.birth) return null
   const { years, exact } = yearsBetween(row.birth, mark.date)
   return years > 0 ? { kind: 'age', years, exact } : null
