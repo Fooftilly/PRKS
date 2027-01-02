@@ -491,6 +491,23 @@ describe('pages from a library for a file without one', () => {
     triedManifests.delete('W1')
   })
 
+  it.each([
+    'https://reader:secret@iiif.example/one/manifest.json',
+    'reader:secret@iiif.example/one/manifest.json',
+    'https://viewer.example/?manifest=https%3A%2F%2Freader:secret@iiif.example/one/manifest.json',
+  ])('keeps no address with a password: %s', async (secret) => {
+    localStorage.clear()
+    answers[url] = { status: 400, body: { error: 'No', code: 'IIIF_NOT_AN_ADDRESS' } }
+    await empty()
+    await button('Pages from a library').trigger('click')
+    await wrapper!.get('[data-library-address] input').setValue(secret)
+    await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(triedManifests.has('W1')).toBe(false)
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret')
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(secret)
+  })
+
   it('offers the address also after a reload, to the account that typed it', async () => {
     localStorage.clear()
     let account = 'a'

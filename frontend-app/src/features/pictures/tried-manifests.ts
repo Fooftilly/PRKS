@@ -3,6 +3,8 @@ import { accountStorage } from '../../api/account-storage'
 const STORE_PREFIX = 'prks.triedManifests.v1:'
 const LIST = 'tried'
 const MOST = 50
+/** In the address itself, or in one that it holds in its query. */
+const WITH_ACCOUNT = /(?:^|\/\/|%2F%2F)[^/?#]*@/i
 
 const storage = accountStorage(window, STORE_PREFIX)
 /** For a browser that keeps nothing. */
@@ -24,7 +26,9 @@ function keep(workId: string, manifest: string | null): void {
 export const triedManifests = {
   get: (workId: string): string | undefined => here.get(workId) ?? kept().find(([id]) => id === workId)?.[1],
   has: (workId: string): boolean => triedManifests.get(workId) !== undefined,
+  /** An address that holds a user name or a password is not kept: the server refuses it. */
   set(workId: string, manifest: string): void {
+    if (WITH_ACCOUNT.test(manifest)) return triedManifests.delete(workId)
     here.set(workId, manifest)
     keep(workId, manifest)
   },
