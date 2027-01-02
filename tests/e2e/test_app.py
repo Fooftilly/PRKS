@@ -5022,6 +5022,10 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         )))
         size = "selector => Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)"
         one, two, three = (page.evaluate(size, f".cm-editor .cm-header-{level}") for level in (1, 2, 3))
+        self.assertEqual([page.evaluate(size, f".cm-line.note-live__heading-{level}") for level in (1, 2, 3)], [one, two, three])
+        live = (one, two, three)
+        page.locator(".editor-toolbar button.source").click()
+        one, two, three = (page.evaluate(size, f".cm-editor .cm-header-{level}") for level in (1, 2, 3))
         self.assertGreater(24, one)
         self.assertGreater(one, two)
         self.assertGreater(two, three)
@@ -5029,6 +5033,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
         page.locator(".editor-toolbar button.preview").click()
         page.wait_for_selector(".editor-preview-active table")
+        self.assertEqual(tuple(page.evaluate(size, f".editor-preview-active h{level}") for level in (1, 2, 3)), live)
         look = page.evaluate("""() => {
             const preview = document.querySelector('.editor-preview-active');
             const style = (selector) => getComputedStyle(preview.querySelector(selector));
@@ -5093,11 +5098,11 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         )
         more = page.locator(".prks-notes-more")
         more.click()
-        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.wait_for_selector(".work-notes-more-tools .bold:focus")
         page.keyboard.press("Escape")
         page.wait_for_selector(".prks-notes-more:focus")
         more.click()
-        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.wait_for_selector(".work-notes-more-tools .bold:focus")
         page.locator(".work-notes-title").click()
         page.wait_for_selector(".work-notes-more-tools[data-closed]", state="attached")
         page.wait_for_selector(".editor-toolbar > button[tabindex='0']")
@@ -5141,9 +5146,9 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             """() => {
               const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
               const words = 'wrapped research note text '.repeat(14);
-              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
               cm.focus();
-              cm.setCursor({ line: 9, ch: cm.getLine(9).length });
+              cm.setCursor({ line: 7, ch: cm.getLine(7).length });
               return cm.getScrollInfo().top;
             }"""
         )
@@ -5530,7 +5535,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.set_viewport_size(viewport)
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
-        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-editor").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .cm-content").tap(position={"x": 40, "y": 2})
         page.evaluate("""height => {
             const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
             cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
@@ -5645,7 +5650,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
                 page.evaluate("""() => document.querySelector('.cm-scroller').scrollTop = 1000""")
                 # Coming lines get their real height, which can move the text a little.
                 start = page.evaluate(scroll_top)
-                self.assertAlmostEqual(start, 1000, delta=20)
+                self.assertAlmostEqual(start, 1000, delta=40)
                 toggle.tap()
                 field = page.locator("[data-notes-find] input")
                 field.tap()

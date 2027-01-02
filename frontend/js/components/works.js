@@ -603,6 +603,7 @@ const prksNotesPreviewHtml = new WeakMap();
  * the selection and the card of a link, unless `always`.
  */
 function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
+    notes.editor.refreshNames();
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
     if (!preview) return;
     const html = notes.editor.previewHtml(notes.editor.value());
@@ -610,6 +611,23 @@ function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     const place = preview.scrollTop ? prksPreviewPlace(preview) : null;
     prksPaintNotePreview(preview, html);
     if (place) place.restore();
+}
+
+/**
+ * Asks once more for the pictures of other sites that failed. The server fetches only what a saved note names, and a
+ * picture is asked for as soon as it is written.
+ */
+function prksRetryNotePictures(ctx, notes) {
+    const wrap = ctx.query('.work-notes-editor-wrap');
+    const retried = (notes.retriedPictures ||= new Set());
+    const pictures = [...(wrap ? wrap.querySelectorAll('img[src*="/api/remote-images?"]') : [])]
+        .filter((picture) => !picture.naturalWidth && !retried.has(picture.src));
+    for (const picture of pictures) {
+        const again = () => picture.setAttribute('src', picture.getAttribute('src'));
+        retried.add(picture.src);
+        if (picture.complete) again();
+        else picture.addEventListener('error', again, { once: true });
+    }
 }
 
 function prksPaintNotePreview(preview, html) {
@@ -2093,6 +2111,7 @@ function prksNotesHelpHtml() {
 function prksNotesTools(ctx, work) {
     const held = () => prksWorkNotesEditor(ctx)?.codemirror;
     return [
+        'live', 'source', 'preview',
         'bold', 'italic', 'heading', 'quote', 'unordered-list', 'ordered-list',
         {
             name: 'prks-task-list', icon: 'list-checks', title: prksI18n.t('work.notes.taskList'),
@@ -2132,7 +2151,7 @@ function prksNotesTools(ctx, work) {
             title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
             action: (editor) => prksTellNotes(ctx, editor, 'prks-insert-place'),
         },
-        'preview', 'side-by-side', 'fullscreen',
+        'side-by-side', 'fullscreen',
         // The list is `WorkNotesFind.vue`.
         { name: 'prks-notes-outline', icon: 'list-tree', title: prksI18n.t('work.notes.outline'), always: true },
         // The menu is `NotesLookMenu.vue`.
@@ -2183,7 +2202,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             [levelKey + 'ArrowUp']: (own) => own.changeHeading(-1),
         },
         previewHtml: (text) => prksRenderResearchNotes(ctx, work, text),
-        showPreview: (preview, text) => prksPaintNotePreview(preview, prksRenderResearchNotes(ctx, work, text)),
+        showPreview: prksPaintNotePreview,
         suggest: prksNoteSuggestions,
     });
     editor.codemirror.__prksOwnerCtx = ctx;
@@ -2233,6 +2252,7 @@ function prksStartNotesEditor(ctx, work, ticket) {
             if (!prksIsNoteBodyOperation(ack.op) || ack.op.entity_id !== workNotes.workId) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
+            if (prksResearchNotesAckIsCurrent(ctx, workNotes, ack.op)) prksRetryNotePictures(ctx, workNotes);
             if (workNotes.drafting) return;
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;

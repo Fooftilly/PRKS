@@ -1,7 +1,7 @@
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { t } from '../i18n'
 import { hasRightToLeft } from '../i18n/bidi'
-import { INLINE_FORMULA, LONG_FORMULA } from './formulas'
+import { INLINE_FORMULA, LONG_FORMULA, MARKED_WORDS } from './formulas'
 import { mathPlaceholder, watchNoteMath } from './math'
 import { isTaskLine } from './tasks'
 
@@ -21,7 +21,7 @@ const REFERENCE = /^\[\^([^\]\s]+)\]/
 const DEFINITION = /^\[\^([^\]\s]+)\]:[ \t]*([^\n]*)/
 /** The next indented line of a definition, with the empty lines before it. */
 const DEFINITION_LINE = /(?:\n[ \t]*)*\n[ \t]{2,}\S[^\n]*/y
-const MARKED = /^==(?=[^\s=])([^\n]*?[^\s=])==(?!=)/
+const MARKED = new RegExp(`^${MARKED_WORDS}`)
 const INLINE_MATH = new RegExp(`^${INLINE_FORMULA}`)
 const INLINE_BLOCK_MATH = new RegExp(`^${LONG_FORMULA}`)
 const BLOCK_MATH = new RegExp(`^ {0,3}${LONG_FORMULA}[ \\t]*(?:\\n|$)`)
