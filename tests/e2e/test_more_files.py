@@ -4,7 +4,9 @@ from __future__ import annotations
 import os
 import unittest
 
+from backend.domain.annotations import operations
 from tests.e2e.fixtures import seed_playlists_library
+from tests.e2e.library_store import library_for
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.pg.test_search_text import pdf_bytes
 
@@ -105,7 +107,18 @@ class MoreFilesTests(unittest.TestCase):
         page.wait_for_function("() => prksPdfPageNow(prksGetFocusedTabContext())?.page === 1")
         page.wait_for_function(f"(old) => {{ const held = {_MAIN_FILES}; return held.length === 2 && held[0] === held[1] && held[0] !== old; }}", arg=old)
 
+        # Made on another device while this was the main file, and sent after that: its bytes never get it.
+        rect = {"origin": {"x": 72, "y": 72}, "size": {"width": 90, "height": 14}}
+        library_for(server).command(lambda scope: operations.apply_create(scope, work, {"annotation_id": "late", "asset_id": old, "annotation": {
+            "id": "late", "type": 9, "pageIndex": 0, "contents": "", "color": "#ffcd45", "rect": rect, "segmentRects": [rect]}}))
+        page.evaluate("""() => { const mount = window.prksMountPdfPreview;
+            window.prksMountPdfPreview = async (...given) => (window.preview = await mount(...given)); }""")
         page.get_by_role("button", name="Everything").click()
+        card.get_by_role("button", name="Harbour_books.pdf PDF").click()
+        page.wait_for_function("() => window.preview?.getAnnotations().some(({ id }) => id === 'late')")
+        expect(page.locator("[data-file-old-highlights]")).to_have_count(0)
+        page.locator("[data-file-back]").click()
+
         card.get_by_role("button", name="More for slides.html").click()
         page.get_by_role("menuitem", name="Delete").click()
         page.get_by_role("alertdialog").get_by_role("button", name="Delete").click()
