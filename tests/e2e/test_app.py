@@ -9129,10 +9129,10 @@ class PdfMarkupJoinTests(_BrowserE2E):
 
         A drag of the Pointer that starts on markup opens it, so the menu needs unmarked text at the start.
         """
-        if tool:
-            _activate_markup_tool(page, tool)
         band = _pdf_text_band_fractions(first_word, last_word)
         geo = _pdf_selection_geometry(page, {**band, "fx0": band["fx0"] + 0.002, "fx1": band["fx1"] - 0.045})
+        if tool:
+            _activate_markup_tool(page, tool)
         page.mouse.move(geo["ex"], geo["ey"])
         page.mouse.down()
         page.mouse.move(geo["sx"], geo["sy"], steps=12)
